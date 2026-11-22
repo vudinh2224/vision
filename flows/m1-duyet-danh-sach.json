@@ -1,0 +1,53 @@
+{
+  "id": "m1-duyet-danh-sach",
+  "name": "M1 · Đăng nhập và duyệt danh sách Chờ xử lý (chỉ đọc)",
+  "description": "Đăng nhập → mở Đơn đề nghị GĐT/TT → tab Chờ xử lý → đọc toàn bộ các trang. Không sửa dữ liệu trên hệ thống.",
+  "steps": [
+    {
+      "id": "dang_nhap",
+      "action": "login",
+      "label": "Đăng nhập"
+    },
+    {
+      "id": "mo_danh_sach",
+      "action": "goto_list",
+      "label": "Mở danh sách đơn"
+    },
+    {
+      "id": "chon_tab",
+      "action": "select_tab",
+      "label": "Chọn tab Chờ xử lý",
+      "params": { "value": "CHO_XU_LY" }
+    },
+    {
+      "id": "doc_danh_sach",
+      "action": "collect_rows",
+      "label": "Đọc các trang của danh sách"
+    },
+    {
+      "id": "co_don_khong",
+      "action": "branch",
+      "label": "Có đơn chờ xử lý không?",
+      "params": {
+        "conditions": [
+          { "when": { "path": "rowCount", "op": ">", "value": 0 }, "outcome": "co_don" }
+        ],
+        "else": "khong_co"
+      },
+      "next": { "co_don": "bao_cao", "khong_co": "bao_trong" }
+    },
+    {
+      "id": "bao_cao",
+      "action": "log",
+      "label": "Báo kết quả",
+      "params": { "message": "Có {{rowCount}} đơn đang chờ xử lý. Chi tiết xem ở mục Kết quả." },
+      "next": { "ok": null }
+    },
+    {
+      "id": "bao_trong",
+      "action": "log",
+      "label": "Báo danh sách trống",
+      "params": { "message": "Không có đơn nào đang chờ xử lý." }
+    }
+  ]
+}

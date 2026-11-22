@@ -1,0 +1,182 @@
+import { actions, statefulActions } from '../steps';
+import {
+  CancelledError, SessionExpiredError, WorkError,
+  type FlowDef, type RunContext, type StepDef, type StepState,
+} from './types';
+
+export interface RunSummary {
+  status: 'ok' | 'failed' | 'cancelled';
+  error?: string;
+  states: Record<string, StepState>;
+  stepsRun: number;
+}
+
+export interface EngineHooks {
+  onState(stepId: string | null, states: Record<string, StepState>): void;
+}
+
+const MAX_STEPS = 1000;
+
+export function validateFlow(flow: any): string[] {
+  const errs: string[] = [];
+  if (!flow || typeof flow !== 'object') return ['Quy trình phải là một đối tượng JSON.'];
+  if (typeof flow.id !== 'string' || !flow.id.trim()) errs.push('Thiếu "id".');
+  if (typeof flow.name !== 'string' || !flow.name.trim()) errs.push('Thiếu "name".');
+  if (!Array.isArray(flow.steps) || flow.steps.length === 0) {
+    errs.push('"steps" phải là danh sách có ít nhất 1 bước.');
+    return errs;
+  }
+  const ids = new Set<string>();
+  for (const [i, s] of flow.steps.entries()) {
+    const at = `Bước #${i + 1}`;
+    if (!s || typeof s.id !== 'string' || !s.id) { errs.push(`${at}: thiếu "id".`); continue; }
+    if (ids.has(s.id)) errs.push(`${at}: id "${s.id}" bị trùng.`);
+    ids.add(s.id);
+    if (typeof s.action !== 'string' || !actions[s.action]) {
+      errs.push(`${at} (${s.id}): hành động "${s.action}" không tồn tại. Có: ${Object.keys(actions).join(', ')}.`);
+    }
+  }
+  for (const s of flow.steps) {
+    if (s?.next && typeof s.next === 'object') {
+      for (const [k, t] of Object.entries(s.next)) {
+        if (t !== null && !ids.has(t as string)) errs.push(`Bước "${s.id}": đường đi "${k}" trỏ tới "${t}" không tồn tại.`);
+      }
+    }
+  }
+  return errs;
+}
+
+export async function runFlow(flow: FlowDef, ctx: RunContext, hooks: EngineHooks): Promise<RunSummary> {
+  const byId = new Map(flow.steps.map((s) => [s.id, s] as const));
+  const states: Record<string, StepState> = Object.fromEntries(flow.steps.map((s) => [s.id, 'pending' as StepState]));
+  const order = flow.steps.map((s) => s.id);
+  const maxRecoveries = ctx.settings.maxRecoveries;
+  let recoveries = 0;
+  let stepsRun = 0;
+  let current: string | null = flow.steps[0].id;
+
+  const emit = (id: string | null) => hooks.onState(id, { ...states });
+  const runLog = ctx.log;
+
+  /** Các bước dựng ngữ cảnh đã chạy thành công (mở danh sách, chọn tab…) để phát lại sau khi đăng nhập lại. */
+  const replay: StepDef[] = [];
+
+  const runRecovery = async (failing: StepDef): Promise<boolean> => {
+    const loginStep = flow.steps.find((s) => s.action === 'login');
+    if (!loginStep) {
+      ctx.log.error('Hết phiên nhưng quy trình không có bước "login" để đăng nhập lại.', undefined, 'work');
+      return false;
+    }
+    recoveries += 1;
+    ctx.log.warn(`Hết phiên đăng nhập → tự đăng nhập lại (lần ${recoveries}/${maxRecoveries}).`, undefined, 'work');
+    ctx.unauthorized = false;
+    try {
+      await actions.login(ctx, { ...(loginStep.params ?? {}), force: true }, loginStep);
+      ctx.log.info('Đăng nhập lại thành công.');
+      const toReplay = replay.filter((r) => r.id !== failing.id);
+      if (toReplay.length) ctx.log.info(`Đưa trình duyệt về chỗ đang làm dở: ${toReplay.map((r) => r.id).join(' → ')}`);
+      for (const r of toReplay) {
+        ctx.checkCancel();
+        await actions[r.action](ctx, r.params ?? {}, r);
+      }
+      ctx.log.info('Khôi phục xong, làm lại bước đang dở.');
+      return true;
+    } catch (e) {
+      if (e instanceof CancelledError) throw e;
+      ctx.log.error(`Đăng nhập lại thất bại: ${(e as Error).message}`, undefined, e instanceof WorkError ? 'work' : 'system');
+      return false;
+    }
+  };
+
+  try {
+    while (current !== null) {
+      if (++stepsRun > MAX_STEPS) throw new WorkError('too_many_steps', `Quá ${MAX_STEPS} bước trong một lần chạy (có thể quy trình bị lặp vô hạn).`);
+      ctx.checkCancel();
+      const def: StepDef = byId.get(current)!;
+      const slog = runLog.child({ step: def.id });
+      ctx.log = slog; // các thông điệp trong step tự gắn tên step
+      states[def.id] = 'running';
+      emit(def.id);
+      slog.info(`▶ ${def.label ?? def.action}`);
+
+      let outcome = 'ok';
+      let failure: unknown;
+      for (;;) {
+        try {
+          const res = await actions[def.action](ctx, def.params ?? {}, def);
+          outcome = res?.outcome ?? 'ok';
+          if (res?.message) slog.info(res.message);
+          failure = undefined;
+          break;
+        } catch (e) {
+          if (e instanceof CancelledError) throw e;
+          if (e instanceof SessionExpiredError && def.action !== 'login') {
+            if (recoveries < maxRecoveries && (await runRecovery(def))) continue; // thử lại đúng bước đang làm
+            failure = new WorkError('session_lost', 'Mất phiên đăng nhập và không khôi phục được.', undefined, 'session_lost');
+            break;
+          }
+          failure = e;
+          break;
+        }
+      }
+
+      if (failure !== undefined) {
+        if (failure instanceof WorkError) {
+          outcome = failure.outcome;
+          slog.error(`✖ ${failure.message}`, { code: failure.code, detail: failure.detail }, 'work');
+        } else {
+          outcome = 'error';
+          const err = failure as Error;
+          slog.error(`✖ Lỗi hệ thống: ${err?.message ?? String(err)}`, { stack: err?.stack }, 'system');
+        }
+        if (ctx.settings.screenshotOnError) {
+          const where = await ctx.diagnose(`loi-${def.id}`).catch(() => undefined);
+          if (where) slog.info(`Đã lưu ảnh chụp và thông tin trang để chẩn đoán: ${where}`);
+        }
+        states[def.id] = 'fail';
+      } else {
+        states[def.id] = 'ok';
+        slog.info(`✔ Xong${outcome !== 'ok' ? ` (kết quả: ${outcome})` : ''}`);
+        if (statefulActions.has(def.action)) {
+          if (def.action === 'goto_list') replay.length = 0; // mở trang mới → bắt đầu ngữ cảnh mới
+          const dup = replay.findIndex((r) => r.id === def.id);
+          if (dup >= 0) replay.splice(dup, 1);
+          replay.push(def);
+        }
+      }
+
+      // Tìm bước kế tiếp
+      let nextId: string | null | undefined;
+      if (def.next && outcome in def.next) nextId = def.next[outcome];
+      else if (def.next && 'default' in def.next) nextId = def.next.default;
+      else if (outcome === 'ok') {
+        const i = order.indexOf(def.id);
+        nextId = i + 1 < order.length ? order[i + 1] : null;
+      }
+
+      if (nextId === undefined) {
+        const msg = failure !== undefined
+          ? `Dừng quy trình vì bước "${def.id}" lỗi và chưa khai báo đường đi cho kết quả "${outcome}".`
+          : `Bước "${def.id}" trả về "${outcome}" nhưng quy trình chưa khai báo đường đi cho kết quả này.`;
+        slog.error(msg, undefined, 'work');
+        emit(null);
+        ctx.log = runLog;
+        return { status: 'failed', error: msg, states, stepsRun };
+      }
+      if (failure !== undefined) slog.warn(`Rẽ nhánh theo kết quả "${outcome}" → ${nextId ?? '(kết thúc)'}`, undefined, 'work');
+      else if (def.next && (outcome in def.next)) slog.debug(`Rẽ nhánh "${outcome}" → ${nextId ?? '(kết thúc)'}`);
+      current = nextId;
+    }
+    emit(null);
+    ctx.log = runLog;
+    return { status: 'ok', states, stepsRun };
+  } catch (e) {
+    ctx.log = runLog;
+    for (const k of Object.keys(states)) if (states[k] === 'running') states[k] = e instanceof CancelledError ? 'skipped' : 'fail';
+    emit(null);
+    if (e instanceof CancelledError) return { status: 'cancelled', states, stepsRun };
+    const err = e as Error;
+    ctx.log.error(`Quy trình dừng do lỗi: ${err.message}`, { stack: err.stack }, e instanceof WorkError ? 'work' : 'system');
+    return { status: 'failed', error: err.message, states, stepsRun };
+  }
+}

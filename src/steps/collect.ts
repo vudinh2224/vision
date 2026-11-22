@@ -1,0 +1,166 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { dirs, files } from '../paths';
+import { WorkError, type RunContext, type StepFn } from '../engine/types';
+import { assertSession, pollUntil, rowKeys, waitTableReady } from './util';
+
+export interface ParsedRow {
+  rowKey: string;
+  stt: string;
+  maDon: string;
+  soHieu: string;
+  nguoiGui: string;
+  diaChi: string;
+  ngayTrenDon: string;
+  ngayToaNhan: string;
+  hinhThucDon: string;
+  hinhThucTiepNhan: string;
+  quaHanGiaiQuyet: boolean;
+  hanKhangNghi: string;
+  hanKhangNghiGhiChu: string;
+  soBaQd: string;
+  ngayBaQd: string;
+  toaRaBaQd: string;
+  thuTucGiaiQuyet: string;
+  trangThai: string;
+  nguoiXuLy: string;
+  coNutSua: boolean;
+  /** Toàn bộ chữ của hàng – dùng để tra lỗi khi giao diện đổi. */
+  raw: string;
+}
+
+const first = (re: RegExp, s: string): string => (re.exec(s)?.[1] ?? '').trim();
+
+/** Tách thông tin từ chữ hiển thị của một hàng (đã kiểm chứng trên cấu trúc DOM của bản chụp thật). */
+export function parseRowText(rowKey: string, cells: string[], raw: string, coNutSua: boolean): ParsedRow {
+  const ba = first(/Số BA\/QĐ:\s*(.+)/, raw);
+  const m = /^(.*?)\s+-\s+(\d{1,2}\/\d{1,2}\/\d{4})\s+-\s+(.*)$/.exec(ba);
+  const han = /Hạn kháng nghị:\s*(\d{1,2}\/\d{1,2}\/\d{4})(?:\s*\(([^)]*)\))?/.exec(raw);
+  const statusCell = (cells[5] ?? '').split('\n').map((x) => x.trim()).filter(Boolean);
+  return {
+    rowKey,
+    stt: (cells[1] ?? '').trim(),
+    maDon: first(/Mã đơn:\s*(\d+)/, raw),
+    soHieu: first(/Số hiệu:\s*(\S+)/, raw),
+    nguoiGui: first(/Người gửi:\s*(.+)/, raw),
+    diaChi: first(/Địa chỉ:\s*(.+)/, raw),
+    ngayTrenDon: first(/Ngày trên đơn:\s*(\d{1,2}\/\d{1,2}\/\d{4})/, raw),
+    ngayToaNhan: first(/Ngày tòa nhận:\s*(\d{1,2}\/\d{1,2}\/\d{4})/, raw),
+    hinhThucDon: first(/Hình thức đơn:\s*(.+)/, raw),
+    hinhThucTiepNhan: first(/Hình thức tiếp nhận:\s*(.+)/, raw),
+    quaHanGiaiQuyet: /vượt quá hạn giải quyết/i.test(raw),
+    hanKhangNghi: han?.[1] ?? '',
+    hanKhangNghiGhiChu: han?.[2] ?? '',
+    soBaQd: m ? m[1].trim() : ba,
+    ngayBaQd: m ? m[2] : '',
+    toaRaBaQd: m ? m[3].replace(/\)\s*$/, '').trim() : '',
+    thuTucGiaiQuyet: first(/Thủ tục giải quyết:\s*(.+)/, raw),
+    trangThai: statusCell[0] ?? '',
+    nguoiXuLy: first(/Xử lý:\s*(.+)/, cells[6] ?? raw),
+    coNutSua,
+    raw: raw.replace(/\s*\n\s*/g, ' | ').trim(),
+  };
+}
+
+async function readRows(ctx: RunContext): Promise<ParsedRow[]> {
+  const rows = await ctx.page.locator('tr.ant-table-row[data-row-key]').evaluateAll((trs) =>
+    trs.map((tr) => ({
+      key: tr.getAttribute('data-row-key') ?? '',
+      cells: Array.from(tr.querySelectorAll(':scope > td')).map((td) => (td as HTMLElement).innerText),
+      raw: (tr as HTMLElement).innerText,
+      edit: !!tr.querySelector('button[aria-label="Sửa đơn"]'),
+    })),
+  );
+  return rows.map((r) => parseRowText(r.key, r.cells, r.raw, r.edit));
+}
+
+async function readCounters(ctx: RunContext): Promise<Record<string, number>> {
+  const txt = await ctx.page.locator('body').innerText().catch(() => '');
+  const out: Record<string, number> = {};
+  for (const m of txt.matchAll(/(Tổng số|Đơn của tôi|Chờ xử lý|Đang xử lý|Đã xử lý)\s*\((\d+)\)/g)) {
+    if (!(m[1] in out)) out[m[1]] = Number(m[2]);
+  }
+  return out;
+}
+
+/** Duyệt toàn bộ các trang của bảng hiện tại, thu thập mọi hàng. Không thay đổi dữ liệu trên hệ thống (chỉ đọc). */
+export const collect_rows: StepFn = async (ctx, params) => {
+  const maxPages = Math.min(Number(params.maxPages ?? ctx.settings.maxPages), ctx.settings.maxPages);
+  const all: ParsedRow[] = [];
+  const seen = new Set<string>();
+  let page = 1;
+  let warned = false;
+
+  ctx.vars.truncated = false; // bắt đầu lại từ đầu mỗi lần (kể cả khi bị thử lại sau hết phiên)
+  const counters = await readCounters(ctx);
+  ctx.vars.counters = counters;
+
+  for (;;) {
+    ctx.checkCancel();
+    await assertSession(ctx);
+    const { empty } = await waitTableReady(ctx);
+    if (!empty) {
+      const rows = await readRows(ctx);
+      let added = 0;
+      for (const r of rows) {
+        if (!r.rowKey || seen.has(r.rowKey)) continue;
+        seen.add(r.rowKey);
+        all.push(r);
+        added++;
+        if (!r.maDon && !warned) {
+          warned = true;
+          ctx.log.warn('Có hàng không đọc được "Mã đơn" – giao diện bảng có thể đã đổi. Xem cột "raw" trong kết quả để kiểm tra.', { sample: r.raw.slice(0, 200) }, 'work');
+        }
+      }
+      ctx.log.info(`Trang ${page}: ${rows.length} hàng (mới ${added}).`);
+      if (rows.length > 0 && added === 0) {
+        ctx.log.warn(`Trang ${page} không có hàng mới – dừng để tránh lặp.`, undefined, 'work');
+        break;
+      }
+    } else {
+      ctx.log.info(`Trang ${page}: danh sách trống.`);
+    }
+
+    if (page >= maxPages) {
+      ctx.log.warn(`Đã đạt giới hạn ${maxPages} trang (đặt trong Cài đặt) – chưa chắc đã lấy hết.`, undefined, 'work');
+      ctx.vars.truncated = true;
+      break;
+    }
+    const next = ctx.page.locator('li.ant-pagination-next:not(.ant-pagination-disabled)').first();
+    if ((await next.count()) === 0) break;
+    const before = await rowKeys(ctx);
+    await next.locator('button, a').first().click();
+    page++;
+    await pollUntil(ctx, `chuyển sang trang ${page}`, ctx.settings.stepTimeoutMs, async () => {
+      if ((await ctx.page.locator('.ant-spin-spinning:visible').count()) > 0) return false;
+      const now = await rowKeys(ctx);
+      return now.length > 0 && now.join('|') !== before.join('|');
+    }).catch((e) => {
+      if (e instanceof WorkError && e.code === 'timeout') {
+        throw new WorkError('pagination_stuck', `Bấm "trang sau" nhưng bảng không đổi (trang ${page}).`, undefined, 'error');
+      }
+      throw e;
+    });
+  }
+
+  ctx.vars.rows = all;
+  ctx.vars.rowCount = all.length;
+  const expected = counters['Chờ xử lý'];
+  const tabIsWaiting = await ctx.page
+    .locator('label.ant-radio-wrapper-checked:has(input[value="CHO_XU_LY"])').count()
+    .then((n) => n > 0).catch(() => false);
+  if (tabIsWaiting && typeof expected === 'number' && expected !== all.length && !ctx.vars.truncated) {
+    ctx.log.warn(`Số hàng thu được (${all.length}) khác bộ đếm "Chờ xử lý" (${expected}). Có thể danh sách vừa thay đổi hoặc bộ lọc đang bật.`, { counters }, 'work');
+  }
+
+  // lưu kết quả của lần chạy
+  const runDir = path.join(dirs.runs, ctx.runId);
+  fs.mkdirSync(runDir, { recursive: true });
+  const payload = {
+    runId: ctx.runId, flowId: ctx.flowId, at: new Date().toISOString(),
+    counters, truncated: !!ctx.vars.truncated, rowCount: all.length, rows: all,
+  };
+  fs.writeFileSync(path.join(runDir, 'rows.json'), JSON.stringify(payload, null, 2));
+  fs.writeFileSync(files.lastRun, JSON.stringify(payload, null, 2));
+  return { message: `Thu thập xong ${all.length} đơn qua ${page} trang.` };
+};

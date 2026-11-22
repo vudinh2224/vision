@@ -1,0 +1,29 @@
+import fs from 'node:fs';
+import path from 'node:path';
+
+export const ROOT = process.env.QLTA_ROOT ?? path.resolve(import.meta.dirname, '..');
+export const DATA = process.env.QLTA_DATA ?? path.join(ROOT, 'data');
+
+export const dirs = {
+  data: DATA,
+  logs: path.join(DATA, 'logs'),
+  flows: path.join(DATA, 'flows'),
+  runs: path.join(DATA, 'runs'),
+  diag: path.join(DATA, 'diagnostics'),
+  profile: path.join(DATA, 'browser-profile'),
+  defaultFlows: path.join(ROOT, 'flows'),
+  ui: path.join(ROOT, 'src', 'ui'),
+};
+
+export const files = {
+  settings: path.join(DATA, 'settings.json'),
+  state: path.join(DATA, 'state.json'),
+  lastRun: path.join(DATA, 'last-run.json'),
+  devKey: path.join(DATA, '.devkey'),
+};
+
+export function ensureDirs(): void {
+  for (const d of [dirs.data, dirs.logs, dirs.flows, dirs.runs, dirs.diag, dirs.profile]) {
+    fs.mkdirSync(d, { recursive: true });
+  }
+}

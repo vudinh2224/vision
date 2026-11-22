@@ -1,0 +1,23 @@
+{
+  "name": "vision-qlta",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Vision - trợ lý tự động e-QLTA (M1: khung chạy, đăng nhập, duyệt danh sách)",
+  "type": "module",
+  "engines": {
+    "node": ">=20.11"
+  },
+  "scripts": {
+    "start": "tsx src/main.ts",
+    "typecheck": "tsc --noEmit",
+    "test:e2e": "tsx test/e2e.ts"
+  },
+  "dependencies": {
+    "playwright": "^1.49.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.5",
+    "tsx": "^4.23.15",
+    "typescript": "^5.9.3"
+  }
+}

@@ -1,0 +1,381 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vision · Trợ lý e-QLTA</title>
+<style>
+  :root {
+    --bg:#f5f6f8; --panel:#fff; --line:#dfe3e8; --text:#1c2430; --muted:#5d6b7c;
+    --accent:#1f5fbf; --accent-ink:#fff; --ok:#17803d; --warn:#a15c00; --err:#b42318; --sys:#6b3fa0;
+    --okbg:#e6f4ea; --warnbg:#fff4e0; --errbg:#fdeceb; --sysbg:#f1eafa; --code:#f0f2f5;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg:#12161c; --panel:#1b212a; --line:#2c3541; --text:#e6eaf0; --muted:#98a4b3;
+      --accent:#5b9bff; --accent-ink:#08121f; --ok:#5fd28a; --warn:#f0b24a; --err:#ff8a7e; --sys:#c3a1f0;
+      --okbg:#163323; --warnbg:#3a2c10; --errbg:#3b1b19; --sysbg:#2b2038; --code:#10141a;
+    }
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:14px/1.5 "Segoe UI",system-ui,sans-serif; }
+  header { display:flex; align-items:center; gap:12px; flex-wrap:wrap; padding:12px 20px; background:var(--panel); border-bottom:1px solid var(--line); position:sticky; top:0; z-index:5; }
+  header h1 { font-size:16px; margin:0; font-weight:650; }
+  header .sub { color:var(--muted); font-size:12px; }
+  .pill { display:inline-flex; align-items:center; gap:6px; padding:3px 10px; border-radius:999px; font-size:12px; font-weight:600; background:var(--code); }
+  .pill.running { background:var(--okbg); color:var(--ok); }
+  .pill.stopping { background:var(--warnbg); color:var(--warn); }
+  .dot { width:8px; height:8px; border-radius:50%; background:currentColor; }
+  .pill.running .dot { animation:pulse 1.2s infinite; }
+  @keyframes pulse { 50% { opacity:.25; } }
+  nav { display:flex; gap:2px; padding:0 20px; background:var(--panel); border-bottom:1px solid var(--line); overflow-x:auto; }
+  nav button { background:none; border:0; border-bottom:2px solid transparent; padding:10px 14px; font:inherit; color:var(--muted); cursor:pointer; white-space:nowrap; }
+  nav button[aria-selected="true"] { color:var(--accent); border-bottom-color:var(--accent); font-weight:600; }
+  main { padding:20px; max-width:1180px; margin:0 auto; }
+  section { display:none; } section.on { display:block; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:16px; margin-bottom:16px; }
+  .card h2 { font-size:14px; margin:0 0 10px; }
+  .row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+  button.btn { font:inherit; padding:7px 14px; border-radius:8px; border:1px solid var(--line); background:var(--panel); color:var(--text); cursor:pointer; }
+  button.btn:hover { border-color:var(--accent); }
+  button.btn.primary { background:var(--accent); color:var(--accent-ink); border-color:var(--accent); font-weight:600; }
+  button.btn.danger { color:var(--err); border-color:var(--err); }
+  button.btn:disabled { opacity:.5; cursor:not-allowed; }
+  select, input[type=text], input[type=password], input[type=number], textarea {
+    font:inherit; color:var(--text); background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:7px 10px; width:100%;
+  }
+  textarea { font-family:ui-monospace,Consolas,monospace; font-size:12.5px; min-height:380px; background:var(--code); }
+  label.f { display:block; font-size:12px; color:var(--muted); margin:0 0 4px; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); gap:14px; }
+  .hint { color:var(--muted); font-size:12px; margin-top:4px; }
+  .banner { border-radius:8px; padding:10px 12px; margin-bottom:12px; font-size:13px; }
+  .banner.err { background:var(--errbg); color:var(--err); } .banner.warn { background:var(--warnbg); color:var(--warn); } .banner.ok { background:var(--okbg); color:var(--ok); }
+  ol.steps { list-style:none; margin:0; padding:0; }
+  ol.steps li { display:flex; gap:10px; align-items:center; padding:8px 10px; border-radius:8px; }
+  ol.steps li + li { margin-top:2px; }
+  ol.steps .ic { width:22px; text-align:center; font-weight:700; }
+  ol.steps li.running { background:var(--okbg); } ol.steps li.fail { background:var(--errbg); }
+  ol.steps .act { color:var(--muted); font-size:12px; margin-left:auto; font-family:ui-monospace,Consolas,monospace; }
+  /* log */
+  #logbox { background:var(--code); border:1px solid var(--line); border-radius:8px; height:60vh; overflow:auto; font:12.5px/1.55 ui-monospace,Consolas,monospace; padding:6px 0; }
+  .ln { padding:1px 12px; white-space:pre-wrap; word-break:break-word; border-left:3px solid transparent; }
+  .ln .t { color:var(--muted); } .ln .s { color:var(--muted); }
+  .ln.warn { background:var(--warnbg); border-left-color:var(--warn); }
+  .ln.error.work { background:var(--errbg); border-left-color:var(--err); }
+  .ln.error.system { background:var(--sysbg); border-left-color:var(--sys); }
+  .tag { font-size:10.5px; font-weight:700; padding:0 6px; border-radius:4px; margin-right:6px; }
+  .tag.work { background:var(--errbg); color:var(--err); } .tag.system { background:var(--sysbg); color:var(--sys); } .tag.warn { background:var(--warnbg); color:var(--warn); }
+  details.dt { margin:2px 0 4px 0; color:var(--muted); } details.dt pre { margin:4px 0; padding:8px; background:var(--panel); border-radius:6px; overflow:auto; max-height:240px; }
+  table { border-collapse:collapse; width:100%; font-size:12.5px; }
+  th, td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { color:var(--muted); font-weight:600; position:sticky; top:0; background:var(--panel); }
+  .tablewrap { max-height:62vh; overflow:auto; border:1px solid var(--line); border-radius:8px; }
+  .chip { display:inline-block; padding:1px 8px; border-radius:999px; background:var(--code); font-size:11.5px; }
+  .chip.red { background:var(--errbg); color:var(--err); }
+  code { background:var(--code); padding:1px 5px; border-radius:4px; font-size:12px; }
+  .doc { font-size:12.5px; } .doc div { padding:6px 0; border-bottom:1px solid var(--line); } .doc div:last-child { border:0; }
+  .sr { position:absolute; left:-9999px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Vision <span class="sub">· Trợ lý e-QLTA · M1</span></h1>
+  <span id="pill" class="pill"><span class="dot"></span><span id="pilltxt">Đang rảnh</span></span>
+  <span id="lasttxt" class="sub"></span>
+</header>
+<nav role="tablist" id="tabs">
+  <button role="tab" data-tab="run" aria-selected="true">Điều khiển</button>
+  <button role="tab" data-tab="log" aria-selected="false">Nhật ký <span id="errcount" class="chip red" hidden></span></button>
+  <button role="tab" data-tab="result" aria-selected="false">Kết quả</button>
+  <button role="tab" data-tab="flow" aria-selected="false">Quy trình</button>
+  <button role="tab" data-tab="settings" aria-selected="false">Cài đặt</button>
+</nav>
+<main>
+
+<section id="tab-run" class="on">
+  <div id="banners"></div>
+  <div class="card">
+    <h2>Chạy quy trình</h2>
+    <div class="row">
+      <div style="flex:1;min-width:260px"><label class="f" for="flowsel">Quy trình</label><select id="flowsel"></select></div>
+      <button class="btn primary" id="btnrun">▶ Chạy</button>
+      <button class="btn danger" id="btnstop" disabled>■ Dừng</button>
+    </div>
+    <div class="hint" id="flowdesc"></div>
+  </div>
+  <div class="card">
+    <h2>Các bước <span class="sub" id="curstep"></span></h2>
+    <ol class="steps" id="steplist"></ol>
+  </div>
+</section>
+
+<section id="tab-log">
+  <div class="card">
+    <div class="row" style="margin-bottom:10px">
+      <select id="logfilter" style="width:auto">
+        <option value="all">Tất cả</option>
+        <option value="problems">Chỉ cảnh báo và lỗi</option>
+        <option value="work">Lỗi công việc</option>
+        <option value="system">Lỗi hệ thống</option>
+      </select>
+      <label class="row" style="gap:6px"><input type="checkbox" id="logdebug"> Hiện chi tiết (debug)</label>
+      <label class="row" style="gap:6px"><input type="checkbox" id="logfollow" checked> Tự cuộn</label>
+      <span style="flex:1"></span>
+      <button class="btn" id="btncopy">Sao chép</button>
+      <button class="btn" id="btnopenlogs">Mở thư mục nhật ký</button>
+      <button class="btn" id="btnopendiag">Mở thư mục chẩn đoán</button>
+    </div>
+    <div id="logbox" role="log" aria-live="polite"></div>
+    <div class="hint"><b>Lỗi công việc</b>: đăng nhập sai, giao diện/dữ liệu khác dự kiến, hết phiên… · <b>Lỗi hệ thống</b>: lỗi của chương trình hoặc trình duyệt. Nhật ký cũng được lưu thành file theo ngày.</div>
+  </div>
+</section>
+
+<section id="tab-result">
+  <div class="card">
+    <div class="row"><h2 style="margin:0">Kết quả lần chạy gần nhất</h2><span style="flex:1"></span><button class="btn" id="btnreload">Tải lại</button></div>
+    <div id="resmeta" class="hint" style="margin:8px 0"></div>
+    <div class="tablewrap"><table id="restable"><thead></thead><tbody></tbody></table></div>
+  </div>
+</section>
+
+<section id="tab-flow">
+  <div class="card">
+    <div class="row" style="margin-bottom:10px">
+      <select id="flowedit" style="width:auto;min-width:260px"></select>
+      <button class="btn primary" id="btnsaveflow">Lưu quy trình</button>
+      <button class="btn" id="btnresetflow">Khôi phục mặc định</button>
+    </div>
+    <div id="flowerrs"></div>
+    <textarea id="flowtext" spellcheck="false"></textarea>
+    <div class="hint">Mỗi bước có <code>id</code>, <code>action</code>, <code>params</code> và <code>next</code> (đường đi theo kết quả, ví dụ <code>{"ok":"buoc_khac","fail":null}</code>; <code>null</code> = kết thúc). Không khai báo <code>next</code> thì kết quả "ok" đi tiếp bước liền sau.</div>
+  </div>
+  <div class="card"><h2>Các hành động có thể dùng</h2><div class="doc" id="actdocs"></div></div>
+</section>
+
+<section id="tab-settings">
+  <div id="lockbanner"></div>
+  <div class="card">
+    <h2>Tài khoản đăng nhập</h2>
+    <div class="grid">
+      <div><label class="f" for="s_user">Số CCCD / tên đăng nhập</label><input type="text" id="s_user" autocomplete="off"></div>
+      <div><label class="f" for="s_pass">Mật khẩu</label><input type="password" id="s_pass" autocomplete="new-password" placeholder=""><div class="hint" id="passhint"></div></div>
+    </div>
+    <div class="hint">Mật khẩu được mã hóa bằng Windows (DPAPI) – chỉ tài khoản Windows này, trên máy này, giải mã được. Giao diện không bao giờ hiển thị lại mật khẩu.</div>
+  </div>
+  <div class="card">
+    <h2>Hệ thống</h2>
+    <div class="grid">
+      <div><label class="f" for="s_base">Địa chỉ ứng dụng</label><input type="text" id="s_base"></div>
+      <div><label class="f" for="s_list">Đường dẫn trang danh sách</label><input type="text" id="s_list"></div>
+      <div><label class="f" for="s_ready">Dấu hiệu đã vào được ứng dụng (CSS selector)</label><input type="text" id="s_ready"></div>
+    </div>
+  </div>
+  <div class="card">
+    <h2>Trình duyệt tự động</h2>
+    <div class="grid">
+      <div><label class="f" for="s_chan">Trình duyệt</label>
+        <select id="s_chan"><option value="msedge">Microsoft Edge (có sẵn trên Windows)</option><option value="chrome">Google Chrome</option><option value="chromium">Chromium của Playwright</option></select></div>
+      <div><label class="f" for="s_slow">Làm chậm mỗi thao tác (ms)</label><input type="number" id="s_slow" min="0"></div>
+    </div>
+    <div class="row" style="margin-top:10px;gap:18px">
+      <label class="row" style="gap:6px"><input type="checkbox" id="s_headless"> Chạy ẩn (không hiện cửa sổ)</label>
+      <label class="row" style="gap:6px"><input type="checkbox" id="s_keep"> Giữ trình duyệt mở sau khi chạy xong</label>
+      <label class="row" style="gap:6px"><input type="checkbox" id="s_shot"> Chụp ảnh chẩn đoán khi lỗi</label>
+    </div>
+  </div>
+  <div class="card">
+    <h2>Giới hạn và thời gian chờ</h2>
+    <div class="grid">
+      <div><label class="f" for="s_step">Chờ mỗi thao tác (ms)</label><input type="number" id="s_step"></div>
+      <div><label class="f" for="s_nav">Chờ tải trang (ms)</label><input type="number" id="s_nav"></div>
+      <div><label class="f" for="s_login">Chờ đăng nhập (ms)</label><input type="number" id="s_login"></div>
+      <div><label class="f" for="s_pages">Tối đa số trang danh sách</label><input type="number" id="s_pages"></div>
+      <div><label class="f" for="s_rec">Số lần tự đăng nhập lại tối đa mỗi lần chạy</label><input type="number" id="s_rec"></div>
+    </div>
+  </div>
+  <div class="card">
+    <h2>Nâng cao: selector trang đăng nhập SSO</h2>
+    <div class="hint" style="margin:0 0 8px">Để trống = tự nhận diện. Chỉ điền khi trang SSO đổi giao diện và việc tự nhận diện thất bại.</div>
+    <div class="grid">
+      <div><label class="f" for="s_lsu">Ô tên đăng nhập</label><input type="text" id="s_lsu"></div>
+      <div><label class="f" for="s_lsp">Ô mật khẩu</label><input type="text" id="s_lsp"></div>
+      <div><label class="f" for="s_lss">Nút đăng nhập</label><input type="text" id="s_lss"></div>
+    </div>
+  </div>
+  <div class="row"><button class="btn primary" id="btnsave">Lưu cài đặt</button><span id="savemsg" class="hint"></span></div>
+</section>
+
+</main>
+<script>
+(() => {
+  const token = new URLSearchParams(location.hash.slice(1)).get('t') || sessionStorage.getItem('qlta_t') || '';
+  try { if (token) sessionStorage.setItem('qlta_t', token); } catch {}
+  const $ = (id) => document.getElementById(id);
+  const api = async (path, opts = {}) => {
+    const r = await fetch(path, { ...opts, headers: { 'x-qlta-token': token, 'content-type': 'application/json' } });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw Object.assign(new Error(j.error || r.statusText), { body: j });
+    return j;
+  };
+  const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+  // ---- tabs
+  document.querySelectorAll('#tabs button').forEach((b) => b.addEventListener('click', () => {
+    document.querySelectorAll('#tabs button').forEach((x) => x.setAttribute('aria-selected', String(x === b)));
+    document.querySelectorAll('main > section').forEach((s) => s.classList.toggle('on', s.id === 'tab-' + b.dataset.tab));
+    if (b.dataset.tab === 'result') loadResult();
+    if (b.dataset.tab === 'settings') loadSettings();
+    if (b.dataset.tab === 'flow') loadFlowEditor();
+    if (b.dataset.tab === 'log') scrollLog(true);
+  }));
+
+  // ---- status
+  let flows = [], flowDefs = {}, status = { state: 'idle', states: {}, currentStep: null };
+  const ICON = { pending: '○', running: '▶', ok: '✔', fail: '✖', skipped: '–' };
+  function renderStatus() {
+    const p = $('pill'); p.className = 'pill ' + status.state;
+    $('pilltxt').textContent = status.state === 'running' ? 'Đang chạy' : status.state === 'stopping' ? 'Đang dừng…' : 'Đang rảnh';
+    $('btnrun').disabled = status.state !== 'idle'; $('btnstop').disabled = status.state !== 'running';
+    $('flowsel').disabled = status.state !== 'idle';
+    const l = status.last;
+    $('lasttxt').textContent = l ? `Lần gần nhất: ${({ ok: 'hoàn thành', failed: 'thất bại', cancelled: 'đã dừng' })[l.status] || l.status} · ${new Date(l.endedAt).toLocaleTimeString('vi-VN')}` : '';
+    $('curstep').textContent = status.currentStep ? '· đang ở: ' + status.currentStep : '';
+    renderSteps();
+  }
+  async function renderSteps() {
+    const id = status.state !== 'idle' && status.flowId ? status.flowId : $('flowsel').value;
+    if (!id) return;
+    if (!flowDefs[id]) { try { flowDefs[id] = JSON.parse((await api('/api/flows/' + id)).text); } catch { return; } }
+    const f = flowDefs[id]; const st = status.flowId === id || status.state !== 'idle' ? status.states : {};
+    $('steplist').innerHTML = f.steps.map((s, i) => `<li class="${st[s.id] || 'pending'}"><span class="ic">${ICON[st[s.id] || 'pending']}</span><span>${i + 1}. ${esc(s.label || s.id)}</span><span class="act">${esc(s.action)}</span></li>`).join('');
+    $('flowdesc').textContent = f.description || '';
+  }
+  async function loadStatus() {
+    const s = await api('/api/status'); status = s.run;
+    const b = [];
+    if (s.login.locked) b.push(`<div class="banner err"><b>Đăng nhập đang bị khóa an toàn</b> sau ${s.login.bad} lần sai liên tiếp để tránh khóa tài khoản thật. Vào Cài đặt kiểm tra và lưu lại, hoặc <button class="btn" id="btnunlock">Mở khóa đăng nhập</button></div>`);
+    $('banners').innerHTML = b.join(''); $('lockbanner').innerHTML = b.join('');
+    document.querySelectorAll('#btnunlock').forEach((x) => x.addEventListener('click', async () => { await api('/api/unlock-login', { method: 'POST' }); loadStatus(); }));
+    renderStatus();
+  }
+  async function loadFlows() {
+    flows = await api('/api/flows');
+    const opts = flows.map((f) => `<option value="${esc(f.id)}"${f.valid ? '' : ' disabled'}>${esc(f.name)}${f.valid ? '' : ' (không hợp lệ)'}</option>`).join('');
+    const cur = $('flowsel').value; $('flowsel').innerHTML = opts; if (cur) $('flowsel').value = cur;
+    const cur2 = $('flowedit').value; $('flowedit').innerHTML = flows.map((f) => `<option value="${esc(f.id)}">${esc(f.name)}</option>`).join(''); if (cur2) $('flowedit').value = cur2;
+    renderSteps();
+  }
+  $('flowsel').addEventListener('change', renderSteps);
+  $('btnrun').addEventListener('click', async () => {
+    try { await api('/api/run', { method: 'POST', body: JSON.stringify({ flowId: $('flowsel').value }) }); }
+    catch (e) { alert(e.message); }
+  });
+  $('btnstop').addEventListener('click', () => api('/api/stop', { method: 'POST' }));
+
+  // ---- log
+  const entries = []; let lastId = 0;
+  const fmtTime = (t) => new Date(t).toLocaleTimeString('vi-VN', { hour12: false });
+  function visible(e) {
+    const f = $('logfilter').value;
+    if (e.level === 'debug' && !$('logdebug').checked) return false;
+    if (f === 'problems') return e.level === 'warn' || e.level === 'error';
+    if (f === 'work') return e.kind === 'work' && (e.level === 'warn' || e.level === 'error');
+    if (f === 'system') return e.kind === 'system';
+    return true;
+  }
+  function lineHtml(e) {
+    const tag = e.level === 'error' ? `<span class="tag ${e.kind === 'system' ? 'system' : 'work'}">${e.kind === 'system' ? 'LỖI HỆ THỐNG' : 'LỖI CÔNG VIỆC'}</span>`
+      : e.level === 'warn' ? '<span class="tag warn">CẢNH BÁO</span>' : '';
+    const detail = e.detail ? `<details class="dt"><summary>chi tiết</summary><pre>${esc(typeof e.detail === 'string' ? e.detail : JSON.stringify(e.detail, null, 2))}</pre></details>` : '';
+    return `<div class="ln ${e.level} ${e.kind}"><span class="t">${fmtTime(e.ts)}</span> ${tag}${e.step ? `<span class="s">[${esc(e.step)}]</span> ` : ''}${esc(e.msg)}${detail}</div>`;
+  }
+  function renderLog() { $('logbox').innerHTML = entries.filter(visible).map(lineHtml).join(''); scrollLog(); updateErrCount(); }
+  function scrollLog(force) { if (force || $('logfollow').checked) { const b = $('logbox'); b.scrollTop = b.scrollHeight; } }
+  let errs = 0;
+  function updateErrCount() { errs = entries.filter((e) => e.level === 'error').length; const c = $('errcount'); c.hidden = !errs; c.textContent = errs; }
+  function addEntry(e) {
+    if (e.id <= lastId) return; lastId = e.id; entries.push(e);
+    if (entries.length > 4000) entries.splice(0, 500);
+    if (visible(e)) { $('logbox').insertAdjacentHTML('beforeend', lineHtml(e)); scrollLog(); }
+    if (e.level === 'error') updateErrCount();
+  }
+  ['logfilter', 'logdebug'].forEach((i) => $(i).addEventListener('change', renderLog));
+  $('btncopy').addEventListener('click', async () => {
+    const t = entries.filter(visible).map((e) => `${e.ts} ${e.level.toUpperCase()} ${e.kind} ${e.step ? '[' + e.step + '] ' : ''}${e.msg}${e.detail ? '\n    ' + JSON.stringify(e.detail) : ''}`).join('\n');
+    try { await navigator.clipboard.writeText(t); $('btncopy').textContent = 'Đã sao chép ✔'; setTimeout(() => $('btncopy').textContent = 'Sao chép', 1500); } catch { alert('Không sao chép được.'); }
+  });
+  $('btnopenlogs').addEventListener('click', () => api('/api/open-data', { method: 'POST', body: JSON.stringify({ what: 'logs' }) }));
+  $('btnopendiag').addEventListener('click', () => api('/api/open-data', { method: 'POST', body: JSON.stringify({ what: 'diag' }) }));
+
+  // ---- result
+  async function loadResult() {
+    const r = await api('/api/last-run');
+    const head = $('restable').tHead, body = $('restable').tBodies[0];
+    if (!r) { $('resmeta').textContent = 'Chưa có kết quả. Hãy chạy quy trình ở mục Điều khiển.'; head.innerHTML = ''; body.innerHTML = ''; return; }
+    const c = Object.entries(r.counters || {}).map(([k, v]) => `${k}: ${v}`).join(' · ');
+    $('resmeta').textContent = `${new Date(r.at).toLocaleString('vi-VN')} · ${r.rowCount} đơn${r.truncated ? ' (chưa đủ – đã chạm giới hạn trang)' : ''}${c ? ' · Bộ đếm của hệ thống: ' + c : ''}`;
+    const cols = [['stt', 'STT'], ['maDon', 'Mã đơn'], ['soHieu', 'Số hiệu'], ['nguoiGui', 'Người gửi'], ['ngayTrenDon', 'Ngày trên đơn'], ['ngayToaNhan', 'Ngày tòa nhận'], ['hinhThucTiepNhan', 'Tiếp nhận'], ['soBaQd', 'Số BA/QĐ'], ['ngayBaQd', 'Ngày BA/QĐ'], ['toaRaBaQd', 'Tòa ra BA/QĐ'], ['thuTucGiaiQuyet', 'Thủ tục'], ['hanKhangNghi', 'Hạn KN'], ['trangThai', 'Trạng thái'], ['nguoiXuLy', 'Người xử lý']];
+    head.innerHTML = '<tr>' + cols.map((c) => `<th>${c[1]}</th>`).join('') + '</tr>';
+    body.innerHTML = r.rows.map((row) => '<tr>' + cols.map(([k]) => `<td>${k === 'hanKhangNghi' && row.quaHanGiaiQuyet ? '<span class="chip red">quá hạn GQ</span> ' : ''}${esc(row[k])}</td>`).join('') + '</tr>').join('');
+  }
+  $('btnreload').addEventListener('click', loadResult);
+
+  // ---- flow editor
+  async function loadFlowEditor() {
+    const id = $('flowedit').value; if (!id) return;
+    const r = await api('/api/flows/' + id); $('flowtext').value = JSON.stringify(JSON.parse(r.text), null, 2); $('flowerrs').innerHTML = '';
+    const docs = await api('/api/actions');
+    $('actdocs').innerHTML = Object.entries(docs).map(([k, d]) => `<div><code>${esc(k)}</code> — ${esc(d.title)}<br><span class="hint">params: <code>${esc(d.params)}</code> · kết quả: ${esc(d.outcomes)}</span></div>`).join('');
+  }
+  $('flowedit').addEventListener('change', loadFlowEditor);
+  $('btnsaveflow').addEventListener('click', async () => {
+    try { await api('/api/flows/' + $('flowedit').value, { method: 'PUT', body: JSON.stringify({ text: $('flowtext').value }) });
+      $('flowerrs').innerHTML = '<div class="banner ok">Đã lưu.</div>'; delete flowDefs[$('flowedit').value]; loadFlows(); }
+    catch (e) { $('flowerrs').innerHTML = `<div class="banner err">${(e.body?.errors || [e.message]).map(esc).join('<br>')}</div>`; }
+  });
+  $('btnresetflow').addEventListener('click', async () => {
+    if (!confirm('Khôi phục quy trình này về bản mặc định? Các chỉnh sửa của bạn sẽ mất.')) return;
+    try { await api('/api/flows/' + $('flowedit').value + '/reset', { method: 'POST' }); delete flowDefs[$('flowedit').value]; loadFlowEditor(); loadFlows(); } catch (e) { alert(e.message); }
+  });
+
+  // ---- settings
+  const F = { s_user: 'username', s_base: 'baseUrl', s_list: 'listPath', s_ready: 'appReadySelector', s_chan: 'browserChannel', s_slow: 'slowMoMs', s_step: 'stepTimeoutMs', s_nav: 'navTimeoutMs', s_login: 'loginWaitMs', s_pages: 'maxPages', s_rec: 'maxRecoveries' };
+  const B = { s_headless: 'headless', s_keep: 'keepBrowserOpenAfterRun', s_shot: 'screenshotOnError' };
+  const LS = { s_lsu: 'username', s_lsp: 'password', s_lss: 'submit' };
+  async function loadSettings() {
+    const s = await api('/api/settings');
+    for (const [id, k] of Object.entries(F)) $(id).value = s[k] ?? '';
+    for (const [id, k] of Object.entries(B)) $(id).checked = !!s[k];
+    for (const [id, k] of Object.entries(LS)) $(id).value = s.loginSelectors?.[k] ?? '';
+    $('s_pass').value = ''; $('passhint').textContent = s.hasPassword ? 'Đã lưu mật khẩu. Để trống nếu không muốn đổi.' : 'Chưa có mật khẩu.';
+  }
+  $('btnsave').addEventListener('click', async () => {
+    const body = { loginSelectors: {} };
+    for (const [id, k] of Object.entries(F)) body[k] = $(id).type === 'number' ? Number($(id).value) : $(id).value;
+    for (const [id, k] of Object.entries(B)) body[k] = $(id).checked;
+    for (const [id, k] of Object.entries(LS)) body.loginSelectors[k] = $(id).value;
+    if ($('s_pass').value) body.password = $('s_pass').value;
+    try { await api('/api/settings', { method: 'PUT', body: JSON.stringify(body) }); $('savemsg').textContent = 'Đã lưu ✔'; setTimeout(() => $('savemsg').textContent = '', 2500); loadSettings(); loadStatus(); }
+    catch (e) { $('savemsg').textContent = 'Lỗi: ' + e.message; }
+  });
+
+  // ---- live
+  function connect() {
+    const es = new EventSource('/api/events?t=' + encodeURIComponent(token));
+    es.addEventListener('log', (m) => addEntry(JSON.parse(m.data)));
+    es.addEventListener('status', (m) => { status = JSON.parse(m.data); renderStatus(); if (status.state === 'idle') loadStatus(); });
+    es.onerror = () => { es.close(); setTimeout(connect, 2000); };
+  }
+  (async () => {
+    try {
+      await loadFlows(); await loadStatus();
+      const old = await api('/api/logs?after=0&limit=1500'); old.forEach(addEntry); renderLog();
+      connect();
+    } catch (e) {
+      document.body.insertAdjacentHTML('afterbegin', `<div class="banner err" style="margin:16px">Không kết nối được tới chương trình: ${esc(e.message)}. Hãy mở lại bằng Chay.bat.</div>`);
+    }
+  })();
+})();
+</script>
+</body>
+</html>

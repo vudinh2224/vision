@@ -1,0 +1,50 @@
+VISION - TRỢ LÝ e-QLTA (mốc M1)
+================================
+Mốc này CHỈ ĐỌC: đăng nhập, mở danh sách "Đơn đề nghị GĐT/TT", chọn tab "Chờ xử lý",
+đọc hết các trang. Chưa bấm Sửa, chưa Lưu, chưa thay đổi bất kỳ dữ liệu nào trên hệ thống.
+
+1. CÀI ĐẶT (làm một lần)
+   - Cài Node.js bản LTS (22 trở lên) từ https://nodejs.org nếu máy chưa có.
+   - Bấm đúp Cai-dat.bat, chờ báo "Xong".
+   - Trình duyệt tự động mặc định là Microsoft Edge (có sẵn trên Windows, không phải tải thêm).
+
+2. CHẠY
+   - Bấm đúp Chay.bat. Một trang điều khiển sẽ tự mở trong trình duyệt của bạn
+     (địa chỉ dạng http://127.0.0.1:4747/ - chỉ máy bạn truy cập được).
+   - GIỮ cửa sổ đen mở trong lúc dùng. Đóng cửa sổ = tắt chương trình.
+
+3. CẤU HÌNH LẦN ĐẦU (mục "Cài đặt")
+   - Nhập số CCCD và mật khẩu rồi bấm "Lưu cài đặt". Mật khẩu được mã hóa bằng Windows (DPAPI),
+     không hiển thị lại, và không bao giờ ghi vào nhật ký.
+   - Lần đầu nên BỎ TÍCH "Chạy ẩn" để nhìn thấy cửa sổ trình duyệt làm việc.
+   - Nếu muốn dùng lại phiên đăng nhập giữa các lần chạy: tích "Giữ trình duyệt mở sau khi chạy xong".
+     (Nếu hệ thống chỉ cấp phiên tạm, đóng trình duyệt là mất phiên; chương trình sẽ tự đăng nhập lại.)
+
+4. DÙNG
+   - Mục "Điều khiển": chọn quy trình, bấm Chạy. Các bước hiện trạng thái trực tiếp. Bấm Dừng để dừng.
+   - Mục "Nhật ký": ghi lại mọi việc, tô màu và gắn nhãn
+       LỖI CÔNG VIỆC  = đăng nhập sai, giao diện/dữ liệu khác dự kiến, hết phiên...
+       LỖI HỆ THỐNG   = lỗi của chương trình hoặc trình duyệt.
+     Có bộ lọc, nút Sao chép, và file theo ngày trong thư mục data\logs.
+   - Mục "Kết quả": bảng các đơn đã đọc ở lần chạy gần nhất (file data\last-run.json).
+   - Mục "Quy trình": xem/sửa quy trình dạng JSON. Mỗi bước có id, action, params và next
+     (đường đi theo kết quả, ví dụ {"ok":"buoc_khac","bad_credentials":null}; null = kết thúc).
+     Có hành động "branch" để rẽ nhánh theo điều kiện (nếu - thì). Đăng nhập cũng là một bước ("login").
+
+5. AN TOÀN
+   - Đăng nhập sai 2 lần liên tiếp, chương trình TỰ KHÓA đăng nhập để tránh khóa tài khoản thật.
+     Lưu lại thông tin trong Cài đặt (hoặc bấm "Mở khóa đăng nhập") để dùng tiếp.
+   - Khi hết phiên giữa chừng: tự đăng nhập lại, đưa trình duyệt về đúng danh sách/tab đang làm, rồi làm tiếp.
+   - Trình duyệt dùng hồ sơ riêng (data\browser-profile), tách biệt Edge/Chrome cá nhân của bạn.
+   - Dữ liệu đơn đọc được và ảnh chẩn đoán lưu CỤC BỘ trong thư mục data, có thông tin người dân:
+     đừng gửi ra ngoài.
+
+6. NẾU CÓ LỖI
+   - Xem mục Nhật ký. Khi lỗi, chương trình lưu ảnh chụp + thông tin các ô/nút của trang vào data\diagnostics
+     (không chứa nội dung đã nhập). Bấm "Mở thư mục chẩn đoán" để mở.
+   - Gửi lại cho tôi: các dòng nhật ký đỏ/tím (nút Sao chép) và file page-info.json. Ảnh chụp chỉ gửi
+     khi đã che thông tin cá nhân.
+   - Riêng trang đăng nhập SSO tôi chưa thấy thật: nếu báo "Không thấy ô mật khẩu" hoặc nhận nhầm ô,
+     hãy dùng page-info.json hoặc nhập selector thủ công ở Cài đặt → Nâng cao.
+
+7. KIỂM THỬ (tùy chọn): npm run test:e2e  (chạy với e-QLTA giả, không đụng hệ thống thật)
