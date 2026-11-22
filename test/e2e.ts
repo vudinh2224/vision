@@ -234,6 +234,22 @@ updateSettings({ keepBrowserOpenAfterRun: false });
   ok('Sai mục menu → lỗi công việc rõ ràng + page-info.json ghi cây menu (tiêu đề, mở/đóng, route)');
 }
 
+// 9e. Menu bị ẩn: (a) có nút mở menu; (b) ẩn hẳn → gõ thẳng địa chỉ; đăng nhập không bị báo sai
+{
+  for (const mode of ['toggle', 'hard'] as const) {
+    mock.setHideMenu(mode);
+    const m = mark();
+    const st = await runFlow('m1-duyet-danh-sach');
+    assert.equal(st.last?.status, 'ok', `menu ẩn (${mode}) vẫn phải chạy xong`);
+    assert.ok(has(m, (e) => /Menu đang bị ẩn/.test(e.msg)));
+    assert.ok(!has(m, (e) => /login_form_not_found|Không thấy ô mật khẩu/.test(e.msg)), 'không được báo sai lỗi đăng nhập');
+    if (mode === 'toggle') assert.ok(has(m, (e) => /Đã mở menu bằng nút/.test(e.msg)));
+    else assert.ok(has(m, (e) => /gõ thẳng địa chỉ/.test(e.msg)));
+  }
+  mock.setHideMenu('none');
+  ok('Menu bị ẩn: tự bấm nút mở menu, hoặc gõ thẳng địa chỉ; không báo sai lỗi đăng nhập');
+}
+
 // 9d. Nâng cấp quy trình mặc định có sao lưu bản cũ
 {
   const f = path.join(tmp, 'flows', 'm1-duyet-danh-sach.json');

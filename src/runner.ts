@@ -182,6 +182,17 @@ async function diagnose(ctx: RunContext, label: string): Promise<string | undefi
             id: (e.getAttribute('data-menu-id') || '').replace(/^rc-menu-uuid-[\w]+-\d+-/, '') || undefined,
             visible: vis(e),
           })),
+          window: { w: innerWidth, h: innerHeight },
+          // chuỗi phần tử cha của mục menu đầu tiên: tìm xem lớp nào làm menu bị ẩn (kích thước 0, display none...)
+          menuDebug: (() => {
+            const el = document.querySelector('aside [role="menuitem"], aside li.ant-menu-item, .ant-menu li');
+            const out: unknown[] = [];
+            for (let n: Element | null = el; n && out.length < 12; n = n.parentElement) {
+              const cs = getComputedStyle(n); const r = n.getBoundingClientRect();
+              out.push({ tag: n.tagName.toLowerCase(), cls: (n.getAttribute('class') || '').slice(0, 80), display: cs.display, visibility: cs.visibility, opacity: cs.opacity, overflow: cs.overflow, w: Math.round(r.width), h: Math.round(r.height), x: Math.round(r.x) });
+            }
+            return out;
+          })(),
           tabs: Array.from(document.querySelectorAll('.keepalive-cache-div.active .ant-tabs-tab')).map((e) => ({
             key: e.getAttribute('data-node-key'), text: (e.textContent || '').trim(), active: e.classList.contains('ant-tabs-tab-active'),
           })),

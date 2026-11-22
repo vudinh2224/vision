@@ -52,7 +52,7 @@ function renderRow(d: Don, stt: number): string {
  */
 const APP_SHELL = `<!doctype html><html><head><meta charset="utf-8"><title>e-QLTA (giả)</title>
 <style>.ant-pagination-disabled{opacity:.4}.ant-spin{display:none}.ant-spin-spinning{display:block}.ant-menu-sub li{padding-left:12px}</style></head>
-<body><div class="ant-layout"><aside><div class="sidebar-menu-scroll" id="menu"></div></aside><main id="main"></main></div>
+<body><!--HIDE--><div class="ant-layout"><aside><div class="sidebar-menu-scroll" id="menu"></div></aside><main id="main"></main></div>
 <script>
 const TREE=[
  {t:'Kho học liệu',route:'/hoc-lieu'},
@@ -128,6 +128,7 @@ export interface Mock {
   expireAll(): void;
   expireAfterApiCalls(n: number): void;
   setBlank(b: boolean): void;
+  setHideMenu(m: 'none' | 'toggle' | 'hard'): void;
   close(): Promise<void>;
 }
 
@@ -137,6 +138,7 @@ export function startMock(port = 0): Promise<Mock> {
   const stats = { logins: 0, badLogins: 0, apiCalls: 0, expiries: 0, ssoHits: 0 };
   let expireAt = 0;
   let blank = false;
+  let hideMenu: 'none' | 'toggle' | 'hard' = 'none';
 
   const sid = (req: http.IncomingMessage) => /(?:^|;\s*)mock_sid=([\w-]+)/.exec(req.headers.cookie ?? '')?.[1];
   const authed = (req: http.IncomingMessage) => { const s = sid(req); return !!s && sessions.has(s); };
@@ -195,7 +197,9 @@ export function startMock(port = 0): Promise<Mock> {
     if (p.startsWith('/qla/')) {
       if (!authed(req)) return redirect(res, '/sso/login?redirect=' + encodeURIComponent(p));
       if (p === '/qla/callback') return redirect(res, '/qla/');
-      return html(res, APP_SHELL);
+      const hide = hideMenu === 'none' ? '' : '<style>aside{display:none}</style>' +
+        (hideMenu === 'toggle' ? '<header><button class="ant-layout-sider-trigger" onclick="document.querySelector(\'aside\').style.display=\'block\'">≡</button></header>' : '');
+      return html(res, APP_SHELL.replace('<!--HIDE-->', hide));
     }
     res.writeHead(404).end('not found');
   });
@@ -208,6 +212,7 @@ export function startMock(port = 0): Promise<Mock> {
         expireAll: () => { sessions.clear(); stats.expiries++; },
         expireAfterApiCalls: (n) => { expireAt = stats.apiCalls + n; },
         setBlank: (b) => { blank = b; },
+        setHideMenu: (m) => { hideMenu = m; },
         close: () => new Promise<void>((r) => { server.closeAllConnections?.(); server.close(() => r()); }),
       });
     });

@@ -82,8 +82,52 @@ export const open_menu: StepFn = async (ctx, params) => {
   const side = (await page.locator('aside').count()) > 0 ? page.locator('aside') : page.locator('body');
 
   // chờ menu xuất hiện (sau đăng nhập trang chủ có thể còn đang tải)
-  await pollUntil(ctx, 'menu bên trái xuất hiện', ctx.settings.stepTimeoutMs, async () =>
-    (await side.locator('.ant-menu-item:visible, .ant-menu-submenu-title:visible').count()) > 0);
+  const menuShown = async () => (await side.locator('.ant-menu-item:visible, .ant-menu-submenu-title:visible').count()) > 0;
+  let menuOk = false;
+  try {
+    await pollUntil(ctx, 'menu bên trái xuất hiện', Math.min(ctx.settings.stepTimeoutMs, 10000), menuShown);
+    menuOk = true;
+  } catch (e) {
+    if (!(e instanceof WorkError && e.code === 'timeout')) throw e;
+  }
+  if (!menuOk) {
+    // Menu có trong trang nhưng đang bị ẩn (thu gọn/ngăn kéo do cỡ cửa sổ) → thử bấm nút mở menu.
+    const vp = await page.evaluate(() => ({ w: innerWidth, h: innerHeight })).catch(() => ({ w: 0, h: 0 }));
+    ctx.log.warn(`Menu đang bị ẩn (cửa sổ ${vp.w}x${vp.h}). Thử bấm nút mở menu…`);
+    const togglers = [
+      '.ant-layout-sider-trigger', '[aria-label*="menu" i]', '[aria-label*="thu gọn" i]', '[aria-label*="mở rộng" i]',
+      '[aria-label*="sidebar" i]', '[class*="trigger"]', '[class*="hamburger"]', 'header button:visible', '.anticon-menu-unfold', '.anticon-menu-fold', '.anticon-menu',
+    ];
+    for (const sel of togglers) {
+      const els = page.locator(sel);
+      const n = Math.min(await els.count().catch(() => 0), 3);
+      for (let k = 0; k < n && !menuOk; k++) {
+        const el = els.nth(k);
+        if (!(await el.isVisible().catch(() => false))) continue;
+        await el.click({ timeout: 2000 }).catch(() => undefined);
+        await ctx.sleep(500);
+        if (await menuShown()) { menuOk = true; ctx.log.info(`Đã mở menu bằng nút khớp "${sel}".`); }
+      }
+      if (menuOk) break;
+    }
+  }
+  if (!menuOk) {
+    if (route) {
+      ctx.log.warn('Vẫn không thấy menu → chuyển sang gõ thẳng địa chỉ trang (phương án dự phòng).');
+      await page.goto(new URL(route, ctx.appBase).toString(), { waitUntil: 'domcontentloaded' });
+      await assertSession(ctx);
+      if (params.wait !== 'none') {
+        await waitTableReady(ctx).catch((e) => {
+          if (e instanceof WorkError && e.code === 'timeout') {
+            throw new WorkError('list_not_found', `Menu bị ẩn và gõ thẳng địa chỉ cũng không ra bảng danh sách (${safeUrl(page.url())}).`, undefined, 'error');
+          }
+          throw e;
+        });
+      }
+      return { message: `Menu ẩn; đã vào thẳng ${safeUrl(page.url())}.` };
+    }
+    throw new WorkError('menu_hidden', 'Menu bên trái đang bị ẩn và không mở được. Xem page-info.json (mục menuDebug).', undefined, 'error');
+  }
 
   const leafByRoute = (): Locator | null => (route ? side.locator(`li.ant-menu-item[data-menu-id$="/${route}"]:visible`).first() : null);
   const leafByTitle = (): Locator | null =>

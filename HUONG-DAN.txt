@@ -54,3 +54,9 @@ Mốc này CHỈ ĐỌC: đăng nhập, mở danh sách "Đơn đề nghị GĐT
      hãy dùng page-info.json hoặc nhập selector thủ công ở Cài đặt → Nâng cao.
 
 7. KIỂM THỬ (tùy chọn): npm run test:e2e  (chạy với e-QLTA giả, không đụng hệ thống thật)
+
+8. MENU BỊ ẨN (bản này)
+   - Trình duyệt tự động giờ dùng cửa sổ cố định 1440x900 để giao diện không co/ẩn menu.
+   - Nếu menu vẫn ẩn: chương trình thử bấm nút mở menu; không được thì gõ thẳng địa chỉ trang danh sách.
+   - Việc "đã đăng nhập chưa" không còn phụ thuộc menu có đang hiện hay không.
+   - page-info.json có thêm "window" và "menuDebug" (các lớp cha làm menu bị ẩn) để dò khi cần.

@@ -15,8 +15,8 @@ export async function launchBrowser(s: Settings): Promise<BrowserContext> {
     executablePath,
     headless: s.headless,
     slowMo: s.slowMoMs || undefined,
-    viewport: s.headless ? { width: 1366, height: 900 } : null,
-    args: s.headless ? [] : ['--start-maximized'],
+    // Cỡ cố định: giao diện e-QLTA co/ẩn thanh menu khi cửa sổ hẹp, nên không để cửa sổ tự do.
+    viewport: { width: 1440, height: 900 },
     locale: 'vi-VN',
     timezoneId: 'Asia/Ho_Chi_Minh',
   });

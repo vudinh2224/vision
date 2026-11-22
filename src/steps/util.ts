@@ -21,7 +21,8 @@ export async function isLoggedIn(ctx: RunContext): Promise<boolean> {
   const { page } = ctx;
   if (!inApp(ctx)) return false;
   if (await passwordFieldVisible(page)) return false;
-  return page.locator(ctx.settings.appReadySelector).first().isVisible().catch(() => false);
+  // Chỉ cần khung giao diện có trong trang (không đòi "đang hiện": thanh menu có thể bị thu/ẩn do cỡ cửa sổ).
+  return (await page.locator(ctx.settings.appReadySelector).count().catch(() => 0)) > 0;
 }
 
 /** Ném SessionExpiredError nếu có dấu hiệu hết phiên (bị đẩy sang SSO, hiện ô mật khẩu, hoặc nhận 401). */
