@@ -6,8 +6,8 @@ import { loadSettings } from './settings';
 import { startServer } from './server';
 
 ensureDirs();
-seedFlows();
 hub.load();
+seedFlows();
 
 process.on('uncaughtException', (e) => log.error(`Lỗi chưa bắt (uncaughtException): ${e.message}`, { stack: e.stack }, 'system'));
 process.on('unhandledRejection', (e) => log.error(`Lỗi chưa bắt (unhandledRejection): ${(e as Error)?.message ?? String(e)}`, { stack: (e as Error)?.stack }, 'system'));

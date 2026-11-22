@@ -43,51 +43,83 @@ function renderRow(d: Don, stt: number): string {
   return row.replace(/\{\{(\w+)\}\}/g, (_m, k: string) => map[k] ?? '');
 }
 
-const SHELL_MENU = `<aside class="ant-layout-sider"><ul class="ant-menu" role="menu"><li data-menu-id="a">Trang chủ</li><li data-menu-id="b">Quản lý đơn</li></ul></aside>`;
-
-function appPage(body: string): string {
-  return `<!doctype html><html><head><meta charset="utf-8"><title>e-QLTA (giả)</title><style>.ant-pagination-disabled{opacity:.4}.ant-spin{display:none}.ant-spin-spinning{display:block}</style></head>
-<body><div class="ant-layout">${SHELL_MENU}<main>${body}</main></div></body></html>`;
+/**
+ * Khung ứng dụng một-trang (SPA) giống bản thật:
+ *  - menu bên trái kiểu cha-con: các mục con CHỈ được vẽ sau khi bấm mở cấp cha (aria-expanded),
+ *  - mục lá có data-menu-id = "rc-menu-uuid-xxxx-1-" + route,
+ *  - trang đang xem nằm trong div.keepalive-cache-div.active, kèm một trang cũ bị ẩn chứa hàng "mồi" (decoy),
+ *  - tab antd (data-node-key) + bộ lọc radio + bảng + phân trang.
+ */
+const APP_SHELL = `<!doctype html><html><head><meta charset="utf-8"><title>e-QLTA (giả)</title>
+<style>.ant-pagination-disabled{opacity:.4}.ant-spin{display:none}.ant-spin-spinning{display:block}.ant-menu-sub li{padding-left:12px}</style></head>
+<body><div class="ant-layout"><aside><div class="sidebar-menu-scroll" id="menu"></div></aside><main id="main"></main></div>
+<script>
+const TREE=[
+ {t:'Kho học liệu',route:'/hoc-lieu'},
+ {t:'Trang chủ',children:[{t:'Trang chủ',route:'/dashboard'}]},
+ {t:'Đơn - HCTP',children:[{t:'Tiếp nhận & thụ lý',children:[{t:'Quản lý đơn',id:'/quan-ly-don',badge:4,children:[
+   {t:'Đơn đề nghị GĐT/TT',badge:4,route:'/quan-ly-don/danh-sach-don'},{t:'Danh sách văn bản',route:'/quan-ly-don/danh-sach-van-ban'}]}]}]}
+];
+const UUID='rc-menu-uuid-08944-1-', open=new Set();
+const cur=()=>location.pathname.replace(/^\\/qla/,'').replace(/\\/+$/,'')||'/dashboard';
+function ancestors(nodes,route,trail){ for(const n of nodes){ if(n.route===route) return trail; if(n.children){ const r=ancestors(n.children,route,[...trail,n.t]); if(r) return r; } } return null; }
+const badge=(n)=>n.badge?'<span class="ant-badge"><sup class="ant-badge-count" title="'+n.badge+'">'+n.badge+'</sup></span>':'';
+function nodes(list,depth){ return '<ul class="ant-menu '+(depth?'ant-menu-sub':'ant-menu-root')+' ant-menu-inline" role="menu" data-menu-list="true">'+list.map(n=> n.children
+  ? '<li class="ant-menu-submenu ant-menu-submenu-inline'+(open.has(n.t)?' ant-menu-submenu-open':'')+'" role="none"><div role="menuitem" class="ant-menu-submenu-title" aria-expanded="'+open.has(n.t)+'" aria-haspopup="true" data-menu-id="'+UUID+(n.id||'')+'" data-t="'+n.t+'"><span><span>'+n.t+'</span>'+badge(n)+'</span><i class="ant-menu-submenu-arrow"></i></div>'+(open.has(n.t)?nodes(n.children,depth+1):'')+'</li>'
+  : '<li class="ant-menu-item'+(cur()===n.route?' ant-menu-item-selected':'')+'" role="menuitem" data-menu-id="'+UUID+n.route+'" data-route="'+n.route+'"><span class="ant-menu-title-content"><span>'+n.t+'</span>'+badge(n)+'</span></li>').join('')+'</ul>'; }
+const drawMenu=()=>{ document.getElementById('menu').innerHTML=nodes(TREE,0); };
+document.addEventListener('click',(e)=>{
+  const sub=e.target.closest('.ant-menu-submenu-title'); if(sub){ const t=sub.dataset.t; open.has(t)?open.delete(t):open.add(t); drawMenu(); return; }
+  const it=e.target.closest('li.ant-menu-item'); if(it){ history.pushState({},'','/qla'+it.dataset.route); render(); }
+});
+const DECOY='<div class="keepalive-cache-div" style="display:none"><table><tbody><tr class="ant-table-row" data-row-key="decoy-1"><td>hàng của trang cũ đang bị ẩn</td></tr></tbody></table></div>';
+function render(){
+  (ancestors(TREE,cur(),[])||[]).forEach(t=>open.add(t)); drawMenu();
+  const main=document.getElementById('main');
+  if(cur()==='/quan-ly-don/danh-sach-don'){ main.innerHTML=DECOY+'<div class="keepalive-cache-div active" data-cache-key="/quan-ly-don/danh-sach-don">'+LIST+'</div>'; initList(); }
+  else main.innerHTML=DECOY+'<div class="keepalive-cache-div active"><h2>'+cur()+'</h2></div>';
 }
-
-const LIST_BODY = `
-<h2>Đơn đề nghị GĐT/TT</h2>
-<div id="counters"></div>
-<div class="ant-radio-group">
-  <label class="ant-radio-wrapper ant-radio-wrapper-checked"><span class="ant-radio"><input class="ant-radio-input" type="radio" name="tab" value="TAT_CA" checked></span><span>Tất cả</span></label>
-  <label class="ant-radio-wrapper"><span class="ant-radio"><input class="ant-radio-input" type="radio" name="tab" value="CHO_XU_LY"></span><span>Chờ xử lý</span></label>
-  <label class="ant-radio-wrapper"><span class="ant-radio"><input class="ant-radio-input" type="radio" name="tab" value="LANH_DAO_TRA_LAI"></span><span>Lãnh đạo trả lại</span></label>
+const LIST=\`
+<div class="ant-tabs ant-tabs-top"><div role="tablist" class="ant-tabs-nav"><div class="ant-tabs-nav-list" id="tabs"></div></div></div>
+<div class="ant-radio-group" aria-label="Lọc trong tab theo trạng thái">
+  <label class="ant-radio-wrapper ant-radio-wrapper-checked"><span class="ant-radio"><input class="ant-radio-input" type="radio" name="f" value="TAT_CA" checked></span><span>Tất cả</span></label>
+  <label class="ant-radio-wrapper"><span class="ant-radio"><input class="ant-radio-input" type="radio" name="f" value="CHO_XU_LY"></span><span>Chờ xử lý</span></label>
+  <label class="ant-radio-wrapper"><span class="ant-radio"><input class="ant-radio-input" type="radio" name="f" value="LANH_DAO_TRA_LAI"></span><span>Lãnh đạo trả lại</span></label>
 </div>
 <div class="ant-spin ant-spin-spinning" id="spin">Đang tải…</div>
 <table class="ant-table-container"><thead><tr><th>STT</th><th>Thông tin người gửi</th><th>Thông tin đơn</th><th>Số đơn</th><th>Thông tin giải quyết</th><th>Xử lý / Sửa</th><th>Thao tác</th></tr></thead>
 <tbody class="ant-table-tbody" id="tb"></tbody></table>
 <div id="empty" class="ant-empty" style="display:none">Không có dữ liệu</div>
 <ul class="ant-pagination"><li class="ant-pagination-prev ant-pagination-disabled"><button class="ant-pagination-item-link">‹</button></li>
-<li class="ant-pagination-next ant-pagination-disabled"><button class="ant-pagination-item-link">›</button></li></ul>
-<script>
-let tab='TAT_CA', page=1, total=0;
-const q=(s)=>document.querySelector(s);
-async function load(){
-  q('#spin').classList.add('ant-spin-spinning');
-  const r=await fetch('/qla/api/don?tab='+tab+'&page='+page);
-  if(r.status===401){ location.href='/sso/login'; return; }
-  const j=await r.json();
-  q('#tb').innerHTML=j.rows.join('');
-  q('#counters').textContent='Tổng số ('+j.counters.all+') Đơn của tôi ('+j.counters.mine+') Chờ xử lý ('+j.counters.wait+') Đang xử lý ('+j.counters.doing+') Đã xử lý (4582)';
-  q('#empty').style.display=j.rows.length?'none':'block';
-  total=j.total; const pages=Math.max(1,Math.ceil(total/${PAGE_SIZE}));
-  q('.ant-pagination-prev').classList.toggle('ant-pagination-disabled', page<=1);
-  q('.ant-pagination-next').classList.toggle('ant-pagination-disabled', page>=pages);
-  q('#spin').classList.remove('ant-spin-spinning');
+<li class="ant-pagination-next ant-pagination-disabled"><button class="ant-pagination-item-link">›</button></li></ul>\`;
+function initList(){
+  let tab='tong-so', radio='TAT_CA', page=1, counters={all:0,mine:0,wait:0,doing:0};
+  const q=(s)=>document.querySelector('.keepalive-cache-div.active '+s);
+  const TABS=[['tong-so','Tổng số','all'],['don-cua-toi','Đơn của tôi','mine'],['cho-xu-ly','Chờ xử lý','wait'],['dang-xu-ly','Đang xử lý','doing'],['da-xu-ly','Đã xử lý',null]];
+  const drawTabs=()=>{ q('#tabs').innerHTML=TABS.map(([k,l,c])=>'<div data-node-key="'+k+'" class="ant-tabs-tab'+(k===tab?' ant-tabs-tab-active':'')+'"><div role="tab" aria-selected="'+(k===tab)+'" class="ant-tabs-tab-btn"><span>'+l+' ('+(c?counters[c]:4582)+')</span></div></div>').join(''); };
+  async function load(){
+    q('#spin').classList.add('ant-spin-spinning');
+    const r=await fetch('/qla/api/don?tab='+tab+'&radio='+radio+'&page='+page);
+    if(r.status===401){ location.href='/sso/login'; return; }
+    const j=await r.json(); counters=j.counters;
+    q('#tb').innerHTML=j.rows.join(''); drawTabs();
+    q('#empty').style.display=j.rows.length?'none':'block';
+    const pages=Math.max(1,Math.ceil(j.total/${PAGE_SIZE}));
+    q('.ant-pagination-prev').classList.toggle('ant-pagination-disabled', page<=1);
+    q('.ant-pagination-next').classList.toggle('ant-pagination-disabled', page>=pages);
+    q('#spin').classList.remove('ant-spin-spinning');
+  }
+  q('#tabs').addEventListener('click',(e)=>{ const t=e.target.closest('.ant-tabs-tab'); if(!t||t.dataset.nodeKey===tab) return; tab=t.dataset.nodeKey; page=1; drawTabs(); load(); });
+  document.querySelectorAll('.keepalive-cache-div.active label.ant-radio-wrapper').forEach(l=>l.addEventListener('click',()=>{
+    const v=l.querySelector('input').value; if(v===radio) return;
+    document.querySelectorAll('.keepalive-cache-div.active label.ant-radio-wrapper').forEach(x=>x.classList.remove('ant-radio-wrapper-checked'));
+    l.classList.add('ant-radio-wrapper-checked'); radio=v; page=1; load();
+  }));
+  q('.ant-pagination-next button').addEventListener('click',()=>{ if(q('.ant-pagination-next').classList.contains('ant-pagination-disabled')) return; page++; load(); });
+  drawTabs(); load();
 }
-document.querySelectorAll('label.ant-radio-wrapper').forEach(l=>l.addEventListener('click',()=>{
-  const v=l.querySelector('input').value; if(v===tab) return;
-  document.querySelectorAll('label.ant-radio-wrapper').forEach(x=>x.classList.remove('ant-radio-wrapper-checked'));
-  l.classList.add('ant-radio-wrapper-checked'); tab=v; page=1; load();
-}));
-q('.ant-pagination-next button').addEventListener('click',()=>{ if(q('.ant-pagination-next').classList.contains('ant-pagination-disabled')) return; page++; load(); });
-load();
-</script>`;
+window.addEventListener('popstate',render); render();
+</script></body></html>`;
 
 export interface Mock {
   port: number;
@@ -144,9 +176,11 @@ export function startMock(port = 0): Promise<Mock> {
       if (!authed(req)) { res.writeHead(401, { 'content-type': 'application/json' }); res.end('{"error":"unauthorized"}'); return; }
       stats.apiCalls++;
       if (expireAt && stats.apiCalls >= expireAt) { sessions.clear(); stats.expiries++; expireAt = 0; res.writeHead(401, { 'content-type': 'application/json' }); res.end('{"error":"expired"}'); return; }
-      const tab = url.searchParams.get('tab') ?? 'TAT_CA';
+      const tab = url.searchParams.get('tab') ?? 'tong-so';
+      const radio = url.searchParams.get('radio') ?? 'TAT_CA';
       const page = Math.max(1, Number(url.searchParams.get('page') ?? 1));
-      const list = blank ? [] : data.filter((d) => tab === 'TAT_CA' || d.status === tab);
+      const byTab = (d: Don) => tab === 'cho-xu-ly' ? d.status === 'CHO_XU_LY' : tab === 'dang-xu-ly' ? d.status === 'DANG_XU_LY' : tab === 'da-xu-ly' ? false : true;
+      const list = blank ? [] : data.filter((d) => byTab(d) && (radio === 'TAT_CA' || d.status === radio));
       const slice = list.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
       await new Promise((r) => setTimeout(r, 250)); // độ trễ mạng giả
       res.writeHead(200, { 'content-type': 'application/json' });
@@ -161,8 +195,7 @@ export function startMock(port = 0): Promise<Mock> {
     if (p.startsWith('/qla/')) {
       if (!authed(req)) return redirect(res, '/sso/login?redirect=' + encodeURIComponent(p));
       if (p === '/qla/callback') return redirect(res, '/qla/');
-      if (p === '/qla/quan-ly-don/danh-sach-don') return html(res, appPage(LIST_BODY));
-      return html(res, appPage('<h2>Trang chủ</h2>'));
+      return html(res, APP_SHELL);
     }
     res.writeHead(404).end('not found');
   });

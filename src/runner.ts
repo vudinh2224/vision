@@ -175,6 +175,16 @@ async function diagnose(ctx: RunContext, label: string): Promise<string | undefi
           inputs: Array.from(document.querySelectorAll('input,textarea,select')).slice(0, 60).map(pick),
           buttons: Array.from(document.querySelectorAll('button,[role="button"],input[type="submit"]')).slice(0, 60).map(pick),
           visibleText: document.body.innerText.replace(/\s+/g, ' ').slice(0, 1500),
+          // cây menu bên trái: tiêu đề, mức đang mở/đóng, đuôi data-menu-id (route) – để chỉnh open_menu khi giao diện đổi
+          menu: Array.from(document.querySelectorAll('aside [role="menuitem"], aside li.ant-menu-item')).slice(0, 80).map((e) => ({
+            text: (e.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 50),
+            expanded: e.getAttribute('aria-expanded') || undefined,
+            id: (e.getAttribute('data-menu-id') || '').replace(/^rc-menu-uuid-[\w]+-\d+-/, '') || undefined,
+            visible: vis(e),
+          })),
+          tabs: Array.from(document.querySelectorAll('.keepalive-cache-div.active .ant-tabs-tab')).map((e) => ({
+            key: e.getAttribute('data-node-key'), text: (e.textContent || '').trim(), active: e.classList.contains('ant-tabs-tab-active'),
+          })),
         };
       })
       .catch(() => ({}));

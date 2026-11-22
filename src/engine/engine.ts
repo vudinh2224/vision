@@ -138,7 +138,7 @@ export async function runFlow(flow: FlowDef, ctx: RunContext, hooks: EngineHooks
         states[def.id] = 'ok';
         slog.info(`✔ Xong${outcome !== 'ok' ? ` (kết quả: ${outcome})` : ''}`);
         if (statefulActions.has(def.action)) {
-          if (def.action === 'goto_list') replay.length = 0; // mở trang mới → bắt đầu ngữ cảnh mới
+          if (def.action === 'goto_list' || def.action === 'open_menu') replay.length = 0; // mở trang mới → bắt đầu ngữ cảnh mới
           const dup = replay.findIndex((r) => r.id === def.id);
           if (dup >= 0) replay.splice(dup, 1);
           replay.push(def);

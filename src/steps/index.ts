@@ -1,11 +1,12 @@
 import type { StepFn } from '../engine/types';
 import { collect_rows } from './collect';
 import { login } from './login';
-import { branch, goto_list, log_message, select_tab, set_var, wait } from './navigation';
+import { branch, goto_list, log_message, open_menu, select_tab, set_var, wait } from './navigation';
 
 /** Danh sách hành động có thể dùng trong quy trình. Thêm hành động mới = thêm vào đây. */
 export const actions: Record<string, StepFn> = {
   login,
+  open_menu,
   goto_list,
   select_tab,
   collect_rows,
@@ -19,7 +20,7 @@ export const actions: Record<string, StepFn> = {
  * Các hành động "dựng ngữ cảnh trang" (mở trang, chọn tab…). Khi hết phiên và phải đăng nhập lại,
  * engine sẽ chạy lại chúng theo thứ tự để đưa trình duyệt về đúng chỗ đang làm dở, rồi mới thử lại bước lỗi.
  */
-export const statefulActions = new Set(['goto_list', 'select_tab']);
+export const statefulActions = new Set(['open_menu', 'goto_list', 'select_tab']);
 
 export const actionDocs: Record<string, { title: string; params: string; outcomes: string }> = {
   login: {
@@ -27,14 +28,19 @@ export const actionDocs: Record<string, { title: string; params: string; outcome
     params: '{ "force": false }',
     outcomes: 'ok · bad_credentials · login_locked · no_credentials · error',
   },
+  open_menu: {
+    title: 'Mở trang bằng cách bấm menu bên trái, tự mở từng cấp cha-con cho tới khi thấy mục cần bấm (cách người dùng thật làm).',
+    params: '{ "route": "quan-ly-don/danh-sach-don", "path": ["Đơn - HCTP","Tiếp nhận & thụ lý","Quản lý đơn","Đơn đề nghị GĐT/TT"], "wait": "table|none" }  (path tùy chọn)',
+    outcomes: 'ok · error (menu_not_found, list_not_found)',
+  },
   goto_list: {
-    title: 'Mở trang danh sách đơn và chờ bảng tải xong.',
+    title: 'Gõ thẳng địa chỉ trang danh sách (dự phòng; có thể bị hệ thống bắt đăng nhập lại – nên dùng open_menu).',
     params: '{ "path": "quan-ly-don/danh-sach-don" }  (tùy chọn, mặc định lấy ở Cài đặt)',
     outcomes: 'ok · error',
   },
   select_tab: {
-    title: 'Chọn tab trạng thái ở danh sách.',
-    params: '{ "value": "CHO_XU_LY" }  (TAT_CA | CHO_XU_LY | LANH_DAO_TRA_LAI)',
+    title: 'Chọn tab ở đầu trang danh sách, và (tùy chọn) bộ lọc con bên trong tab.',
+    params: '{ "tab": "cho-xu-ly", "filter": "TAT_CA" }  (tab: tong-so | don-cua-toi | cho-xu-ly | dang-xu-ly | da-xu-ly; filter: TAT_CA | CHO_XU_LY | LANH_DAO_TRA_LAI)',
     outcomes: 'ok · error',
   },
   collect_rows: {

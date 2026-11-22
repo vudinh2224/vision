@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { dirs, files } from '../paths';
 import { WorkError, type RunContext, type StepFn } from '../engine/types';
-import { assertSession, pollUntil, rowKeys, waitTableReady } from './util';
+import { assertSession, pollUntil, rowKeys, scope, waitTableReady } from './util';
 
 export interface ParsedRow {
   rowKey: string;
@@ -63,7 +63,8 @@ export function parseRowText(rowKey: string, cells: string[], raw: string, coNut
 }
 
 async function readRows(ctx: RunContext): Promise<ParsedRow[]> {
-  const rows = await ctx.page.locator('tr.ant-table-row[data-row-key]').evaluateAll((trs) =>
+  const sc = await scope(ctx);
+  const rows = await sc.locator('tr.ant-table-row[data-row-key]').evaluateAll((trs) =>
     trs.map((tr) => ({
       key: tr.getAttribute('data-row-key') ?? '',
       cells: Array.from(tr.querySelectorAll(':scope > td')).map((td) => (td as HTMLElement).innerText),
@@ -75,7 +76,7 @@ async function readRows(ctx: RunContext): Promise<ParsedRow[]> {
 }
 
 async function readCounters(ctx: RunContext): Promise<Record<string, number>> {
-  const txt = await ctx.page.locator('body').innerText().catch(() => '');
+  const txt = await (await scope(ctx)).innerText().catch(() => '');
   const out: Record<string, number> = {};
   for (const m of txt.matchAll(/(Tổng số|Đơn của tôi|Chờ xử lý|Đang xử lý|Đã xử lý)\s*\((\d+)\)/g)) {
     if (!(m[1] in out)) out[m[1]] = Number(m[2]);
@@ -126,13 +127,13 @@ export const collect_rows: StepFn = async (ctx, params) => {
       ctx.vars.truncated = true;
       break;
     }
-    const next = ctx.page.locator('li.ant-pagination-next:not(.ant-pagination-disabled)').first();
+    const next = (await scope(ctx)).locator('li.ant-pagination-next:not(.ant-pagination-disabled)').first();
     if ((await next.count()) === 0) break;
     const before = await rowKeys(ctx);
     await next.locator('button, a').first().click();
     page++;
     await pollUntil(ctx, `chuyển sang trang ${page}`, ctx.settings.stepTimeoutMs, async () => {
-      if ((await ctx.page.locator('.ant-spin-spinning:visible').count()) > 0) return false;
+      if ((await (await scope(ctx)).locator('.ant-spin-spinning:visible').count()) > 0) return false;
       const now = await rowKeys(ctx);
       return now.length > 0 && now.join('|') !== before.join('|');
     }).catch((e) => {
@@ -146,10 +147,12 @@ export const collect_rows: StepFn = async (ctx, params) => {
   ctx.vars.rows = all;
   ctx.vars.rowCount = all.length;
   const expected = counters['Chờ xử lý'];
-  const tabIsWaiting = await ctx.page
-    .locator('label.ant-radio-wrapper-checked:has(input[value="CHO_XU_LY"])').count()
-    .then((n) => n > 0).catch(() => false);
-  if (tabIsWaiting && typeof expected === 'number' && expected !== all.length && !ctx.vars.truncated) {
+  const activeTab = await (await scope(ctx))
+    .locator('.ant-tabs-tab-active').first().getAttribute('data-node-key').catch(() => null);
+  const radioAll = await (await scope(ctx))
+    .locator('label.ant-radio-wrapper-checked input[value="TAT_CA"]').count().then((n) => n > 0).catch(() => true);
+  ctx.vars.activeTab = activeTab;
+  if (activeTab === 'cho-xu-ly' && radioAll && typeof expected === 'number' && expected !== all.length && !ctx.vars.truncated) {
     ctx.log.warn(`Số hàng thu được (${all.length}) khác bộ đếm "Chờ xử lý" (${expected}). Có thể danh sách vừa thay đổi hoặc bộ lọc đang bật.`, { counters }, 'work');
   }
 

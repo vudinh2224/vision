@@ -1,5 +1,14 @@
-import type { Page } from 'playwright';
+import type { Locator, Page } from 'playwright';
 import { SessionExpiredError, WorkError, type RunContext } from '../engine/types';
+
+/**
+ * Ứng dụng giữ nhiều trang trong DOM (keep-alive): trang đang xem có class "keepalive-cache-div active",
+ * các trang đã xem trước đó vẫn nằm trong DOM nhưng bị ẩn. Mọi truy vấn bảng/tab phải giới hạn trong trang đang xem.
+ */
+export async function scope(ctx: RunContext): Promise<Locator> {
+  const active = ctx.page.locator('.keepalive-cache-div.active');
+  return (await active.count().catch(() => 0)) > 0 ? active.first() : ctx.page.locator('body');
+}
 
 export const inApp = (ctx: RunContext, url = ctx.page.url()) => url.startsWith(ctx.appBase);
 
@@ -58,13 +67,13 @@ export async function pollUntil<T>(
 
 /** Chờ bảng danh sách tải xong: hết spinner và có hàng dữ liệu hoặc thông báo rỗng; rồi chờ ổn định. */
 export async function waitTableReady(ctx: RunContext): Promise<{ keys: string[]; empty: boolean }> {
-  const { page } = ctx;
   const rowSel = 'tr.ant-table-row[data-row-key]';
   const result = await pollUntil(ctx, 'bảng danh sách tải xong', ctx.settings.stepTimeoutMs, async () => {
-    if ((await page.locator('.ant-spin-spinning:visible').count()) > 0) return false;
-    const n = await page.locator(rowSel).count();
+    const sc = await scope(ctx);
+    if ((await sc.locator('.ant-spin-spinning:visible').count()) > 0) return false;
+    const n = await sc.locator(rowSel).count();
     if (n > 0) return { n, empty: false };
-    const ph = await page.locator('.ant-table-placeholder:visible, .ant-empty:visible').count();
+    const ph = await sc.locator('.ant-table-placeholder:visible, .ant-empty:visible').count();
     return ph > 0 ? { n: 0, empty: true } : false;
   });
   // chờ ổn định: chữ ký các hàng không đổi trong 2 lần đọc cách nhau 350ms
@@ -80,7 +89,8 @@ export async function waitTableReady(ctx: RunContext): Promise<{ keys: string[];
 }
 
 export async function rowKeys(ctx: RunContext): Promise<string[]> {
-  return ctx.page.locator('tr.ant-table-row[data-row-key]').evaluateAll((els) =>
+  const sc = await scope(ctx);
+  return sc.locator('tr.ant-table-row[data-row-key]').evaluateAll((els) =>
     els.map((e) => e.getAttribute('data-row-key') ?? ''),
   );
 }

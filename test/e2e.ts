@@ -107,6 +107,9 @@ updateSettings({ baseUrl: mock.base, browserChannel: 'chromium', headless: true,
   assert.equal(r.counters['Chờ xử lý'], 22);
   assert.ok(!has(m, (e) => /khác bộ đếm/.test(e.msg)), 'không được cảnh báo lệch bộ đếm');
   assert.ok(has(m, (e) => /Trang 3: 2 hàng/.test(e.msg)));
+  assert.ok(has(m, (e) => /Đã bấm mục menu "Đơn đề nghị GĐT\/TT/.test(e.msg)), 'phải đi tới danh sách bằng cách bấm menu');
+  assert.ok(has(m, (e) => /Đã chọn tab "cho-xu-ly"/.test(e.msg)), 'phải chọn tab Chờ xử lý (antd Tabs)');
+  assert.ok(!r.rows.some((x: any) => x.rowKey === 'decoy-1'), 'không được lấy hàng của trang cũ đang bị ẩn (keep-alive)');
   assert.ok(has(m, (e) => /Có 22 đơn đang chờ xử lý/.test(e.msg)), 'rẽ nhánh "co_don"');
   ok('Đăng nhập + đọc 22 đơn qua 3 trang, đủ trường (mã đơn, BA/QĐ, hạn KN, quá hạn, trạng thái, người xử lý, nút Sửa)');
 }
@@ -189,6 +192,59 @@ updateSettings({ keepBrowserOpenAfterRun: false });
   assert.ok(errs.some((e) => /trỏ tới "b"/.test(e)));
   assert.ok(!fs.existsSync(path.join(tmp, 'flows', 'xau.json')));
   ok('Quy trình sai (hành động lạ, đường đi trỏ không tồn tại) bị từ chối, không ghi file');
+}
+
+// 9b. open_menu không khai báo "path": tự mở lần lượt các nhóm đang đóng
+{
+  saveFlowText('menu-tu-mo', JSON.stringify({
+    id: 'menu-tu-mo', name: 'Menu tự mở',
+    steps: [
+      { id: 'dn', action: 'login' },
+      { id: 'menu', action: 'open_menu', params: { route: 'quan-ly-don/danh-sach-don' } },
+      { id: 'tab', action: 'select_tab', params: { tab: 'dang-xu-ly' } },
+      { id: 'doc', action: 'collect_rows' },
+    ],
+  }));
+  updateSettings({ keepBrowserOpenAfterRun: false });
+  const st = await runFlow('menu-tu-mo');
+  assert.equal(st.last?.status, 'ok', JSON.stringify(st.last));
+  const r = lastRows();
+  assert.equal(r.rowCount, 8, 'tab Đang xử lý có 8 đơn');
+  assert.ok(r.rows.every((x: any) => x.trangThai === 'Chờ xử lý' || x.trangThai !== undefined));
+  ok('open_menu không cần "path": tự mở từng cấp cha-con tới khi thấy mục cần bấm; tab "Đang xử lý" đọc đúng 8 đơn');
+}
+
+// 9c. Sai route menu → lỗi rõ ràng + chẩn đoán có cây menu
+{
+  saveFlowText('menu-sai', JSON.stringify({
+    id: 'menu-sai', name: 'Menu sai',
+    steps: [
+      { id: 'dn', action: 'login' },
+      { id: 'menu', action: 'open_menu', params: { route: 'khong/co/trang', path: ['Đơn - HCTP', 'Không có mục này'] } },
+    ],
+  }));
+  const m = mark();
+  const st = await runFlow('menu-sai');
+  assert.equal(st.last?.status, 'failed');
+  assert.ok(has(m, (e) => e.kind === 'work' && e.level === 'error' && /Không tìm thấy mục menu/.test(e.msg)));
+  const dirsDiag = fs.readdirSync(path.join(tmp, 'diagnostics')).flatMap((d) => fs.readdirSync(path.join(tmp, 'diagnostics', d)).map((x) => path.join(tmp, 'diagnostics', d, x)));
+  const withMenu = dirsDiag.filter((d) => fs.existsSync(path.join(d, 'page-info.json'))).map((d) => JSON.parse(fs.readFileSync(path.join(d, 'page-info.json'), 'utf8'))).filter((j) => Array.isArray(j.menu) && j.menu.length > 0);
+  assert.ok(withMenu.length > 0, 'page-info.json phải có cây menu');
+  assert.ok(withMenu.some((j) => j.menu.some((x: any) => x.text.startsWith('Đơn - HCTP') && x.expanded === 'true')));
+  ok('Sai mục menu → lỗi công việc rõ ràng + page-info.json ghi cây menu (tiêu đề, mở/đóng, route)');
+}
+
+// 9d. Nâng cấp quy trình mặc định có sao lưu bản cũ
+{
+  const f = path.join(tmp, 'flows', 'm1-duyet-danh-sach.json');
+  const old = JSON.parse(fs.readFileSync(f, 'utf8'));
+  old.version = 1; old.name = 'bản cũ của người dùng';
+  fs.writeFileSync(f, JSON.stringify(old));
+  seedFlows();
+  const now = JSON.parse(fs.readFileSync(f, 'utf8'));
+  assert.equal(now.version, 2);
+  assert.ok(fs.readdirSync(path.join(tmp, 'flows')).some((x) => x.includes('.bak-')), 'phải có file sao lưu');
+  ok('Quy trình mặc định mới hơn được nâng cấp, bản cũ của người dùng được sao lưu');
 }
 
 // 10. Bảo mật cài đặt + API

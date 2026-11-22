@@ -1,6 +1,7 @@
 import { evalCondition, type Condition } from '../engine/conditions';
 import { WorkError, type StepFn } from '../engine/types';
-import { assertSession, safeUrl, waitTableReady } from './util';
+import type { Locator } from 'playwright';
+import { assertSession, pollUntil, safeUrl, scope, waitTableReady } from './util';
 
 /** Mở trang danh sách đơn. Nếu bị chuyển sang SSO → SessionExpired → engine tự đăng nhập lại rồi thử lại. */
 export const goto_list: StepFn = async (ctx, params) => {
@@ -19,23 +20,155 @@ export const goto_list: StepFn = async (ctx, params) => {
 };
 
 /**
- * Chọn tab trạng thái bằng giá trị radio của antd:
- * TAT_CA | CHO_XU_LY | LANH_DAO_TRA_LAI (đã thấy trong giao diện thật).
+ * Chọn tab ở đầu trang danh sách (antd Tabs): data-node-key = tong-so | don-cua-toi | cho-xu-ly | dang-xu-ly | da-xu-ly.
+ * Tùy chọn "filter" chọn thêm bộ lọc con (radio "Lọc trong tab theo trạng thái"): TAT_CA | CHO_XU_LY | LANH_DAO_TRA_LAI.
+ * (Tương thích bản cũ: nếu chỉ có "value" thì hiểu là bộ lọc radio.)
  */
 export const select_tab: StepFn = async (ctx, params) => {
-  const value = String(params.value ?? '');
-  if (!value) throw new WorkError('bad_params', 'select_tab thiếu tham số "value".');
-  const label = ctx.page.locator(`label:has(input.ant-radio-input[value="${value}"])`).first();
-  if ((await label.count()) === 0) {
-    throw new WorkError('tab_not_found', `Không thấy tab có giá trị "${value}" trên trang danh sách.`, undefined, 'error');
+  const tab = params.tab !== undefined ? String(params.tab) : params.value === undefined ? 'cho-xu-ly' : '';
+  const filter = params.filter !== undefined ? String(params.filter) : params.tab === undefined && params.value !== undefined ? String(params.value) : '';
+  const msgs: string[] = [];
+
+  if (tab) {
+    const sc = await scope(ctx);
+    const t = sc.locator(`.ant-tabs-tab[data-node-key="${tab}"]`).first();
+    if ((await t.count()) === 0) {
+      const keys = await sc.locator('.ant-tabs-tab').evaluateAll((els) => els.map((e) => e.getAttribute('data-node-key')));
+      throw new WorkError('tab_not_found', `Không thấy tab "${tab}". Các tab hiện có: ${keys.join(', ') || '(không có)'}.`, undefined, 'error');
+    }
+    const active = await t.evaluate((el) => el.classList.contains('ant-tabs-tab-active'));
+    if (!active) {
+      await t.click();
+      await pollUntil(ctx, `tab "${tab}" được chọn`, ctx.settings.stepTimeoutMs, async () =>
+        (await (await scope(ctx)).locator(`.ant-tabs-tab-active[data-node-key="${tab}"]`).count()) > 0);
+      await ctx.sleep(300); // cho ứng dụng kịp bắt đầu tải
+    }
+    msgs.push(active ? `Tab "${tab}" đã được chọn sẵn.` : `Đã chọn tab "${tab}".`);
   }
-  const already = await label.evaluate((el) => el.classList.contains('ant-radio-wrapper-checked'));
-  if (!already) {
-    await label.click();
-    await ctx.sleep(300); // cho ứng dụng kịp bắt đầu tải
+
+  if (filter) {
+    const label = (await scope(ctx)).locator(`label:has(input.ant-radio-input[value="${filter}"])`).first();
+    if ((await label.count()) === 0) {
+      throw new WorkError('filter_not_found', `Không thấy bộ lọc "${filter}" trong tab.`, undefined, 'error');
+    }
+    const already = await label.evaluate((el) => el.classList.contains('ant-radio-wrapper-checked'));
+    if (!already) {
+      await label.click();
+      await ctx.sleep(300);
+    }
+    msgs.push(already ? `Bộ lọc "${filter}" đã chọn sẵn.` : `Đã chọn bộ lọc "${filter}".`);
   }
+
   await waitTableReady(ctx);
-  return { message: already ? `Tab "${value}" đã được chọn sẵn.` : `Đã chọn tab "${value}".` };
+  return { message: msgs.join(' ') };
+};
+
+const esc = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const titleRe = (t: string) => new RegExp('^\\s*' + esc(t.trim()), 'i');
+
+/**
+ * Mở một trang bằng cách bấm menu bên trái. Menu là kiểu cha-con (antd inline): các mục con chỉ xuất hiện
+ * sau khi bấm mở từng cấp cha. Cách làm:
+ *  - route: đường dẫn đích (vd "quan-ly-don/danh-sach-don"); mục lá có data-menu-id kết thúc bằng "/route".
+ *  - path (tùy chọn): các tiêu đề từ cha tới lá, vd ["Đơn - HCTP","Tiếp nhận & thụ lý","Quản lý đơn","Đơn đề nghị GĐT/TT"].
+ *    Có path thì mở đúng thứ tự đó; không có thì tự mở lần lượt các nhóm đang đóng cho tới khi thấy mục lá.
+ *  - wait: "table" (mặc định, chờ bảng danh sách) hoặc "none".
+ */
+export const open_menu: StepFn = async (ctx, params) => {
+  const route = String(params.route ?? '').replace(/^\/+|\/+$/g, '');
+  const titles: string[] = Array.isArray(params.path) ? params.path.map(String).filter(Boolean) : [];
+  if (!route && titles.length === 0) throw new WorkError('bad_params', 'open_menu cần "route" và/hoặc "path".');
+  const { page } = ctx;
+  const side = (await page.locator('aside').count()) > 0 ? page.locator('aside') : page.locator('body');
+
+  // chờ menu xuất hiện (sau đăng nhập trang chủ có thể còn đang tải)
+  await pollUntil(ctx, 'menu bên trái xuất hiện', ctx.settings.stepTimeoutMs, async () =>
+    (await side.locator('.ant-menu-item:visible, .ant-menu-submenu-title:visible').count()) > 0);
+
+  const leafByRoute = (): Locator | null => (route ? side.locator(`li.ant-menu-item[data-menu-id$="/${route}"]:visible`).first() : null);
+  const leafByTitle = (): Locator | null =>
+    titles.length ? side.locator('li.ant-menu-item:visible').filter({ hasText: titleRe(titles[titles.length - 1]) }).first() : null;
+
+  // đã ở đúng trang rồi?
+  const here = new URL(page.url()).pathname.replace(/\/+$/, '');
+  const target = new URL(route, ctx.appBase).pathname.replace(/\/+$/, '');
+  if (route && here === target && !params.force) {
+    const sel = leafByRoute();
+    if (sel && (await sel.count()) > 0 && (await sel.evaluate((e) => e.classList.contains('ant-menu-item-selected')))) {
+      if (params.wait !== 'none') await waitTableReady(ctx);
+      return { message: 'Đang ở đúng trang rồi, không cần bấm menu.' };
+    }
+  }
+
+  const tried = new Set<string>();
+  let clickedLeaf = false;
+  for (let i = 0; i < 25 && !clickedLeaf; i++) {
+    ctx.checkCancel();
+    await assertSession(ctx);
+
+    // 1) mục lá đã hiện → bấm
+    for (const leaf of [leafByRoute(), leafByTitle()]) {
+      if (leaf && (await leaf.count()) > 0) {
+        const label = ((await leaf.innerText().catch(() => '')) || '').replace(/\s+/g, ' ').trim();
+        await leaf.click();
+        ctx.log.info(`Đã bấm mục menu "${label}".`);
+        clickedLeaf = true;
+        break;
+      }
+    }
+    if (clickedLeaf) break;
+
+    // 2) chưa thấy mục lá → mở cấp cha kế tiếp đang đóng
+    let toOpen: Locator | null = null;
+    let name = '';
+    if (titles.length > 1) {
+      for (const t of titles.slice(0, -1)) {
+        const sub = side.locator('.ant-menu-submenu-title:visible').filter({ hasText: titleRe(t) }).first();
+        if ((await sub.count()) === 0) break; // cấp này chưa hiện: cấp trước chưa mở xong → vòng sau
+        if ((await sub.getAttribute('aria-expanded')) !== 'true') { toOpen = sub; name = t; break; }
+      }
+    } else {
+      const subs = side.locator('.ant-menu-submenu-title:visible[aria-expanded="false"]');
+      const n = await subs.count();
+      for (let k = 0; k < n; k++) {
+        const txt = ((await subs.nth(k).innerText()) || '').replace(/\s+/g, ' ').trim();
+        if (!tried.has(txt)) { toOpen = subs.nth(k); name = txt; tried.add(txt); break; }
+      }
+    }
+    if (toOpen) {
+      await toOpen.click();
+      ctx.log.debug(`Mở nhóm menu "${name}".`);
+      await ctx.sleep(300); // chờ hiệu ứng mở và các mục con hiện ra
+      continue;
+    }
+    await ctx.sleep(300); // có thể menu còn đang vẽ; thử lại vài vòng
+    if (i >= 8) break;
+  }
+
+  if (!clickedLeaf) {
+    throw new WorkError(
+      'menu_not_found',
+      `Không tìm thấy mục menu${route ? ` "${route}"` : ''}${titles.length ? ` (${titles.join(' › ')})` : ''}. ` +
+        'Xem cây menu trong file page-info.json ở thư mục chẩn đoán.',
+      undefined,
+      'error',
+    );
+  }
+
+  // chờ chuyển trang (SPA đổi địa chỉ, không tải lại trang)
+  if (route) {
+    await pollUntil(ctx, `chuyển tới "${route}"`, ctx.settings.navTimeoutMs, async () =>
+      new URL(page.url()).pathname.replace(/\/+$/, '') === target);
+  }
+  if (params.wait !== 'none') {
+    await waitTableReady(ctx).catch((e) => {
+      if (e instanceof WorkError && e.code === 'timeout') {
+        throw new WorkError('list_not_found', `Đã bấm menu nhưng không thấy bảng danh sách tại ${safeUrl(page.url())}.`, undefined, 'error');
+      }
+      throw e;
+    });
+  }
+  return { message: `Đã mở trang ${safeUrl(page.url())}.` };
 };
 
 export const branch: StepFn = async (ctx, params) => {

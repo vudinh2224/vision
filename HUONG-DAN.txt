@@ -30,6 +30,12 @@ Mốc này CHỈ ĐỌC: đăng nhập, mở danh sách "Đơn đề nghị GĐT
    - Mục "Quy trình": xem/sửa quy trình dạng JSON. Mỗi bước có id, action, params và next
      (đường đi theo kết quả, ví dụ {"ok":"buoc_khac","bad_credentials":null}; null = kết thúc).
      Có hành động "branch" để rẽ nhánh theo điều kiện (nếu - thì). Đăng nhập cũng là một bước ("login").
+   - Điều hướng (đã sửa ở bản này): menu của e-QLTA là cha-con, chỉ mở con khi bấm cha. Bước "open_menu"
+     tự bấm từng cấp (Đơn - HCTP > Tiếp nhận & thụ lý > Quản lý đơn > Đơn đề nghị GĐT/TT) cho tới khi
+     thấy mục cần tìm; bước "select_tab" chọn tab "Chờ xử lý" (tab trên cùng của trang danh sách).
+     Bước "goto_list" (gõ thẳng địa chỉ) vẫn còn, chỉ để dự phòng.
+   - Quy trình mặc định có số phiên bản. Khi bản mới hơn, chương trình tự nâng cấp và sao lưu bản cũ của bạn
+     thành data\flows\<tên>.bak-<thời gian>.json.
 
 5. AN TOÀN
    - Đăng nhập sai 2 lần liên tiếp, chương trình TỰ KHÓA đăng nhập để tránh khóa tài khoản thật.
@@ -41,7 +47,7 @@ Mốc này CHỈ ĐỌC: đăng nhập, mở danh sách "Đơn đề nghị GĐT
 
 6. NẾU CÓ LỖI
    - Xem mục Nhật ký. Khi lỗi, chương trình lưu ảnh chụp + thông tin các ô/nút của trang vào data\diagnostics
-     (không chứa nội dung đã nhập). Bấm "Mở thư mục chẩn đoán" để mở.
+     (không chứa nội dung đã nhập; có cả cây menu và các tab đang thấy, để dò khi menu đổi). Bấm "Mở thư mục chẩn đoán" để mở.
    - Gửi lại cho tôi: các dòng nhật ký đỏ/tím (nút Sao chép) và file page-info.json. Ảnh chụp chỉ gửi
      khi đã che thông tin cá nhân.
    - Riêng trang đăng nhập SSO tôi chưa thấy thật: nếu báo "Không thấy ô mật khẩu" hoặc nhận nhầm ô,
