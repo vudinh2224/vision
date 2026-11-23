@@ -28,7 +28,7 @@ export interface Settings {
   networkQuietMs: number;
   emptyConfirmMs: number;
   snapshotsEnabled: boolean;
-  navStrategyOrder: Array<'antd_menu' | 'rail_v3' | 'search_box' | 'direct_url'>;
+  navStrategyOrder: Array<'menu_v3' | 'antd_menu' | 'search_box' | 'direct_url'>;
   navStrategyTimeoutMs: number;
   /** Selector tùy chọn cho trang đăng nhập SSO; để trống = tự nhận diện. */
   loginSelectors: { username: string; password: string; submit: string };
@@ -58,7 +58,7 @@ export const DEFAULT_SETTINGS: Settings = {
   networkQuietMs: 800,
   emptyConfirmMs: 3000,
   snapshotsEnabled: true,
-  navStrategyOrder: ['antd_menu', 'rail_v3', 'search_box', 'direct_url'],
+  navStrategyOrder: ['menu_v3', 'search_box', 'antd_menu', 'direct_url'],
   navStrategyTimeoutMs: 8000,
   loginSelectors: { username: '', password: '', submit: '' },
   appReadySelector: '[data-menu-id], .ant-menu, .ant-layout-sider',
@@ -127,7 +127,7 @@ export function updateSettings(input: Record<string, any>): { credentialsChanged
   next.emptyConfirmMs = num(input.emptyConfirmMs, cur.emptyConfirmMs, 500, 120000);
   next.navStrategyTimeoutMs = num(input.navStrategyTimeoutMs, cur.navStrategyTimeoutMs, 1000, 60000);
   if (Array.isArray(input.navStrategyOrder)) {
-    const valid = ['antd_menu', 'rail_v3', 'search_box', 'direct_url'];
+    const valid = ['menu_v3', 'antd_menu', 'search_box', 'direct_url'];
     const picked = input.navStrategyOrder.filter((x: unknown) => typeof x === 'string' && valid.includes(x));
     if (picked.length) next.navStrategyOrder = picked as Settings['navStrategyOrder'];
   }

@@ -1,4 +1,6 @@
 import { chromium, type BrowserContext } from 'playwright';
+import os from 'node:os';
+import path from 'node:path';
 import { dirs } from './paths';
 import type { Settings } from './settings';
 
@@ -8,9 +10,15 @@ import type { Settings } from './settings';
  * Mặc định dùng Microsoft Edge có sẵn trên Windows (không phải tải thêm).
  */
 export async function launchBrowser(s: Settings): Promise<BrowserContext> {
-  const channel = s.browserChannel === 'chromium' ? undefined : s.browserChannel;
+  const testing = process.env.QLTA_TEST === '1';
+  const testChannel = process.env.QLTA_TEST_CHANNEL;
+  const chosen = testing && ['msedge', 'chrome', 'chromium'].includes(String(testChannel)) ? testChannel as Settings['browserChannel'] : s.browserChannel;
+  const channel = chosen === 'chromium' ? undefined : chosen;
   const executablePath = process.env.QLTA_BROWSER_PATH || undefined;
-  const ctx = await chromium.launchPersistentContext(dirs.profile, {
+  const profile = testing ? path.join(os.tmpdir(), `vision-e2e-profile-${process.pid}`) : dirs.profile;
+  const args = testing ? ['--no-proxy-server', '--proxy-bypass-list=<-loopback>'] : [];
+  if (testing) console.log(`[E2E] Browser=${chosen}; args=${JSON.stringify(args)}; profile=${profile}`);
+  const ctx = await chromium.launchPersistentContext(profile, {
     channel,
     executablePath,
     headless: s.headless,
@@ -19,6 +27,7 @@ export async function launchBrowser(s: Settings): Promise<BrowserContext> {
     viewport: { width: 1440, height: 900 },
     locale: 'vi-VN',
     timezoneId: 'Asia/Ho_Chi_Minh',
+    args,
   });
   // tsx/esbuild bọc các hàm có tên bằng __name(); hàm chạy trong trang không có sẵn nó → khai báo giúp.
   await ctx.addInitScript(`

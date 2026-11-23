@@ -1,8 +1,13 @@
 import { actionEffects, actions, statefulActions } from '../steps';
 import { assertNotices } from '../steps/util';
+import { CircuitBreaker } from './guard';
+import { getPath } from './conditions';
+import fs from 'node:fs';
+import path from 'node:path';
+import { dirs } from '../paths';
 import {
   CancelledError, SessionExpiredError, WorkError,
-  type FlowDef, type RunContext, type StepDef, type StepState,
+  type FlowDef, type RunContext, type StepDef, type StepState, type StepResult,
 } from './types';
 
 export interface RunSummary {
@@ -61,6 +66,29 @@ export async function runFlow(flow: FlowDef, ctx: RunContext, hooks: EngineHooks
 
   /** Các bước dựng ngữ cảnh đã chạy thành công (mở danh sách, chọn tab…) để phát lại sau khi đăng nhập lại. */
   const replay: StepDef[] = [];
+  const runForeach = async (def: StepDef): Promise<StepResult> => {
+    const p = def.params ?? {}; const over = String(p.over ?? ''); const as = String(p.as ?? 'item');
+    const source = getPath(ctx.vars, over); if (!Array.isArray(source)) throw new WorkError('bad_params', `foreach cần biến mảng "${over}".`);
+    const max = Math.min(source.length, Number(p.max ?? source.length)); const ids: string[] = Array.isArray(p.steps) ? p.steps.map(String) : [];
+    const results: Array<{ index: number; key?: string; status: 'ok' | 'skipped_error' | 'not_run'; reason?: string }> = source.slice(0, max).map((item, index) => ({ index, key: p.keyOf ? String(getPath(item, String(p.keyOf)) ?? '') : undefined, status: 'not_run' }));
+    const guard = new CircuitBreaker(ctx.settings.maxConsecutiveItemFailures);
+    for (let i = 0; i < results.length; i++) {
+      ctx.vars[as] = source[i]; ctx.vars.itemIndex = i;
+      try {
+        for (const id of ids) { const child = byId.get(id); if (!child) throw new WorkError('bad_params', `foreach không tìm thấy step "${id}".`); ctx.stepId = child.id; await actions[child.action](ctx, child.params ?? {}, child); await assertNotices(ctx); }
+        results[i].status = 'ok'; guard.recordSuccess();
+      } catch (e) {
+        if (e instanceof SessionExpiredError || (e instanceof WorkError && e.outcome === 'needs_human')) throw e;
+        const err = e instanceof WorkError ? e : new WorkError('item_system_error', (e as Error).message);
+        results[i].status = 'skipped_error'; results[i].reason = `${err.code}: ${err.message}`;
+        ctx.log.warn(`Bỏ qua item ${i + 1}: ${results[i].reason}`, undefined, 'work');
+        await ctx.diagnose(`item-${i + 1}`).catch(() => undefined); guard.recordFailure(String(results[i].key ?? i), results[i].reason ?? 'Lỗi item không rõ nguyên nhân');
+        if (guard.open) throw new WorkError('circuit_open', `Bộ ngắt mạch: ${guard.consecutiveFailures} đơn lỗi liên tiếp; cần can thiệp.`, undefined, 'needs_human');
+      }
+    }
+    const runDir = path.join(dirs.runs, ctx.runId); fs.mkdirSync(runDir, { recursive: true }); fs.writeFileSync(path.join(runDir, 'items.json'), JSON.stringify(results, null, 2)); ctx.vars.items = results;
+    return { message: `foreach xong: ${results.filter((x) => x.status === 'ok').length} thành công, ${results.filter((x) => x.status === 'skipped_error').length} bỏ qua.` };
+  };
 
   const runRecovery = async (failing: StepDef): Promise<boolean> => {
     const loginStep = flow.steps.find((s) => s.action === 'login');
@@ -107,7 +135,7 @@ export async function runFlow(flow: FlowDef, ctx: RunContext, hooks: EngineHooks
       const effect = def.effect ?? actionEffects[def.action] ?? 'read';
       for (;;) {
         try {
-          const res = await actions[def.action](ctx, def.params ?? {}, def);
+          const res = def.action === 'foreach' ? await runForeach(def) : await actions[def.action](ctx, def.params ?? {}, def);
           await assertNotices(ctx);
           outcome = res?.outcome ?? 'ok';
           if (res?.message) slog.info(res.message);

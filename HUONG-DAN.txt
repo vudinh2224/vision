@@ -91,3 +91,20 @@ Mốc này CHỈ ĐỌC: đăng nhập, mở danh sách "Đơn đề nghị GĐT
      Mỗi cách đều phải kiểm tra lại đúng trang, tab Chờ xử lý và bộ đếm trước khi dùng.
    - Snapshot lưu tại data\snapshots\<lần-chạy>\: ảnh màn hình, DOM đã bỏ script/style/SVG và page-info.
      Snapshot có thể chứa dữ liệu thật, chỉ lưu trên máy này. Có thể tắt/bật và mở thư mục từ Cài đặt.
+
+11. FOREACH VÀ KIỂM THỬ WINDOWS
+   - Hành động foreach chạy các step con lần lượt trên từng phần tử mảng: over là tên biến mảng, as là biến item,
+     steps là danh sách id step con, keyOf là khóa để báo cáo. Lỗi công việc một item được ghi skipped_error và
+     chuyển sang item sau; ba lỗi liên tiếp sẽ ngắt lượt và báo Cần can thiệp. Kết quả ở data\runs\<lần-chạy>\items.json.
+   - Trên Windows, chạy npm run test:e2e:win. Chế độ này chỉ dành cho test: dùng hồ sơ tạm và tắt proxy cho loopback;
+     chạy thật không đổi proxy. Có thể chọn QLTA_TEST_CHANNEL=msedge|chrome|chromium. Nếu thiếu Chromium: chạy
+     npx playwright install chromium, rồi đặt QLTA_TEST_CHANNEL=chromium.
+
+12. ĐIỀU HƯỚNG MENU V3
+   - Vision ưu tiên menu v3 kiểu Sổ tay: mở nhóm Đơn - HCTP, bung Quản lý đơn rồi bấm mục có data-id ổn định.
+     Nếu không dùng được mới thử ô tìm menu, menu cũ Ant Design và cuối cùng là địa chỉ trực tiếp.
+   - Chiến lược đã kiểm chứng được nhớ cục bộ trong data\nav-memory.json để lần sau mở nhanh hơn. Nếu thất bại hai
+     lần liên tiếp, chương trình tự quên và thử lại theo thứ tự mặc định.
+   - Chạy kiểm thử với Edge có sẵn (kiểm tra đường dẫn msedge.exe trước):
+     PowerShell: $env:QLTA_BROWSER_PATH="C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"; npm run test:e2e
+     Hoặc cài Chromium: npx playwright install chromium, rồi chạy npm run test:e2e:win.

@@ -38,7 +38,7 @@ function devKey(): Buffer {
 }
 
 export function encryptSecret(plain: string): string {
-  if (process.platform === 'win32') return 'dpapi:' + runPs(PS_ENC, plain);
+  if (process.platform === 'win32' && process.env.QLTA_TEST !== '1') return 'dpapi:' + runPs(PS_ENC, plain);
   const iv = crypto.randomBytes(12);
   const c = crypto.createCipheriv('aes-256-gcm', devKey(), iv);
   const enc = Buffer.concat([c.update(plain, 'utf8'), c.final()]);

@@ -1,7 +1,7 @@
 import type { StepFn } from '../engine/types';
 import { collect_rows } from './collect';
 import { login } from './login';
-import { branch, fail, goto_list, log_message, open_menu, select_tab, set_var, wait } from './navigation';
+import { branch, fail, foreach, goto_list, log_message, open_menu, select_tab, set_var, wait } from './navigation';
 import { snapshot } from './snapshot';
 
 /** Danh sách hành động có thể dùng trong quy trình. Thêm hành động mới = thêm vào đây. */
@@ -17,6 +17,7 @@ export const actions: Record<string, StepFn> = {
   wait,
   snapshot,
   fail,
+  foreach,
 };
 
 /** Tất cả action hiện có chỉ đọc; action ghi bắt buộc phải khai báo rõ khi được bổ sung ở TASK sau. */
@@ -68,4 +69,5 @@ export const actionDocs: Record<string, { title: string; params: string; outcome
   wait: { title: 'Chờ một lúc.', params: '{ "ms": 1000 }', outcomes: 'ok' },
   snapshot: { title: 'Chụp ảnh và DOM hiện tại (chỉ lưu cục bộ; bỏ qua nếu Snapshot tắt).', params: '{ "label": "ten-moc" }', outcomes: 'ok' },
   fail: { title: 'Dừng quy trình với lỗi công việc có chủ đích.', params: '{ "code": "list_unverified", "message": "..." }', outcomes: 'error' },
+  foreach: { title: 'Lặp tuần tự step con trên từng item; lỗi công việc một item được cô lập, có bộ ngắt mạch.', params: '{ "over":"rows", "as":"don", "steps":["step_con"], "max":50, "keyOf":"rowKey" }', outcomes: 'ok · needs_human' },
 };

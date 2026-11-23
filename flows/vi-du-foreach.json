@@ -1,0 +1,10 @@
+{
+  "id": "vi-du-foreach", "version": 1,
+  "name": "Ví dụ foreach (chỉ ghi nhật ký)",
+  "description": "Ví dụ kỹ thuật, không thao tác e-QLTA.",
+  "steps": [
+    { "id": "tao_du_lieu", "action": "set_var", "params": { "name": "mau", "value": [ { "rowKey": "a" }, { "rowKey": "b" } ] } },
+    { "id": "lap", "action": "foreach", "params": { "over": "mau", "as": "item", "keyOf": "rowKey", "steps": [ "ghi_item" ] }, "next": { "ok": null } },
+    { "id": "ghi_item", "action": "log", "params": { "message": "Đã xử lý item {{item.rowKey}}" } }
+  ]
+}

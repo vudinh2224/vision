@@ -23,6 +23,7 @@ export const files = {
   devKey: path.join(DATA, '.devkey'),
   noticesUser: path.join(DATA, 'notices.user.json'),
   noticesSeen: path.join(DATA, 'notices-seen.jsonl'),
+  navMemory: path.join(DATA, 'nav-memory.json'),
 };
 
 export function ensureDirs(): void {
