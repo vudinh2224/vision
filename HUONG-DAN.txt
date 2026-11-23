@@ -110,3 +110,13 @@ Mốc này CHỈ ĐỌC: đăng nhập, mở danh sách "Đơn đề nghị GĐT
    - Chạy kiểm thử với Edge có sẵn (kiểm tra đường dẫn msedge.exe trước):
      PowerShell: $env:QLTA_BROWSER_PATH="C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"; npm run test:e2e
      Hoặc cài Chromium: npx playwright install chromium, rồi chạy npm run test:e2e:win.
+
+13. CHẠY KIỂM THỬ THEO NHÓM
+   - Chạy tất cả nhóm: npm run test:e2e:win (trên Windows) hoặc npm run test:e2e.
+   - Chạy một hay nhiều nhóm ngắn: npm run test:e2e:group -- base hoặc
+     npm run test:e2e:group -- --only=base,session. Cũng có thể đặt biến QLTA_E2E_ONLY=base,session.
+   - Tên nhóm cố định: base, session, menu, nav, list, notices, foreach, snapshot, ui, api. Hiện có kiểm thử ở
+     base, session, menu, api; các nhóm còn lại được giữ sẵn để bổ sung ở task sau và khi chạy riêng sẽ báo “chưa có”.
+     Mỗi nhóm có tiến trình, mock,
+     thư mục dữ liệu tạm và trình duyệt riêng; sau khi một nhóm hỏng, các nhóm kế tiếp vẫn chạy. Thêm --bail
+     để dừng ngay ở nhóm lỗi đầu tiên.

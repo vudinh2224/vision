@@ -99,31 +99,34 @@ async function activeTab(ctx: RunContext): Promise<string> {
 }
 
 /** Rỗng chỉ được chấp nhận khi placeholder ổn định, mạng yên, và counter xác nhận 0 hoặc không có. */
-export async function waitTableReady(ctx: RunContext, reloaded = false): Promise<{ keys: string[]; empty: boolean; counter: number | null }> {
+export async function waitTableReady(ctx: RunContext, opts: { tabKey?: string; reloaded?: boolean } = {}): Promise<{ keys: string[]; empty: boolean; counter: number | null }> {
   const rowSel = 'tr.ant-table-row[data-row-key]';
-  const tab = await activeTab(ctx);
-  await pollUntil(ctx, `bộ đếm tab "${tab}" xuất hiện`, ctx.settings.counterWaitMs, async () => tab in await readTabCounters(ctx)).catch(() => undefined);
+  const tab = opts.tabKey;
+  if (tab) await pollUntil(ctx, `bộ đếm tab "${tab}" xuất hiện`, ctx.settings.counterWaitMs, async () => tab in await readTabCounters(ctx)).catch(() => undefined);
+  else ctx.log.debug('waitTableReady: không có tabKey nên bỏ qua đối chiếu bộ đếm.');
   let emptySince = 0;
   let result: { n: number; empty: boolean; counter: number | null };
   try { result = await pollUntil(ctx, 'bảng danh sách tải xong', ctx.settings.stepTimeoutMs, async () => {
     const sc = await scope(ctx);
     if ((await sc.locator('.ant-spin-spinning:visible').count()) > 0) return false;
     const n = await sc.locator(rowSel).count();
-    const counter = (await readTabCounters(ctx))[tab] ?? null;
-    if (n > 0) return n >= (counter === null ? 1 : Math.min(counter, 10)) || counter === 0 ? { n, empty: false, counter } : false;
+    const counter = tab ? (await readTabCounters(ctx))[tab] ?? null : null;
+    // Counter là tổng của CẢ tab, không phải số hàng mỗi trang. Trang cuối hợp lệ có thể ít hơn PAGE_SIZE.
+    // Chỉ dùng counter để bác bỏ trạng thái rỗng khi nó dương; có ít nhất một hàng là bằng chứng dữ liệu đã tải.
+    if (n > 0) return { n, empty: false, counter };
     const ph = await sc.locator('.ant-table-placeholder:visible, .ant-empty:visible').count();
     if (!ph || !ctx.watcher.networkQuietFor(ctx.settings.networkQuietMs)) { emptySince = 0; return false; }
     if (!emptySince) emptySince = Date.now();
     return Date.now() - emptySince >= ctx.settings.emptyConfirmMs && (counter === 0 || counter === null) ? { n: 0, empty: true, counter } : false;
   }); } catch (e) {
-    const counter = (await readTabCounters(ctx))[tab] ?? null;
+    const counter = tab ? (await readTabCounters(ctx))[tab] ?? null : null;
     if (e instanceof WorkError && e.code === 'timeout' && counter !== null && counter > 0) {
-      if (!reloaded) {
+      if (!opts.reloaded) {
         ctx.log.warn(`Nhãn tab báo ${counter} đơn nhưng bảng chưa có dòng; tải lại trang và kiểm tra lại một lần.`, undefined, 'work');
         await ctx.page.reload({ waitUntil: 'domcontentloaded' }); await assertSession(ctx);
         const target = (await scope(ctx)).locator(`.ant-tabs-tab[data-node-key="${tab}"]`).first();
         if ((await target.count()) > 0 && !(await target.evaluate((e) => e.classList.contains('ant-tabs-tab-active')))) await target.click();
-        return waitTableReady(ctx, true);
+        return waitTableReady(ctx, { tabKey: tab, reloaded: true });
       }
       throw new WorkError('list_count_mismatch', `Nhãn tab báo ${counter} đơn nhưng bảng không có dòng nào.`, { tab, counter }, 'error');
     }

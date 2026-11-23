@@ -120,7 +120,7 @@ function initList(){
   drawTabs(); load();
 }
 function visionToast(level,text,ms){ const host=document.querySelector('.ant-message')||Object.assign(document.createElement('div'),{className:'ant-message ant-message-top'}); if(!host.parentNode) document.body.appendChild(host); const n=document.createElement('div'); n.className='ant-message-notice ant-message-notice-'+level; n.innerHTML='<div class="ant-message-notice-content"><div class="ant-message-custom-content ant-message-'+level+'"><span></span></div></div>'; n.querySelector('span').textContent=text; host.appendChild(n); setTimeout(()=>n.remove(),ms||3000); }
-setInterval(async()=>{ try { const r=await fetch('/__toast-pop'); const x=await r.json(); (x.items||[]).forEach((n)=>visionToast(n.level,n.text,n.ms)); } catch {} },50);
+setInterval(async()=>{ try { const r=await fetch('/__toast-pop'); const x=await r.json(); (x.items||[]).forEach((n)=>visionToast(n.level,n.text,n.ms)); } catch {} },200);
 window.addEventListener('popstate',render); render();
 </script></body></html>`;
 
@@ -133,8 +133,10 @@ export interface Mock {
   setBlank(b: boolean): void;
   setHideMenu(m: 'none' | 'toggle' | 'hard'): void;
   setListDelay(ms: number): void;
+  setWaitingCount(n: number): void;
   setEmptyButCounter(n: number): void;
   setCounterMissing(b: boolean): void;
+  resetListScenario(): void;
   injectToast(level: string, text: string, ms?: number): void;
   failApi(n: number, status?: number): void;
   close(): Promise<void>;
@@ -148,7 +150,7 @@ export function startMock(port = 0): Promise<Mock> {
   let blank = false;
   let hideMenu: 'none' | 'toggle' | 'hard' = 'none';
   let apiFailures = 0; let apiFailureStatus = 503; const toasts: Array<{ level: string; text: string; ms: number }> = [];
-  let listDelayMs = 250; let emptyButCounter: number | null = null; let counterMissing = false;
+  let listDelayMs = 250; let emptyButCounter: number | null = null; let counterMissing = false; let waitingCount = 22;
 
   const sid = (req: http.IncomingMessage) => /(?:^|;\s*)mock_sid=([\w-]+)/.exec(req.headers.cookie ?? '')?.[1];
   const authed = (req: http.IncomingMessage) => { const s = sid(req); return !!s && sessions.has(s); };
@@ -199,13 +201,13 @@ export function startMock(port = 0): Promise<Mock> {
       const radio = url.searchParams.get('radio') ?? 'TAT_CA';
       const page = Math.max(1, Number(url.searchParams.get('page') ?? 1));
       const byTab = (d: Don) => tab === 'cho-xu-ly' ? d.status === 'CHO_XU_LY' : tab === 'dang-xu-ly' ? d.status === 'DANG_XU_LY' : tab === 'da-xu-ly' ? false : true;
-      const list = blank || emptyButCounter !== null ? [] : data.filter((d) => byTab(d) && (radio === 'TAT_CA' || d.status === radio));
+      const list = blank || emptyButCounter !== null ? [] : data.filter((d) => byTab(d) && (radio === 'TAT_CA' || d.status === radio)).filter((d) => tab !== 'cho-xu-ly' || d.i < waitingCount);
       const slice = list.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
       await new Promise((r) => setTimeout(r, listDelayMs)); // độ trễ mạng giả
       res.writeHead(200, { 'content-type': 'application/json' });
       res.end(JSON.stringify({
         total: list.length,
-        counters: { all: counterMissing ? null : 294318, mine: counterMissing ? null : 4634, wait: counterMissing ? null : (emptyButCounter ?? (blank ? 0 : 22)), doing: counterMissing ? null : 8 },
+        counters: { all: counterMissing ? null : 294318, mine: counterMissing ? null : 4634, wait: counterMissing ? null : (emptyButCounter ?? (blank ? 0 : waitingCount)), doing: counterMissing ? null : 8 },
         rows: slice.map((d, k) => renderRow(d, (page - 1) * PAGE_SIZE + k + 1)),
       }));
       return;
@@ -231,8 +233,10 @@ export function startMock(port = 0): Promise<Mock> {
         setBlank: (b) => { blank = b; },
         setHideMenu: (m) => { hideMenu = m; },
         setListDelay: (ms) => { listDelayMs = ms; },
+        setWaitingCount: (n) => { waitingCount = Math.max(0, Math.min(22, n)); },
         setEmptyButCounter: (n) => { emptyButCounter = n; },
         setCounterMissing: (b) => { counterMissing = b; },
+        resetListScenario: () => { blank = false; emptyButCounter = null; counterMissing = false; listDelayMs = 250; waitingCount = 22; },
         injectToast: (level, text, ms = 3000) => { toasts.push({ level, text, ms }); },
         failApi: (n, status = 503) => { apiFailures = n; apiFailureStatus = status; },
         close: () => new Promise<void>((r) => { server.closeAllConnections?.(); server.close(() => r()); }),

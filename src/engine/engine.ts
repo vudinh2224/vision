@@ -72,26 +72,45 @@ export async function runFlow(flow: FlowDef, ctx: RunContext, hooks: EngineHooks
     const max = Math.min(source.length, Number(p.max ?? source.length)); const ids: string[] = Array.isArray(p.steps) ? p.steps.map(String) : [];
     const results: Array<{ index: number; key?: string; status: 'ok' | 'skipped' | 'skipped_error' | 'not_run'; reason?: string }> = source.map((item, index) => ({ index, key: p.keyOf ? String(getPath(item, String(p.keyOf)) ?? '') : undefined, status: index < max ? 'not_run' : 'not_run', ...(index >= max ? { reason: 'vượt max' } : {}) }));
     const guard = new CircuitBreaker(ctx.settings.maxConsecutiveItemFailures);
-    for (let i = 0; i < results.length; i++) {
+    const persist = () => {
+      const runDir = path.join(dirs.runs, ctx.runId);
+      fs.mkdirSync(runDir, { recursive: true });
+      fs.writeFileSync(path.join(runDir, 'items.json'), JSON.stringify(results, null, 2));
+      ctx.vars.items = results;
+    };
+    for (let i = 0; i < max; i++) {
       ctx.vars[as] = source[i]; ctx.vars.itemIndex = i;
-      try {
-        for (const id of ids) { const child = byId.get(id); if (!child) throw new WorkError('bad_params', `foreach không tìm thấy step "${id}".`); ctx.stepId = child.id; const res = await actions[child.action](ctx, child.params ?? {}, child); await assertNotices(ctx); const outcome = res?.outcome ?? 'ok'; if (outcome !== 'ok') { const skipped = outcome === 'unsupported_form'; results[i].status = skipped ? 'skipped' : 'skipped_error'; results[i].reason = `${child.id}: ${outcome} — ${res?.message ?? 'step trả outcome không phải ok'}`; ctx.log.warn(`Bỏ qua item ${i + 1}: ${results[i].reason}`, undefined, 'work'); if (!skipped) guard.recordFailure(String(results[i].key ?? i), results[i].reason ?? 'outcome không phải ok'); else guard.recordSuccess(); break; } }
-        if (results[i].status !== 'not_run') { if (guard.open) throw new WorkError('circuit_open', `Bộ ngắt mạch: ${guard.consecutiveFailures} đơn lỗi liên tiếp; cần can thiệp.`, undefined, 'needs_human'); continue; }
-        results[i].status = 'ok'; guard.recordSuccess();
-      } catch (e) {
-        if (e instanceof SessionExpiredError || (e instanceof WorkError && e.outcome === 'needs_human')) throw e;
-        const err = e instanceof WorkError ? e : new WorkError('item_system_error', (e as Error).message);
-        results[i].status = 'skipped_error'; results[i].reason = `${err.code}: ${err.message}`;
-        ctx.log.warn(`Bỏ qua item ${i + 1}: ${results[i].reason}`, undefined, 'work');
-        await ctx.diagnose(`item-${i + 1}`).catch(() => undefined); guard.recordFailure(String(results[i].key ?? i), results[i].reason ?? 'Lỗi item không rõ nguyên nhân');
-        if (guard.open) throw new WorkError('circuit_open', `Bộ ngắt mạch: ${guard.consecutiveFailures} đơn lỗi liên tiếp; cần can thiệp.`, undefined, 'needs_human');
+      for (;;) {
+        let childEffect: 'read' | 'write' = 'read';
+        try {
+          for (const id of ids) { const child = byId.get(id); if (!child) throw new WorkError('bad_params', `foreach không tìm thấy step "${id}".`); childEffect = child.effect ?? actionEffects[child.action] ?? 'read'; ctx.stepId = child.id; const res = await actions[child.action](ctx, child.params ?? {}, child); await assertNotices(ctx); const outcome = res?.outcome ?? 'ok'; if (outcome !== 'ok') { const skipped = outcome === 'unsupported_form'; results[i].status = skipped ? 'skipped' : 'skipped_error'; results[i].reason = `${child.id}: ${outcome} — ${res?.message ?? 'step trả outcome không phải ok'}`; ctx.log.warn(`Bỏ qua item ${i + 1}: ${results[i].reason}`, undefined, 'work'); if (!skipped) guard.recordFailure(String(results[i].key ?? i), results[i].reason ?? 'outcome không phải ok'); else guard.recordSuccess(); break; } }
+          if (results[i].status === 'not_run') { results[i].status = 'ok'; guard.recordSuccess(); }
+          if (guard.open) { persist(); throw new WorkError('circuit_open', `Bộ ngắt mạch: ${guard.consecutiveFailures} đơn lỗi liên tiếp; cần can thiệp.`, undefined, 'needs_human'); }
+          break;
+        } catch (e) {
+          if (e instanceof CancelledError) { persist(); throw e; }
+          if (e instanceof WorkError && (e.code === 'notice_transient' || e.code === 'unknown_notice_signal') && childEffect === 'write') {
+            persist(); throw new WorkError('write_uncertain', 'Không chắc thao tác đã được lưu hay chưa. Đã dừng để chờ kiểm tra thủ công.', undefined, 'needs_human');
+          }
+          if (e instanceof SessionExpiredError) {
+            if (recoveries < maxRecoveries && (await runRecovery(def))) { results[i].status = 'not_run'; results[i].reason = undefined; continue; }
+            persist(); throw new WorkError('session_lost', 'Mất phiên đăng nhập và không khôi phục được.', undefined, 'session_lost');
+          }
+          if (e instanceof WorkError && e.outcome === 'needs_human') { persist(); throw e; }
+          const err = e instanceof WorkError ? e : new WorkError('item_system_error', (e as Error).message);
+          results[i].status = 'skipped_error'; results[i].reason = `${err.code}: ${err.message}`;
+          ctx.log.warn(`Bỏ qua item ${i + 1}: ${results[i].reason}`, undefined, 'work');
+          await ctx.diagnose(`item-${i + 1}`).catch(() => undefined); guard.recordFailure(String(results[i].key ?? i), results[i].reason ?? 'Lỗi item không rõ nguyên nhân');
+          if (guard.open) { persist(); throw new WorkError('circuit_open', `Bộ ngắt mạch: ${guard.consecutiveFailures} đơn lỗi liên tiếp; cần can thiệp.`, undefined, 'needs_human'); }
+          break;
+        }
       }
     }
-    const runDir = path.join(dirs.runs, ctx.runId); fs.mkdirSync(runDir, { recursive: true }); fs.writeFileSync(path.join(runDir, 'items.json'), JSON.stringify(results, null, 2)); ctx.vars.items = results;
+    persist();
     return { message: `foreach xong: ${results.filter((x) => x.status === 'ok').length} thành công, ${results.filter((x) => x.status !== 'ok').length} không thành công/chưa chạy.` };
   };
 
-  const runRecovery = async (failing: StepDef): Promise<boolean> => {
+  async function runRecovery(failing: StepDef): Promise<boolean> {
     const loginStep = flow.steps.find((s) => s.action === 'login');
     if (!loginStep) {
       ctx.log.error('Hết phiên nhưng quy trình không có bước "login" để đăng nhập lại.', undefined, 'work');
@@ -116,7 +135,7 @@ export async function runFlow(flow: FlowDef, ctx: RunContext, hooks: EngineHooks
       ctx.log.error(`Đăng nhập lại thất bại: ${(e as Error).message}`, undefined, e instanceof WorkError ? 'work' : 'system');
       return false;
     }
-  };
+  }
 
   try {
     while (current !== null) {
@@ -213,10 +232,15 @@ export async function runFlow(flow: FlowDef, ctx: RunContext, hooks: EngineHooks
         slog.error(msg, undefined, 'work');
         emit(null);
         ctx.log = runLog;
-        return { status: failure instanceof WorkError && failure.code === 'write_uncertain' ? 'needs_attention' : 'failed', error: msg, states, stepsRun };
+        return { status: failure instanceof WorkError && (failure.code === 'write_uncertain' || failure.outcome === 'needs_human') ? 'needs_attention' : 'failed', error: msg, states, stepsRun };
       }
       if (failure !== undefined) slog.warn(`Rẽ nhánh theo kết quả "${outcome}" → ${nextId ?? '(kết thúc)'}`, undefined, 'work');
       else if (def.next && (outcome in def.next)) slog.debug(`Rẽ nhánh "${outcome}" → ${nextId ?? '(kết thúc)'}`);
+      if (nextId === null && failure instanceof WorkError && failure.outcome === 'needs_human') {
+        emit(null);
+        ctx.log = runLog;
+        return { status: 'needs_attention', error: failure.message, states, stepsRun };
+      }
       current = nextId;
     }
     emit(null);
@@ -229,6 +253,6 @@ export async function runFlow(flow: FlowDef, ctx: RunContext, hooks: EngineHooks
     if (e instanceof CancelledError) return { status: 'cancelled', states, stepsRun };
     const err = e as Error;
     ctx.log.error(`Quy trình dừng do lỗi: ${err.message}`, { stack: err.stack }, e instanceof WorkError ? 'work' : 'system');
-    return { status: e instanceof WorkError && e.code === 'write_uncertain' ? 'needs_attention' : 'failed', error: err.message, states, stepsRun };
+    return { status: e instanceof WorkError && (e.code === 'write_uncertain' || e.outcome === 'needs_human') ? 'needs_attention' : 'failed', error: err.message, states, stepsRun };
   }
 }

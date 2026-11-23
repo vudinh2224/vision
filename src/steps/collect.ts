@@ -95,11 +95,13 @@ export const collect_rows: StepFn = async (ctx, params) => {
   ctx.vars.truncated = false; // bắt đầu lại từ đầu mỗi lần (kể cả khi bị thử lại sau hết phiên)
   const counters = await readCounters(ctx);
   ctx.vars.counters = counters;
+  const activeAtStart = await (await scope(ctx)).locator('.ant-tabs-tab-active').first().getAttribute('data-node-key').catch(() => null);
+  const targetTab = String(params.tab ?? activeAtStart ?? 'cho-xu-ly');
 
   for (;;) {
     ctx.checkCancel();
     await assertSession(ctx);
-    const { empty } = await waitTableReady(ctx);
+    const { empty } = await waitTableReady(ctx, { tabKey: targetTab });
     if (!empty) {
       const rows = await readRows(ctx);
       let added = 0;
@@ -146,9 +148,9 @@ export const collect_rows: StepFn = async (ctx, params) => {
 
   ctx.vars.rows = all;
   ctx.vars.rowCount = all.length;
-  const expected = (await readTabCounters(ctx))['cho-xu-ly'] ?? null;
   const activeTab = await (await scope(ctx))
     .locator('.ant-tabs-tab-active').first().getAttribute('data-node-key').catch(() => null);
+  const expected = (await readTabCounters(ctx))[targetTab] ?? null;
   const radioAll = await (await scope(ctx))
     .locator('label.ant-radio-wrapper-checked input[value="TAT_CA"]').count().then((n) => n > 0).catch(() => true);
   ctx.vars.activeTab = activeTab;

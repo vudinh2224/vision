@@ -13,6 +13,8 @@ import path from 'node:path';
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'vision-e2e-'));
 process.env.QLTA_DATA = tmp;
 process.env.QLTA_NO_OPEN = '1';
+const group = process.env.QLTA_E2E_WORKER;
+const include = (name: string) => !group || group === name;
 
 const { ensureDirs, files } = await import('../src/paths');
 ensureDirs();
@@ -47,10 +49,11 @@ async function runFlow(flowId = 'm1-duyet-danh-sach') {
 }
 const lastRows = () => JSON.parse(fs.readFileSync(files.lastRun, 'utf8'));
 
-console.log('\n[E2E] Vision M1 với e-QLTA giả tại', mock.base);
+console.log(`\n[E2E${group ? `:${group}` : ''}] Vision M1 với e-QLTA giả tại`, mock.base);
 
 updateSettings({ baseUrl: mock.base, browserChannel: 'chromium', headless: true, stepTimeoutMs: 12000, navTimeoutMs: 15000, loginWaitMs: 20000, maxRecoveries: 3 });
 
+if (include('base')) {
 // 1. Chưa cấu hình tài khoản
 {
   const m = mark();
@@ -123,7 +126,13 @@ updateSettings({ baseUrl: mock.base, browserChannel: 'chromium', headless: true,
   assert.ok(has(m, (e) => /Đã đăng nhập sẵn/.test(e.msg)));
   ok('Lần chạy sau dùng lại phiên, không đăng nhập lại');
 }
+}
 
+if (include('session')) {
+  updateSettings({ username: MOCK_USER, password: MOCK_PASS, keepBrowserOpenAfterRun: true });
+  resetBadLogins();
+  await runFlow();
+  updateSettings({ keepBrowserOpenAfterRun: false });
 // 5. Hết phiên giữa lúc duyệt trang
 {
   const m = mark();
@@ -138,9 +147,11 @@ updateSettings({ baseUrl: mock.base, browserChannel: 'chromium', headless: true,
   assert.equal(new Set(r.rows.map((x: any) => x.rowKey)).size, 22);
   ok('Hết phiên giữa chừng → tự đăng nhập lại → về đúng danh sách/tab → đọc lại đủ 22 đơn');
 }
+}
 
 updateSettings({ keepBrowserOpenAfterRun: false });
 
+if (include('base')) {
 // 6. Danh sách trống → rẽ nhánh
 {
   mock.setBlank(true);
@@ -193,7 +204,11 @@ updateSettings({ keepBrowserOpenAfterRun: false });
   assert.ok(!fs.existsSync(path.join(tmp, 'flows', 'xau.json')));
   ok('Quy trình sai (hành động lạ, đường đi trỏ không tồn tại) bị từ chối, không ghi file');
 }
+}
 
+if (include('menu')) {
+  updateSettings({ username: MOCK_USER, password: MOCK_PASS, keepBrowserOpenAfterRun: false });
+  resetBadLogins();
 // 9b. open_menu không khai báo "path": tự mở lần lượt các nhóm đang đóng
 {
   saveFlowText('menu-tu-mo', JSON.stringify({
@@ -262,7 +277,11 @@ updateSettings({ keepBrowserOpenAfterRun: false });
   assert.ok(fs.readdirSync(path.join(tmp, 'flows')).some((x) => x.includes('.bak-')), 'phải có file sao lưu');
   ok('Quy trình mặc định mới hơn được nâng cấp, bản cũ của người dùng được sao lưu');
 }
+}
 
+if (include('api')) {
+  updateSettings({ username: MOCK_USER, password: MOCK_PASS, keepBrowserOpenAfterRun: false });
+  resetBadLogins();
 // 10. Bảo mật cài đặt + API
 {
   const raw = fs.readFileSync(files.settings, 'utf8');
@@ -302,7 +321,110 @@ updateSettings({ keepBrowserOpenAfterRun: false });
   }
   srv.close();
 }
+}
+
+if (include('foreach')) {
+  const { actions, actionEffects } = await import('../src/steps');
+  const { WorkError, SessionExpiredError } = await import('../src/engine/types');
+  const calls = new Map<string, number>();
+  actions.__foreach_fake = async (ctx, params, def) => {
+    const i = ctx.vars.itemIndex as number; const key = `${def.id}:${i}`;
+    calls.set(key, (calls.get(key) ?? 0) + 1);
+    if (params.cancel && i === 1) { for (;;) { await ctx.sleep(50); ctx.checkCancel(); } }
+    if (params.sessionAt === i && !params.sessionDone) { params.sessionDone = true; throw new SessionExpiredError('Hết phiên giả'); }
+    if (params.writeAt === i) throw new WorkError('notice_transient', 'Máy chủ phản hồi chậm. Vui lòng thử lại.', undefined, 'error');
+    if ((params.failAt as number[] | undefined)?.includes(i)) throw new WorkError('fake_error', `Lỗi giả item ${i + 1}`, undefined, 'error');
+    if ((params.notFoundAt as number[] | undefined)?.includes(i)) return { outcome: 'not_found', message: 'Không thấy giả' };
+    if ((params.unsupportedAt as number[] | undefined)?.includes(i)) return { outcome: 'unsupported_form', message: 'Không hỗ trợ giả' };
+  };
+  actionEffects.__foreach_fake = 'read';
+  const execute = async (id: string, params: Record<string, unknown>, count = 5, childEffect?: 'write') => {
+    saveFlowText(id, JSON.stringify({ id, name: id, steps: [
+      { id: 'login', action: 'login' },
+      { id: 'seed', action: 'set_var', params: { name: 'rows', value: Array.from({ length: count }, (_, i) => ({ key: `k${i + 1}` })) } },
+      { id: 'each', action: 'foreach', params: { over: 'rows', as: 'row', steps: ['child'], keyOf: 'key', ...(params as object) }, next: { ok: null, needs_human: null } },
+      { id: 'child', action: '__foreach_fake', effect: childEffect, params },
+    ] }));
+    const started = runner.start(id); assert.ok(started.ok, started.error);
+    for (let i = 0; i < 600; i++) { await new Promise((resolve) => setTimeout(resolve, 50)); if (['idle', 'needs_attention'].includes(runner.getStatus().state)) break; }
+    const st = runner.getStatus();
+    assert.ok(['idle', 'needs_attention'].includes(st.state), 'run foreach không kết thúc');
+    const runId = st.last?.runId!;
+    const items = JSON.parse(fs.readFileSync(path.join(tmp, 'runs', runId, 'items.json'), 'utf8'));
+    return { st, items };
+  };
+  updateSettings({ username: MOCK_USER, password: MOCK_PASS, maxConsecutiveItemFailures: 3, noticeRetryDelaysMs: [1, 1, 1] });
+
+  let result = await execute('foreach-a', { failAt: [1] });
+  assert.deepEqual(result.items.map((x: any) => x.status), ['ok', 'skipped_error', 'ok', 'ok', 'ok']);
+  assert.match(result.items[1].reason, /fake_error/); ok('foreach a: cô lập lỗi item và ghi items.json');
+
+  result = await execute('foreach-b', { failAt: [0, 1, 2] });
+  assert.equal(result.st.last?.status, 'needs_attention'); assert.deepEqual(result.items.map((x: any) => x.status), ['skipped_error', 'skipped_error', 'skipped_error', 'not_run', 'not_run']);
+  result = await execute('foreach-b-xen-ke', { failAt: [0, 2, 4] }); assert.equal(result.st.last?.status, 'ok'); ok('foreach b: bộ ngắt mạch chỉ mở sau ba lỗi liên tiếp');
+
+  calls.clear(); result = await execute('foreach-c', { sessionAt: 2 }, 5);
+  assert.equal(result.st.last?.status, 'ok'); assert.equal(calls.get('child:0'), 1); assert.equal(calls.get('child:1'), 1); assert.equal(calls.get('child:2'), 2); assert.equal(calls.get('child:3'), 1); assert.equal(calls.get('child:4'), 1); ok('foreach c: hết phiên chỉ phát lại item hiện tại');
+
+  calls.clear(); result = await execute('foreach-d', { writeAt: 1 }, 5, 'write');
+  assert.equal(result.st.last?.status, 'needs_attention'); assert.equal(calls.get('child:1'), 1); assert.deepEqual(result.items.map((x: any) => x.status), ['ok', 'not_run', 'not_run', 'not_run', 'not_run']); ok('foreach d: write không thử lại khi báo chậm');
+
+  result = await execute('foreach-e1', { notFoundAt: [0] }, 2); assert.equal(result.items[0].status, 'skipped_error'); assert.match(result.items[0].reason, /child: not_found/);
+  result = await execute('foreach-e2', { unsupportedAt: [0, 1, 2, 3, 4] }); assert.equal(result.st.last?.status, 'ok'); assert.ok(result.items.every((x: any) => x.status === 'skipped')); ok('foreach e: phân biệt not_found và unsupported_form');
+
+  result = await execute('foreach-f', {}, 5); // chạy lại với max giới hạn
+  saveFlowText('foreach-f', JSON.stringify({ id: 'foreach-f', name: 'foreach-f', steps: [{ id: 'seed', action: 'set_var', params: { name: 'rows', value: Array.from({ length: 5 }, (_, i) => ({ key: `k${i + 1}` })) } }, { id: 'each', action: 'foreach', params: { over: 'rows', as: 'row', steps: ['child'], keyOf: 'key', max: 3 }, next: { ok: null } }, { id: 'child', action: '__foreach_fake', params: {} }] }));
+  result = { st: await runFlow('foreach-f'), items: [] as any[] }; result.items = JSON.parse(fs.readFileSync(path.join(tmp, 'runs', result.st.last!.runId, 'items.json'), 'utf8')); assert.deepEqual(result.items.map((x: any) => x.status), ['ok', 'ok', 'ok', 'not_run', 'not_run']); assert.equal(result.items[3].reason, 'vượt max'); ok('foreach f: max giữ đủ dòng not_run');
+
+  calls.clear();
+  saveFlowText('foreach-g', JSON.stringify({ id: 'foreach-g', name: 'foreach-g', steps: [{ id: 'seed', action: 'set_var', params: { name: 'rows', value: Array.from({ length: 5 }, (_, i) => ({ key: `k${i + 1}` })) } }, { id: 'each', action: 'foreach', params: { over: 'rows', as: 'row', steps: ['child'], keyOf: 'key', max: 5 }, next: { ok: null } }, { id: 'child', action: '__foreach_fake', params: { cancel: true } }] }));
+  const started = runner.start('foreach-g'); assert.ok(started.ok);
+  for (let i = 0; i < 600 && !calls.get('child:1'); i++) await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.equal(calls.get('child:0'), 1); assert.equal(calls.get('child:1'), 1, 'phải hủy khi đang ở item 2');
+  runner.stop(); for (let i = 0; i < 50 && runner.getStatus().state !== 'idle'; i++) await new Promise((resolve) => setTimeout(resolve, 50)); assert.equal(runner.getStatus().last?.status, 'cancelled');
+  const cancelledItems = JSON.parse(fs.readFileSync(path.join(tmp, 'runs', runner.getStatus().last!.runId, 'items.json'), 'utf8')); assert.deepEqual(cancelledItems.map((x: any) => x.status), ['ok', 'not_run', 'not_run', 'not_run', 'not_run']); ok('foreach g: dừng giữa item hủy an toàn cả lượt');
+  delete actions.__foreach_fake; delete actionEffects.__foreach_fake;
+}
+
+if (include('snapshot')) {
+  updateSettings({ username: MOCK_USER, password: MOCK_PASS, snapshotsEnabled: true, keepBrowserOpenAfterRun: false });
+  saveFlowText('snapshot-kiem-thu', JSON.stringify({ id: 'snapshot-kiem-thu', name: 'Snapshot kiểm thử', steps: [
+    { id: 'dn', action: 'login' }, { id: 'anh', action: 'snapshot', params: { label: 'kiem-thu-dom' } },
+  ] }));
+  const st = await runFlow('snapshot-kiem-thu');
+  assert.equal(st.last?.status, 'ok');
+  const entries = fs.readdirSync(path.join(tmp, 'snapshots', st.last!.runId));
+  assert.equal(entries.length, 1);
+  const dir = path.join(tmp, 'snapshots', st.last!.runId, entries[0]);
+  for (const file of ['screenshot.png', 'page.html', 'page-info.json']) assert.ok(fs.existsSync(path.join(dir, file)), `thiếu ${file}`);
+  const captured = fs.readFileSync(path.join(dir, 'page.html'), 'utf8');
+  assert.ok(!/<(?:script|style|svg)\b/i.test(captured));
+  assert.ok(!/\sstyle=/i.test(captured));
+  ok('snapshot: đủ ảnh, DOM đã làm sạch và page-info cục bộ');
+}
+
+if (include('list')) {
+  updateSettings({ username: MOCK_USER, password: MOCK_PASS, snapshotsEnabled: false, keepBrowserOpenAfterRun: false, emptyConfirmMs: 600, networkQuietMs: 50, counterWaitMs: 1200, stepTimeoutMs: 1800 });
+  mock.resetListScenario(); mock.setWaitingCount(4); mock.setListDelay(3000);
+  let m = mark(); let started = Date.now(); let st = await runFlow();
+  assert.equal(st.last?.status, 'ok'); assert.equal(lastRows().rowCount, 4); assert.ok(Date.now() - started >= 3000); assert.ok(has(m, (e) => /Có 4 đơn/.test(e.msg)));
+  ok('list 1: tải chậm không bị kết luận rỗng giả');
+
+  mock.resetListScenario(); mock.setEmptyButCounter(4); m = mark(); st = await runFlow();
+  assert.equal(st.last?.status, 'failed'); assert.ok(has(m, (e) => /Nhãn tab báo 4 đơn nhưng bảng không có dòng nào/.test(e.msg))); assert.ok(!has(m, (e) => /Không có đơn nào đang chờ xử lý/.test(e.msg)));
+  ok('list 2: rỗng nhưng counter dương dừng list_count_mismatch');
+
+  mock.resetListScenario(); mock.setBlank(true); started = Date.now(); m = mark(); st = await runFlow();
+  assert.equal(st.last?.status, 'ok'); assert.equal(lastRows().rowCount, 0); assert.equal(lastRows().listVerified, true); assert.ok(Date.now() - started >= 600); assert.ok(has(m, (e) => /Không có đơn nào đang chờ xử lý/.test(e.msg)));
+  ok('list 3: rỗng thật chỉ kết luận sau xác nhận');
+
+  mock.resetListScenario(); mock.setBlank(true); mock.setCounterMissing(true); m = mark(); st = await runFlow();
+  assert.equal(st.last?.status, 'failed'); assert.ok(has(m, (e) => /list_unverified|chưa được xác minh/.test(e.msg))); mock.resetListScenario(); mock.setCounterMissing(true); st = await runFlow(); assert.equal(st.last?.status, 'ok'); assert.equal(lastRows().rowCount, 22);
+  ok('list 4: thiếu counter chỉ chấp nhận khi có dữ liệu');
+
+  mock.resetListScenario(); st = await runFlow(); assert.equal(st.last?.status, 'ok'); assert.equal(lastRows().rowCount, 22); assert.equal(lastRows().listVerified, true);
+  ok('list 5: 22 đơn ba trang được xác minh');
+}
 
 await mock.close();
-console.log(`\n[E2E] ${passed} nhóm kiểm thử đạt.\nDữ liệu tạm: ${tmp}`);
-process.exit(0);
+console.log(`\n[E2E${group ? `:${group}` : ''}] ${passed} kiểm thử đạt.\nDữ liệu tạm: ${tmp}`);

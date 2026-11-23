@@ -11,7 +11,9 @@ export class NoticeWatcher {
     this.ctx = ctx;
     ctx.page.on('response', (r) => { const status = r.status(); if (status === 401 && r.url().startsWith(ctx.appBase)) ctx.unauthorized = true; if (status >= 400) { const t = r.request().timing(); this.pushNetwork({ method: r.request().method(), path: cleanPath(r.url()), status, ms: t.responseEnd >= 0 ? Math.round(t.responseEnd - t.startTime) : undefined }); } });
     ctx.page.on('requestfailed', (r) => this.pushNetwork({ method: r.method(), path: cleanPath(r.url()) }));
-    ctx.page.on('request', (r) => { if (['fetch', 'xhr'].includes(r.resourceType())) this.inflight.add(r); });
+    // __toast-pop chỉ là kênh chuyển toast của mock kiểm thử, không phải request ứng dụng cần chờ yên.
+    const tracked = (r: any) => ['fetch', 'xhr'].includes(r.resourceType()) && !r.url().includes('/__toast-pop');
+    ctx.page.on('request', (r) => { if (tracked(r)) this.inflight.add(r); });
     const done = (r: any) => { if (this.inflight.delete(r) && this.inflight.size === 0) this.quietSince = Date.now(); };
     ctx.page.on('requestfinished', done); ctx.page.on('requestfailed', done);
   }

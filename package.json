@@ -10,7 +10,8 @@
   "scripts": {
     "start": "tsx src/main.ts",
     "typecheck": "tsc --noEmit",
-    "test:e2e": "tsx test/e2e.ts",
+    "test:e2e": "node test/run-e2e-groups.mjs",
+    "test:e2e:group": "node test/run-e2e-groups.mjs",
     "test:e2e:win": "node --import tsx test/run-e2e.mjs",
     "test:watch": "tsx test/watch.unit.ts"
   },

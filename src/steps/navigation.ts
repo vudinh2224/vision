@@ -61,7 +61,7 @@ export const select_tab: StepFn = async (ctx, params) => {
     msgs.push(already ? `Bộ lọc "${filter}" đã chọn sẵn.` : `Đã chọn bộ lọc "${filter}".`);
   }
 
-  await waitTableReady(ctx);
+  await waitTableReady(ctx, { tabKey: tab || undefined });
   return { message: msgs.join(' ') };
 };
 
@@ -127,7 +127,7 @@ const openMenuAntd: StepFn = async (ctx, params) => {
   if (route && here === target && !params.force) {
     const sel = leafByRoute();
     if (sel && (await sel.count()) > 0 && (await sel.evaluate((e) => e.classList.contains('ant-menu-item-selected')))) {
-      if (params.wait !== 'none') await waitTableReady(ctx);
+      if (params.wait === 'table') await waitTableReady(ctx);
       return { message: 'Đang ở đúng trang rồi, không cần bấm menu.' };
     }
   }
@@ -269,7 +269,7 @@ export const open_menu: StepFn = async (ctx, params) => {
       else if (strategy === 'search_box') ok = await searchBox(ctx, route, titles);
       else if (strategy === 'direct_url') { await ctx.page.goto(new URL(route, ctx.appBase).toString(), { waitUntil: 'domcontentloaded' }); await assertSession(ctx); ok = await verifyNavigation(ctx, route); }
     } catch (e) { ctx.log.debug(`Chiến lược ${strategy} không thành công: ${(e as Error).message}`); }
-    if (ok) { memory[route] = { strategy, failures: 0 }; try { fs.writeFileSync(files.navMemory, JSON.stringify(memory, null, 2)); } catch { /* memory là tối ưu, không chặn điều hướng */ } ctx.vars.navStrategyUsed = strategy; if (params.wait !== 'none') await waitTableReady(ctx); ctx.log.info(`Điều hướng: ${strategy} đã được kiểm chứng.`); return { message: `Đã mở trang bằng ${strategy}.` }; }
+    if (ok) { memory[route] = { strategy, failures: 0 }; try { fs.writeFileSync(files.navMemory, JSON.stringify(memory, null, 2)); } catch { /* memory là tối ưu, không chặn điều hướng */ } ctx.vars.navStrategyUsed = strategy; if (params.wait === 'table') await waitTableReady(ctx); ctx.log.info(`Điều hướng: ${strategy} đã được kiểm chứng.`); return { message: `Đã mở trang bằng ${strategy}.` }; }
     if (strategy === remembered) { const f = (memory[route].failures ?? 0) + 1; if (f >= 2) delete memory[route]; else memory[route].failures = f; try { fs.writeFileSync(files.navMemory, JSON.stringify(memory, null, 2)); } catch { /* không chặn */ } }
     ctx.log.warn(`Điều hướng: ${strategy} không qua kiểm chứng, thử chiến lược tiếp theo.`, undefined, 'work');
   }
