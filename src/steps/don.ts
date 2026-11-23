@@ -1,0 +1,50 @@
+import { WorkError, type StepFn } from '../engine/types';
+import { assertNotices, assertSession, pollUntil, scope } from './util';
+import { safeClick } from './guard';
+import { open_menu, select_tab } from './navigation';
+
+const pageNumber = async (ctx: Parameters<StepFn>[0]) => Number(await (await scope(ctx)).locator('.ant-pagination-item-active').innerText().catch(() => '1')) || 1;
+
+export const open_don: StepFn = async (ctx, params) => {
+  const rows = Array.isArray(ctx.vars.rows) ? ctx.vars.rows : [];
+  const wanted = params.rowKey ? String(params.rowKey) : params.index !== undefined ? rows[Number(params.index)]?.rowKey : rows.find((x: any) => x.maDon === String(params.maDon))?.rowKey;
+  if (!wanted) return { outcome: 'not_found', message: 'Không xác định được đơn cần mở.' };
+  for (let i = 0; i < ctx.settings.maxPages; i++) {
+    const sc = await scope(ctx); const row = sc.locator(`tr.ant-table-row[data-row-key="${wanted}"]:visible`).first();
+    if (await row.count()) {
+      const tab = await sc.locator('.ant-tabs-tab-active').getAttribute('data-node-key') || 'cho-xu-ly';
+      ctx.vars.openedDon = { rowKey: wanted, tab, page: await pageNumber(ctx), index: params.index ?? rows.findIndex((x: any) => x.rowKey === wanted) };
+      const edit = row.locator('button[aria-label="Sửa đơn"]'); if (!(await edit.count())) return { outcome: 'not_found', message: 'Không thấy nút Sửa đơn.' };
+      await safeClick(ctx, edit, { allow: ['Sửa đơn'] });
+      await pollUntil(ctx, 'trang chỉnh sửa đơn tải xong', ctx.settings.stepTimeoutMs, async () => {
+        await assertNotices(ctx); await assertSession(ctx);
+        const okUrl = new RegExp(`/qla/quan-ly-don/them-moi/${wanted.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`).test(new URL(ctx.page.url()).pathname);
+        return okUrl && (await ctx.page.locator('[id="thongTinChiTietDon_nguoiGuiDon"], [id="thongTinChiTietDon_soHieuDon"]').count()) > 0 && (await ctx.page.locator('.ant-spin-spinning:visible').count()) === 0;
+      });
+      return { message: `Đã mở đơn ${wanted}.` };
+    }
+    const next = sc.locator('li.ant-pagination-next:not(.ant-pagination-disabled) button').first(); if (!(await next.count())) break;
+    await safeClick(ctx, next, { allow: ['.ant-pagination-next'] });
+  }
+  return { outcome: 'not_found', message: `Không thấy đơn ${wanted} trong danh sách.` };
+};
+
+export const back_to_list: StepFn = async (ctx) => {
+  const opened = ctx.vars.openedDon; if (!opened) throw new WorkError('bad_state', 'Chưa có thông tin đơn đang mở.', undefined, 'error');
+  if ((await ctx.page.locator('.ant-modal:visible').count()) > 0) throw new WorkError('unexpected_modal', 'Xuất hiện hộp thoại xác nhận khi rời trang.', undefined, 'error');
+  const arrived = async () => {
+    await assertSession(ctx); const sc = await scope(ctx);
+    return new URL(ctx.page.url()).pathname.endsWith('/quan-ly-don/danh-sach-don') && (await sc.locator(`.ant-tabs-tab-active[data-node-key="${opened.tab}"]`).count()) > 0 && (await sc.locator(`tr.ant-table-row[data-row-key="${opened.rowKey}"]:visible`).count()) > 0;
+  };
+  const shortWait = async () => pollUntil(ctx, 'quay lại danh sách', Math.min(2500, ctx.settings.stepTimeoutMs), arrived, { intervalMs: 100 }).then(() => true).catch(() => false);
+  const back = ctx.page.locator('button[aria-label="Quay lại"]:visible').first();
+  if (await back.count()) { ctx.log.info('Quay lại danh sách: dùng nút Quay lại.'); await safeClick(ctx, back, { allow: ['Quay lại'] }); if (await shortWait()) return { message: 'Đã quay lại danh sách.' }; }
+  ctx.log.warn('Quay lại danh sách: nút Quay lại không thành công, dùng lịch sử trình duyệt.', undefined, 'work');
+  await ctx.page.goBack().catch(() => null); if (await shortWait()) return { message: 'Đã quay lại danh sách.' };
+  ctx.log.warn('Quay lại danh sách: lịch sử không thành công, mở lại danh sách.', undefined, 'work');
+  await open_menu(ctx, { route: 'quan-ly-don/danh-sach-don', wait: 'none' }, { id: 'back_open_menu', action: 'open_menu' });
+  await select_tab(ctx, { tab: opened.tab }, { id: 'back_select_tab', action: 'select_tab' });
+  for (let p = 1; p < Number(opened.page ?? 1); p++) { const next = (await scope(ctx)).locator('li.ant-pagination-next:not(.ant-pagination-disabled) button').first(); if (!(await next.count())) break; await safeClick(ctx, next, { allow: ['.ant-pagination-next'] }); }
+  await pollUntil(ctx, 'quay lại đúng hàng danh sách', ctx.settings.stepTimeoutMs, arrived);
+  return { message: 'Đã quay lại danh sách.' };
+};

@@ -426,5 +426,14 @@ if (include('list')) {
   ok('list 5: 22 đơn ba trang được xác minh');
 }
 
+if (include('don_open')) {
+  const filesDon = fs.readdirSync(path.join(import.meta.dirname, '..', 'src', 'steps')).filter((x) => /^don(?:_|\.)/.test(x) && x.endsWith('.ts'));
+  const forbiddenCalls = /\.(?:click|dblclick|tap|check|uncheck|selectOption|fill|type|press)\s*\(/;
+  const hits: string[] = [];
+  for (const file of filesDon) fs.readFileSync(path.join(import.meta.dirname, '..', 'src', 'steps', file), 'utf8').split(/\r?\n/).forEach((line, index) => { if (forbiddenCalls.test(line)) hits.push(`${file}:${index + 1}: ${line.trim()}`); });
+  assert.deepEqual(hits, [], `Step đơn không được click trực tiếp:\n${hits.join('\n')}`);
+  ok('don_open: mã step đơn không có thao tác tương tác trực tiếp');
+}
+
 await mock.close();
 console.log(`\n[E2E${group ? `:${group}` : ''}] ${passed} kiểm thử đạt.\nDữ liệu tạm: ${tmp}`);

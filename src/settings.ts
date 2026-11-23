@@ -30,6 +30,7 @@ export interface Settings {
   snapshotsEnabled: boolean;
   navStrategyOrder: Array<'menu_v3' | 'antd_menu' | 'search_box' | 'direct_url'>;
   navStrategyTimeoutMs: number;
+  readOnlyGuard: boolean;
   /** Selector tùy chọn cho trang đăng nhập SSO; để trống = tự nhận diện. */
   loginSelectors: { username: string; password: string; submit: string };
   /** Dấu hiệu cho biết đã vào được ứng dụng (khung giao diện chính). */
@@ -60,6 +61,7 @@ export const DEFAULT_SETTINGS: Settings = {
   snapshotsEnabled: true,
   navStrategyOrder: ['menu_v3', 'search_box', 'antd_menu', 'direct_url'],
   navStrategyTimeoutMs: 8000,
+  readOnlyGuard: true,
   loginSelectors: { username: '', password: '', submit: '' },
   appReadySelector: '[data-menu-id], .ant-menu, .ant-layout-sider',
 };

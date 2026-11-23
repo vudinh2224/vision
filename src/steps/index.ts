@@ -3,6 +3,7 @@ import { collect_rows } from './collect';
 import { login } from './login';
 import { branch, fail, foreach, goto_list, log_message, open_menu, select_tab, set_var, wait } from './navigation';
 import { snapshot } from './snapshot';
+import { open_don, back_to_list } from './don';
 
 /** Danh sách hành động có thể dùng trong quy trình. Thêm hành động mới = thêm vào đây. */
 export const actions: Record<string, StepFn> = {
@@ -18,6 +19,8 @@ export const actions: Record<string, StepFn> = {
   snapshot,
   fail,
   foreach,
+  open_don,
+  back_to_list,
 };
 
 /** Tất cả action hiện có chỉ đọc; action ghi bắt buộc phải khai báo rõ khi được bổ sung ở TASK sau. */
@@ -27,7 +30,7 @@ export const actionEffects: Record<string, 'read' | 'write'> = Object.fromEntrie
  * Các hành động "dựng ngữ cảnh trang" (mở trang, chọn tab…). Khi hết phiên và phải đăng nhập lại,
  * engine sẽ chạy lại chúng theo thứ tự để đưa trình duyệt về đúng chỗ đang làm dở, rồi mới thử lại bước lỗi.
  */
-export const statefulActions = new Set(['open_menu', 'goto_list', 'select_tab']);
+export const statefulActions = new Set(['open_menu', 'goto_list', 'select_tab', 'open_don']);
 
 export const actionDocs: Record<string, { title: string; params: string; outcomes: string }> = {
   login: {
@@ -70,4 +73,6 @@ export const actionDocs: Record<string, { title: string; params: string; outcome
   snapshot: { title: 'Chụp ảnh và DOM hiện tại (chỉ lưu cục bộ; bỏ qua nếu Snapshot tắt).', params: '{ "label": "ten-moc" }', outcomes: 'ok' },
   fail: { title: 'Dừng quy trình với lỗi công việc có chủ đích.', params: '{ "code": "list_unverified", "message": "..." }', outcomes: 'error' },
   foreach: { title: 'Lặp tuần tự các step con. Outcome khác ok dừng item: unsupported_form = bỏ qua không tính ngắt mạch; not_found/error = skipped_error và tính ngắt mạch. Không hỗ trợ next nội bộ.', params: '{ "over":"rows", "as":"don", "steps":["step_con"], "max":50, "keyOf":"rowKey" }', outcomes: 'ok · needs_human' },
+  open_don: { title: 'Mở đúng đơn bằng nút Sửa đơn (chỉ đọc).', params: '{ "rowKey":"uuid" } hoặc { "index":0 } hoặc { "maDon":"100" }', outcomes: 'ok · not_found · error' },
+  back_to_list: { title: 'Quay lại danh sách đã mở, đúng tab và trang (chỉ đọc).', params: '{}', outcomes: 'ok · error' },
 };

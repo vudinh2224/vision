@@ -15,6 +15,9 @@ export const MOCK_PASS = 'Matkhau@123';
 const PAGE_SIZE = 10;
 
 const row = fs.readFileSync(path.join(import.meta.dirname, 'fixtures', 'row-template.html'), 'utf8');
+const editTrung = fs.readFileSync(path.join(import.meta.dirname, 'fixtures', 'edit-don-trung.html'), 'utf8');
+const editTraLai = fs.readFileSync(path.join(import.meta.dirname, 'fixtures', 'edit-don-tra-lai.html'), 'utf8');
+const fixtureBody = (html: string) => /<body[^>]*>([\s\S]*)<\/body>/i.exec(html)?.[1] ?? html;
 
 const NAMES = ['Nguyễn Văn An', 'Trần Thị Bình', 'Lê Văn Cường', 'Phạm Thị Dung', 'Hoàng Văn Em', 'Công ty TNHH Mộc Lan', 'Đỗ Thị Hoa', 'Vũ Văn Khánh'];
 const COURTS = ['TAND tỉnh Thử Nghiệm', 'TAND Khu vực 3, Hà Nội', 'Tòa án nhân dân cấp cao tại Đà Nẵng'];
@@ -151,6 +154,8 @@ export function startMock(port = 0): Promise<Mock> {
   let hideMenu: 'none' | 'toggle' | 'hard' = 'none';
   let apiFailures = 0; let apiFailureStatus = 503; const toasts: Array<{ level: string; text: string; ms: number }> = [];
   let listDelayMs = 250; let emptyButCounter: number | null = null; let counterMissing = false; let waitingCount = 22;
+  let editFixture: 'trung' | 'tra-lai' = 'trung'; let leaveModal = false; let noBackButton = false; let noHistory = false;
+  const clicks: Array<{ text: string; aria: string; at: number; modal: boolean }> = [];
 
   const sid = (req: http.IncomingMessage) => /(?:^|;\s*)mock_sid=([\w-]+)/.exec(req.headers.cookie ?? '')?.[1];
   const authed = (req: http.IncomingMessage) => { const s = sid(req); return !!s && sessions.has(s); };
@@ -176,6 +181,12 @@ export function startMock(port = 0): Promise<Mock> {
     if (p === '/__list_delay') { listDelayMs = Math.max(0, Number(url.searchParams.get('ms') ?? 0)); res.end('ok'); return; }
     if (p === '/__list_empty_but_counter') { emptyButCounter = Math.max(0, Number(url.searchParams.get('n') ?? 4)); res.end('ok'); return; }
     if (p === '/__counter_missing') { counterMissing = true; res.end('ok'); return; }
+    if (p === '/__edit_fixture') { editFixture = url.searchParams.get('value') === 'tra-lai' || url.searchParams.get('fixture') === 'tra-lai' ? 'tra-lai' : 'trung'; res.end('ok'); return; }
+    if (p === '/__leave_modal') { leaveModal = url.searchParams.get('value') !== '0'; res.end('ok'); return; }
+    if (p === '/__no_back_button') { noBackButton = url.searchParams.get('value') !== '0'; res.end('ok'); return; }
+    if (p === '/__no_history') { noHistory = url.searchParams.get('value') !== '0'; res.end('ok'); return; }
+    if (p === '/__clicks') { if (req.method === 'POST') { let body = ''; for await (const c of req) body += c; try { clicks.push(JSON.parse(body)); } catch {} res.end('ok'); return; } res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(clicks)); return; }
+    if (p === '/__clicks_reset') { clicks.length = 0; res.end('ok'); return; }
 
     if (p === '/sso/login') {
       stats.ssoHits++;
@@ -218,6 +229,12 @@ export function startMock(port = 0): Promise<Mock> {
       if (p === '/qla/callback') return redirect(res, '/qla/');
       const hide = hideMenu === 'none' ? '' : '<style>aside{display:none}</style>' +
         (hideMenu === 'toggle' ? '<header><button class="ant-layout-sider-trigger" onclick="document.querySelector(\'aside\').style.display=\'block\'">≡</button></header>' : '');
+      const edit = /^\/qla\/quan-ly-don\/them-moi\/([\w-]+)$/.exec(p);
+      if (edit) {
+        const raw = fixtureBody(editFixture === 'trung' ? editTrung : editTraLai).replace(/[0-9a-f]{8}-[0-9a-f-]{27,}/gi, edit[1]);
+        const shell = `<!doctype html><html><head><meta charset="utf-8"><title>Mock sửa đơn</title></head><body><div class="keepalive-cache-div" style="display:none" data-cache-key="/qla/quan-ly-don/danh-sach-don"></div><div class="keepalive-cache-div active">${raw}</div><script>window.__navCount=0;${noHistory ? 'history.back=()=>{};' : ''}document.addEventListener('click',e=>{const x=e.target.closest('button,a');if(!x)return;fetch('/__clicks',{method:'POST',body:JSON.stringify({text:(x.innerText||'').trim(),aria:x.getAttribute('aria-label')||'',at:Date.now(),modal:!!x.closest('.ant-modal')})}).catch(()=>{});if(x.getAttribute('aria-label')==='Quay lại'){e.preventDefault();${leaveModal ? "document.body.insertAdjacentHTML('beforeend','<div class=\\\"ant-modal\\\">thay đổi chưa lưu…<button>Ở lại</button></div>');" : "history.pushState({},'', '/qla/quan-ly-don/danh-sach-don');window.__navCount++;location.reload();"}}});${noBackButton ? "document.querySelectorAll('button[aria-label=\\\"Quay lại\\\"]').forEach(x=>x.style.display='none')" : ''}</script></body></html>`;
+        return html(res, shell);
+      }
       return html(res, APP_SHELL.replace('<!--HIDE-->', hide));
     }
     res.writeHead(404).end('not found');
