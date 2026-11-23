@@ -11,6 +11,7 @@ import { loadSettings, publicSettings, updateSettings } from './settings';
 import { isLoginLocked, loadState, MAX_BAD_LOGINS, resetBadLogins } from './state';
 import { actionDocs } from './steps';
 import { runner } from './runner';
+import { validateCatalog } from './watch/catalog';
 
 export const TOKEN = process.env.QLTA_TOKEN || crypto.randomBytes(16).toString('hex');
 
@@ -95,6 +96,18 @@ export function startServer(preferredPort = 4747): Promise<{ port: number; url: 
           log.info('Đã lưu cài đặt (thông tin đăng nhập thay đổi → mở khóa đăng nhập).');
         } else log.info('Đã lưu cài đặt.');
         return json(res, 200, publicSettings(loadSettings()));
+      }
+      if (p === '/api/notices-user' && req.method === 'GET') {
+        return json(res, 200, { text: fs.existsSync(files.noticesUser) ? fs.readFileSync(files.noticesUser, 'utf8') : '[]\n' });
+      }
+      if (p === '/api/notices-user' && req.method === 'PUT') {
+        const body = JSON.parse(await readBody(req)) as { text?: string };
+        let value: unknown;
+        try { value = JSON.parse(String(body.text ?? '')); } catch (e) { return json(res, 400, { errors: [`JSON sai cú pháp: ${(e as Error).message}`] }); }
+        const errors = validateCatalog(value); if (errors.length) return json(res, 400, { errors });
+        fs.writeFileSync(files.noticesUser, JSON.stringify(value, null, 2) + '\n');
+        log.info('Đã lưu danh mục thông báo người dùng.');
+        return json(res, 200, { ok: true });
       }
       if (p === '/api/unlock-login' && req.method === 'POST') {
         resetBadLogins();

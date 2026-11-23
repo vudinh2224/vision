@@ -1,5 +1,17 @@
 import type { Locator, Page } from 'playwright';
 import { SessionExpiredError, WorkError, type RunContext } from '../engine/types';
+import type { NoticeClass } from '../watch/catalog';
+
+/** Đọc ngay các thông báo đã được MutationObserver bắt và đưa lỗi có thể điều khiển lên engine. */
+export async function assertNotices(ctx: RunContext): Promise<void> {
+  const seen = await ctx.watcher.drain();
+  const classes = ctx.watcher.classifications(seen);
+  const pick = (c: NoticeClass) => classes.find((x) => x.classification.class === c);
+  const session = pick('session'); if (session) throw new SessionExpiredError(`Thông báo hết phiên: ${session.notice.text.slice(0, 120)}`);
+  const fatal = pick('fatal'); if (fatal) throw new WorkError('system_fatal', fatal.notice.text, undefined, 'error');
+  const transient = pick('transient'); if (transient) throw new WorkError('notice_transient', transient.notice.text, undefined, 'error');
+  const unknown = pick('unknown'); if (unknown) throw new WorkError('unknown_notice_signal', unknown.notice.text, undefined, 'error');
+}
 
 /**
  * Ứng dụng giữ nhiều trang trong DOM (keep-alive): trang đang xem có class "keepalive-cache-div active",
@@ -54,13 +66,20 @@ export async function pollUntil<T>(
 ): Promise<T> {
   const start = Date.now();
   const interval = opts.intervalMs ?? 250;
+  let slowReported = false;
   for (;;) {
     ctx.checkCancel();
+    await assertNotices(ctx);
     if (opts.checkSession !== false) await assertSession(ctx);
     const v = await fn();
     if (v) return v as T;
     if (Date.now() - start > timeoutMs) {
       throw new WorkError('timeout', `Hết thời gian chờ: ${what} (${Math.round(timeoutMs / 1000)}s).`);
+    }
+    if (!slowReported && Date.now() - start >= ctx.settings.spinnerSlowMs) {
+      slowReported = true;
+      ctx.log.warn('Máy chủ đang chậm.', undefined, 'work');
+      throw new WorkError('notice_transient', 'Máy chủ đang chậm.', undefined, 'error');
     }
     await ctx.sleep(interval);
   }

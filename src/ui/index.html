@@ -25,6 +25,7 @@
   .pill { display:inline-flex; align-items:center; gap:6px; padding:3px 10px; border-radius:999px; font-size:12px; font-weight:600; background:var(--code); }
   .pill.running { background:var(--okbg); color:var(--ok); }
   .pill.stopping { background:var(--warnbg); color:var(--warn); }
+  .pill.needs_attention { background:var(--warnbg); color:var(--warn); }
   .dot { width:8px; height:8px; border-radius:50%; background:currentColor; }
   .pill.running .dot { animation:pulse 1.2s infinite; }
   @keyframes pulse { 50% { opacity:.25; } }
@@ -117,6 +118,7 @@
         <option value="problems">Chỉ cảnh báo và lỗi</option>
         <option value="work">Lỗi công việc</option>
         <option value="system">Lỗi hệ thống</option>
+        <option value="notices">Thông báo máy chủ</option>
       </select>
       <label class="row" style="gap:6px"><input type="checkbox" id="logdebug"> Hiện chi tiết (debug)</label>
       <label class="row" style="gap:6px"><input type="checkbox" id="logfollow" checked> Tự cuộn</label>
@@ -135,6 +137,12 @@
     <div class="row"><h2 style="margin:0">Kết quả lần chạy gần nhất</h2><span style="flex:1"></span><button class="btn" id="btnreload">Tải lại</button></div>
     <div id="resmeta" class="hint" style="margin:8px 0"></div>
     <div class="tablewrap"><table id="restable"><thead></thead><tbody></tbody></table></div>
+  </div>
+  <div class="card">
+    <h2>Nâng cao: thông báo hệ thống</h2>
+    <div class="hint">Nhãn: tạm thời = tự thử lại khi chỉ đọc; bỏ qua = chỉ ghi nhận; hết phiên = đăng nhập lại; nghiêm trọng = dừng; chưa biết = thử lại một lần rồi dừng.</div>
+    <textarea id="noticesjson" style="min-height:180px" spellcheck="false"></textarea>
+    <div class="row" style="margin-top:8px"><button class="btn" id="btnopennotices">Mở thư mục thông báo đã gặp</button><button class="btn" id="btnsavenotices">Lưu danh mục thông báo</button><span id="noticemsg" class="hint"></span></div>
   </div>
 </section>
 
@@ -191,6 +199,9 @@
       <div><label class="f" for="s_login">Chờ đăng nhập (ms)</label><input type="number" id="s_login"></div>
       <div><label class="f" for="s_pages">Tối đa số trang danh sách</label><input type="number" id="s_pages"></div>
       <div><label class="f" for="s_rec">Số lần tự đăng nhập lại tối đa mỗi lần chạy</label><input type="number" id="s_rec"></div>
+      <div><label class="f" for="s_spin">Báo máy chủ chậm sau (ms)</label><input type="number" id="s_spin"></div>
+      <div><label class="f" for="s_breaker">Số đơn lỗi liên tiếp để ngắt mạch</label><input type="number" id="s_breaker"></div>
+      <div><label class="f" for="s_retry">Chờ thử lại thông báo tạm thời (ms, cách nhau dấu phẩy)</label><input type="text" id="s_retry"></div>
     </div>
   </div>
   <div class="card">
@@ -234,11 +245,11 @@
   const ICON = { pending: '○', running: '▶', ok: '✔', fail: '✖', skipped: '–' };
   function renderStatus() {
     const p = $('pill'); p.className = 'pill ' + status.state;
-    $('pilltxt').textContent = status.state === 'running' ? 'Đang chạy' : status.state === 'stopping' ? 'Đang dừng…' : 'Đang rảnh';
-    $('btnrun').disabled = status.state !== 'idle'; $('btnstop').disabled = status.state !== 'running';
+    $('pilltxt').textContent = status.state === 'running' ? 'Đang chạy' : status.state === 'stopping' ? 'Đang dừng…' : status.state === 'needs_attention' ? 'Cần can thiệp' : 'Đang rảnh';
+    $('btnrun').disabled = status.state !== 'idle' && status.state !== 'needs_attention'; $('btnstop').disabled = status.state !== 'running';
     $('flowsel').disabled = status.state !== 'idle';
     const l = status.last;
-    $('lasttxt').textContent = l ? `Lần gần nhất: ${({ ok: 'hoàn thành', failed: 'thất bại', cancelled: 'đã dừng' })[l.status] || l.status} · ${new Date(l.endedAt).toLocaleTimeString('vi-VN')}` : '';
+    $('lasttxt').textContent = l ? `Lần gần nhất: ${({ ok: 'hoàn thành', failed: 'thất bại', cancelled: 'đã dừng', needs_attention: 'cần can thiệp' })[l.status] || l.status} · ${new Date(l.endedAt).toLocaleTimeString('vi-VN')}` : '';
     $('curstep').textContent = status.currentStep ? '· đang ở: ' + status.currentStep : '';
     renderSteps();
   }
@@ -281,6 +292,7 @@
     if (f === 'problems') return e.level === 'warn' || e.level === 'error';
     if (f === 'work') return e.kind === 'work' && (e.level === 'warn' || e.level === 'error');
     if (f === 'system') return e.kind === 'system';
+    if (f === 'notices') return String(e.msg || '').startsWith('THÔNG BÁO MÁY CHỦ');
     return true;
   }
   function lineHtml(e) {
@@ -306,6 +318,8 @@
   });
   $('btnopenlogs').addEventListener('click', () => api('/api/open-data', { method: 'POST', body: JSON.stringify({ what: 'logs' }) }));
   $('btnopendiag').addEventListener('click', () => api('/api/open-data', { method: 'POST', body: JSON.stringify({ what: 'diag' }) }));
+  $('btnopennotices').addEventListener('click', () => api('/api/open-data', { method: 'POST', body: JSON.stringify({ what: 'data' }) }));
+  $('btnsavenotices').addEventListener('click', async () => { try { await api('/api/notices-user', { method: 'PUT', body: JSON.stringify({ text: $('noticesjson').value }) }); $('noticemsg').textContent = 'Đã lưu ✔'; } catch (e) { $('noticemsg').textContent = 'Lỗi: ' + (e.body?.errors || [e.message]).join(' '); } });
 
   // ---- result
   async function loadResult() {
@@ -339,21 +353,24 @@
   });
 
   // ---- settings
-  const F = { s_user: 'username', s_base: 'baseUrl', s_list: 'listPath', s_ready: 'appReadySelector', s_chan: 'browserChannel', s_slow: 'slowMoMs', s_step: 'stepTimeoutMs', s_nav: 'navTimeoutMs', s_login: 'loginWaitMs', s_pages: 'maxPages', s_rec: 'maxRecoveries' };
+  const F = { s_user: 'username', s_base: 'baseUrl', s_list: 'listPath', s_ready: 'appReadySelector', s_chan: 'browserChannel', s_slow: 'slowMoMs', s_step: 'stepTimeoutMs', s_nav: 'navTimeoutMs', s_login: 'loginWaitMs', s_pages: 'maxPages', s_rec: 'maxRecoveries', s_spin: 'spinnerSlowMs', s_breaker: 'maxConsecutiveItemFailures' };
   const B = { s_headless: 'headless', s_keep: 'keepBrowserOpenAfterRun', s_shot: 'screenshotOnError' };
   const LS = { s_lsu: 'username', s_lsp: 'password', s_lss: 'submit' };
   async function loadSettings() {
     const s = await api('/api/settings');
     for (const [id, k] of Object.entries(F)) $(id).value = s[k] ?? '';
+    $('s_retry').value = (s.noticeRetryDelaysMs || []).join(', ');
     for (const [id, k] of Object.entries(B)) $(id).checked = !!s[k];
     for (const [id, k] of Object.entries(LS)) $(id).value = s.loginSelectors?.[k] ?? '';
     $('s_pass').value = ''; $('passhint').textContent = s.hasPassword ? 'Đã lưu mật khẩu. Để trống nếu không muốn đổi.' : 'Chưa có mật khẩu.';
+    try { $('noticesjson').value = (await api('/api/notices-user')).text; } catch { $('noticesjson').value = '[]\n'; }
   }
   $('btnsave').addEventListener('click', async () => {
     const body = { loginSelectors: {} };
     for (const [id, k] of Object.entries(F)) body[k] = $(id).type === 'number' ? Number($(id).value) : $(id).value;
     for (const [id, k] of Object.entries(B)) body[k] = $(id).checked;
     for (const [id, k] of Object.entries(LS)) body.loginSelectors[k] = $(id).value;
+    body.noticeRetryDelaysMs = $('s_retry').value.split(',').map((x) => Number(x.trim())).filter((x) => Number.isFinite(x));
     if ($('s_pass').value) body.password = $('s_pass').value;
     try { await api('/api/settings', { method: 'PUT', body: JSON.stringify(body) }); $('savemsg').textContent = 'Đã lưu ✔'; setTimeout(() => $('savemsg').textContent = '', 2500); loadSettings(); loadStatus(); }
     catch (e) { $('savemsg').textContent = 'Lỗi: ' + e.message; }

@@ -1,6 +1,7 @@
 import type { BrowserContext, Page } from 'playwright';
 import type { ScopedLogger } from '../logger';
 import type { Settings } from '../settings';
+import type { NoticeWatcher } from '../watch/notices';
 
 /** Một bước (step) trong quy trình (flow). */
 export interface StepDef {
@@ -10,6 +11,7 @@ export interface StepDef {
   /** Mô tả ngắn hiển thị ở giao diện. */
   label?: string;
   params?: Record<string, any>;
+  effect?: 'read' | 'write';
   /**
    * Đường đi theo kết quả: { "ok": "id_buoc_tiep", "fail": "id_khac", "default": null }.
    * null = kết thúc quy trình. Không khai báo thì kết quả "ok" đi tiếp bước liền sau trong danh sách.
@@ -35,6 +37,7 @@ export type StepState = 'pending' | 'running' | 'ok' | 'fail' | 'skipped';
 export interface RunContext {
   runId: string;
   flowId: string;
+  stepId?: string;
   settings: Settings;
   log: ScopedLogger;
   browser: BrowserContext;
@@ -44,6 +47,7 @@ export interface RunContext {
   vars: Record<string, any>;
   /** Cờ do trình duyệt báo: có phản hồi 401 từ ứng dụng -> coi như hết phiên. */
   unauthorized: boolean;
+  watcher: NoticeWatcher;
   isCancelled(): boolean;
   checkCancel(): void;
   sleep(ms: number): Promise<void>;

@@ -16,6 +16,9 @@ export const actions: Record<string, StepFn> = {
   wait,
 };
 
+/** Tất cả action hiện có chỉ đọc; action ghi bắt buộc phải khai báo rõ khi được bổ sung ở TASK sau. */
+export const actionEffects: Record<string, 'read' | 'write'> = Object.fromEntries(Object.keys(actions).map((k) => [k, 'read']));
+
 /**
  * Các hành động "dựng ngữ cảnh trang" (mở trang, chọn tab…). Khi hết phiên và phải đăng nhập lại,
  * engine sẽ chạy lại chúng theo thứ tự để đưa trình duyệt về đúng chỗ đang làm dở, rồi mới thử lại bước lỗi.

@@ -1,11 +1,12 @@
-import { actions, statefulActions } from '../steps';
+import { actionEffects, actions, statefulActions } from '../steps';
+import { assertNotices } from '../steps/util';
 import {
   CancelledError, SessionExpiredError, WorkError,
   type FlowDef, type RunContext, type StepDef, type StepState,
 } from './types';
 
 export interface RunSummary {
-  status: 'ok' | 'failed' | 'cancelled';
+  status: 'ok' | 'failed' | 'cancelled' | 'needs_attention';
   error?: string;
   states: Record<string, StepState>;
   stepsRun: number;
@@ -95,21 +96,40 @@ export async function runFlow(flow: FlowDef, ctx: RunContext, hooks: EngineHooks
       const def: StepDef = byId.get(current)!;
       const slog = runLog.child({ step: def.id });
       ctx.log = slog; // các thông điệp trong step tự gắn tên step
+      ctx.stepId = def.id;
       states[def.id] = 'running';
       emit(def.id);
       slog.info(`▶ ${def.label ?? def.action}`);
 
       let outcome = 'ok';
       let failure: unknown;
+      let noticeAttempts = 0;
+      const effect = def.effect ?? actionEffects[def.action] ?? 'read';
       for (;;) {
         try {
           const res = await actions[def.action](ctx, def.params ?? {}, def);
+          await assertNotices(ctx);
           outcome = res?.outcome ?? 'ok';
           if (res?.message) slog.info(res.message);
           failure = undefined;
           break;
         } catch (e) {
           if (e instanceof CancelledError) throw e;
+          const code = e instanceof WorkError ? e.code : '';
+          if (code === 'notice_transient' || code === 'unknown_notice_signal') {
+            const unknown = code === 'unknown_notice_signal';
+            if (effect === 'write') { failure = new WorkError('write_uncertain', 'Không chắc thao tác đã được lưu hay chưa. Đã dừng để chờ kiểm tra thủ công.', undefined, 'needs_human'); break; }
+            const max = unknown ? 1 : 3;
+            if (noticeAttempts < max) {
+              const delay = unknown ? 5000 : (ctx.settings.noticeRetryDelaysMs[noticeAttempts] ?? 20000);
+              noticeAttempts += 1;
+              slog.warn(unknown ? `Thông báo máy chủ chưa biết, thử lại lần ${noticeAttempts}/1 sau ${Math.round(delay / 1000)} giây.` : `Máy chủ báo chậm, thử lại lần ${noticeAttempts}/3 sau ${Math.round(delay / 1000)} giây.`, undefined, 'work');
+              await ctx.sleep(delay);
+              continue;
+            }
+            failure = new WorkError(unknown ? 'unknown_notice' : 'server_unavailable', unknown ? (e as Error).message : 'Máy chủ không phản hồi ổn định sau 3 lần thử lại.', undefined, 'error');
+            break;
+          }
           if (e instanceof SessionExpiredError && def.action !== 'login') {
             if (recoveries < maxRecoveries && (await runRecovery(def))) continue; // thử lại đúng bước đang làm
             failure = new WorkError('session_lost', 'Mất phiên đăng nhập và không khôi phục được.', undefined, 'session_lost');
@@ -161,7 +181,7 @@ export async function runFlow(flow: FlowDef, ctx: RunContext, hooks: EngineHooks
         slog.error(msg, undefined, 'work');
         emit(null);
         ctx.log = runLog;
-        return { status: 'failed', error: msg, states, stepsRun };
+        return { status: failure instanceof WorkError && failure.code === 'write_uncertain' ? 'needs_attention' : 'failed', error: msg, states, stepsRun };
       }
       if (failure !== undefined) slog.warn(`Rẽ nhánh theo kết quả "${outcome}" → ${nextId ?? '(kết thúc)'}`, undefined, 'work');
       else if (def.next && (outcome in def.next)) slog.debug(`Rẽ nhánh "${outcome}" → ${nextId ?? '(kết thúc)'}`);
@@ -177,6 +197,6 @@ export async function runFlow(flow: FlowDef, ctx: RunContext, hooks: EngineHooks
     if (e instanceof CancelledError) return { status: 'cancelled', states, stepsRun };
     const err = e as Error;
     ctx.log.error(`Quy trình dừng do lỗi: ${err.message}`, { stack: err.stack }, e instanceof WorkError ? 'work' : 'system');
-    return { status: 'failed', error: err.message, states, stepsRun };
+    return { status: e instanceof WorkError && e.code === 'write_uncertain' ? 'needs_attention' : 'failed', error: err.message, states, stepsRun };
   }
 }

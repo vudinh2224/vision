@@ -20,6 +20,8 @@ export const files = {
   state: path.join(DATA, 'state.json'),
   lastRun: path.join(DATA, 'last-run.json'),
   devKey: path.join(DATA, '.devkey'),
+  noticesUser: path.join(DATA, 'notices.user.json'),
+  noticesSeen: path.join(DATA, 'notices-seen.jsonl'),
 };
 
 export function ensureDirs(): void {

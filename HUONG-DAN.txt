@@ -60,3 +60,25 @@ Mốc này CHỈ ĐỌC: đăng nhập, mở danh sách "Đơn đề nghị GĐT
    - Nếu menu vẫn ẩn: chương trình thử bấm nút mở menu; không được thì gõ thẳng địa chỉ trang danh sách.
    - Việc "đã đăng nhập chưa" không còn phụ thuộc menu có đang hiện hay không.
    - page-info.json có thêm "window" và "menuDebug" (các lớp cha làm menu bị ẩn) để dò khi cần.
+
+9. THÔNG BÁO MÁY CHỦ VÀ "CẦN CAN THIỆP"
+   - Vision bắt cả thông báo nhỏ tự biến mất (toast), thông báo góc màn hình, hộp thoại và lỗi tải PDF.
+     Mục Nhật ký có bộ lọc "Thông báo máy chủ". Các nhãn có nghĩa:
+       tạm thời     = máy chủ chậm; thao tác chỉ-đọc được thử lại tối đa 3 lần.
+       bỏ qua        = ví dụ không tải được khung xem PDF; chỉ ghi nhận, không dừng.
+       hết phiên     = Vision tự đăng nhập lại và khôi phục vị trí đang làm.
+       nghiêm trọng  = dừng lượt chạy.
+       chưa biết     = thử lại một lần với thao tác chỉ-đọc rồi dừng để bạn xem.
+   - "Cần can thiệp" (màu cam) nghĩa là một thao tác ghi trong tương lai có kết quả không chắc chắn.
+     Vision không tự bấm lại thao tác đó. Hãy kiểm tra trên hệ thống thật rồi gửi Nhật ký và page-info.json đã che dữ liệu.
+   - Mọi thông báo bắt được được lưu cục bộ tại data\notices-seen.jsonl. File này có thể chứa dữ liệu từ
+     màn hình, vì vậy chỉ gửi khi đã kiểm tra/che thông tin cá nhân.
+   - Trong Cài đặt → Nâng cao → Thông báo hệ thống, có thể thêm quy tắc riêng vào notices.user.json.
+     Ví dụ để bỏ qua một thông báo PDF mới:
+     [
+       { "id": "pdf_moi", "match": { "regex": "Không thể mở bản xem trước", "flags": "i" },
+         "class": "cosmetic", "note": "Chỉ lỗi khung xem PDF" }
+     ]
+     JSON phải là danh sách; bấm Lưu sẽ kiểm tra cú pháp, regex và lớp. Mục cùng id sẽ ghi đè mục mặc định.
+   - Khi lỗi, page-info.json có thêm recentNotices, recentNetworkErrors (không có query, token hay UUID)
+     và noticeCounts. Không chứa nội dung các ô đã nhập.

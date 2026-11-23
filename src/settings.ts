@@ -21,6 +21,9 @@ export interface Settings {
   maxPages: number;
   maxRecoveries: number;
   screenshotOnError: boolean;
+  noticeRetryDelaysMs: number[];
+  spinnerSlowMs: number;
+  maxConsecutiveItemFailures: number;
   /** Selector tùy chọn cho trang đăng nhập SSO; để trống = tự nhận diện. */
   loginSelectors: { username: string; password: string; submit: string };
   /** Dấu hiệu cho biết đã vào được ứng dụng (khung giao diện chính). */
@@ -42,6 +45,9 @@ export const DEFAULT_SETTINGS: Settings = {
   maxPages: 50,
   maxRecoveries: 3,
   screenshotOnError: true,
+  noticeRetryDelaysMs: [3000, 8000, 20000],
+  spinnerSlowMs: 25000,
+  maxConsecutiveItemFailures: 3,
   loginSelectors: { username: '', password: '', submit: '' },
   appReadySelector: '[data-menu-id], .ant-menu, .ant-layout-sider',
 };
@@ -102,6 +108,11 @@ export function updateSettings(input: Record<string, any>): { credentialsChanged
   next.loginWaitMs = num(input.loginWaitMs, cur.loginWaitMs, 5000, 300000);
   next.maxPages = num(input.maxPages, cur.maxPages, 1, 500);
   next.maxRecoveries = num(input.maxRecoveries, cur.maxRecoveries, 0, 10);
+  next.spinnerSlowMs = num(input.spinnerSlowMs, cur.spinnerSlowMs, 1000, 300000);
+  next.maxConsecutiveItemFailures = num(input.maxConsecutiveItemFailures, cur.maxConsecutiveItemFailures, 1, 100);
+  if (Array.isArray(input.noticeRetryDelaysMs) && input.noticeRetryDelaysMs.length) {
+    next.noticeRetryDelaysMs = input.noticeRetryDelaysMs.slice(0, 3).map((v: unknown, i: number) => num(v, cur.noticeRetryDelaysMs[i] ?? 3000, 0, 300000));
+  }
   if (input.loginSelectors && typeof input.loginSelectors === 'object') {
     for (const k of ['username', 'password', 'submit'] as const) {
       if (typeof input.loginSelectors[k] === 'string') next.loginSelectors[k] = input.loginSelectors[k].trim();

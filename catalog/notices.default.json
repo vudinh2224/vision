@@ -1,0 +1,5 @@
+[
+  { "id": "server_slow", "match": { "regex": "Máy chủ phản hồi chậm|Vui lòng thử lại", "level": "error" }, "class": "transient", "note": "Máy chủ tạm thời phản hồi chậm." },
+  { "id": "pdf_unavailable", "match": { "regex": "Không thể tải file", "flags": "i" }, "class": "cosmetic", "note": "Khung xem tài liệu không tải được, không ảnh hưởng dữ liệu đơn." },
+  { "id": "session_expired", "match": { "regex": "hết phiên|phiên đăng nhập|chưa đăng nhập|unauthorized", "flags": "i" }, "class": "session", "note": "Phiên đăng nhập đã hết hạn." }
+]

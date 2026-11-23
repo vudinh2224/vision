@@ -1,0 +1,1 @@
+@keyframes ocrPdfBboxPulse{0%{box-shadow:0 0 #faad1499}70%{box-shadow:0 0 0 10px #faad1400}to{box-shadow:0 0 #faad1400}}.ocr-pdf-bbox-highlight{border:none!important;background:#ffd60a6b!important;animation:ocrPdfBboxPulse 1.6s ease-out infinite;pointer-events:none}

@@ -11,9 +11,10 @@ import { hub, log } from './logger';
 import { dirs } from './paths';
 import { loadSettings } from './settings';
 import { safeUrl } from './steps/util';
+import { NoticeWatcher } from './watch/notices';
 
 export interface RunStatus {
-  state: 'idle' | 'running' | 'stopping';
+  state: 'idle' | 'running' | 'stopping' | 'needs_attention';
   runId?: string;
   flowId?: string;
   currentStep: string | null;
@@ -37,7 +38,7 @@ class Runner extends EventEmitter {
   }
 
   start(flowId: string): { ok: boolean; error?: string; runId?: string } {
-    if (this.status.state !== 'idle') return { ok: false, error: 'Đang có một lần chạy khác.' };
+    if (this.status.state !== 'idle' && this.status.state !== 'needs_attention') return { ok: false, error: 'Đang có một lần chạy khác.' };
     let flow: FlowDef;
     try {
       flow = readFlow(flowId);
@@ -100,18 +101,17 @@ class Runner extends EventEmitter {
           await new Promise((r) => setTimeout(r, Math.min(100, end - Date.now())));
         }
       };
+      const watcher = new NoticeWatcher();
       const c: RunContext = {
         runId, flowId: flow.id, settings, log: rlog, browser, page,
-        appBase: settings.baseUrl, vars: {}, unauthorized: false,
+        appBase: settings.baseUrl, vars: {}, unauthorized: false, watcher,
         isCancelled: () => this.cancelled,
         checkCancel: () => { if (this.cancelled) throw new CancelledError(); },
         sleep,
         diagnose: (label) => diagnose(c, label),
       };
       ctx = c;
-      page.on('response', (r) => {
-        if (r.status() === 401 && r.url().startsWith(c.appBase)) c.unauthorized = true;
-      });
+      watcher.attach(c);
       page.on('pageerror', (e) => rlog.debug(`Lỗi JavaScript của trang: ${e.message}`));
       page.on('dialog', (d) => {
         rlog.warn(`Hộp thoại của trang (${d.type()}): "${d.message().slice(0, 120)}" → tự đóng.`, undefined, 'work');
@@ -134,7 +134,7 @@ class Runner extends EventEmitter {
     }
 
     if (this.cancelled && summary.status === 'failed') summary = { ...summary, status: 'cancelled' };
-    const label = { ok: 'HOÀN THÀNH', failed: 'THẤT BẠI', cancelled: 'ĐÃ DỪNG' }[summary.status];
+    const label = { ok: 'HOÀN THÀNH', failed: 'THẤT BẠI', cancelled: 'ĐÃ DỪNG', needs_attention: 'CẦN CAN THIỆP' }[summary.status];
     if (summary.status === 'ok') rlog.info(`=== ${label} (${summary.stepsRun} bước) ===`);
     else rlog.warn(`=== ${label}${summary.error ? ': ' + summary.error : ''} ===`, undefined, summary.status === 'failed' ? 'work' : 'info');
 
@@ -142,7 +142,7 @@ class Runner extends EventEmitter {
     this.cancelled = false;
     void ctx;
     this.set({
-      state: 'idle', currentStep: null, states: summary.states,
+      state: summary.status === 'needs_attention' ? 'needs_attention' : 'idle', currentStep: null, states: summary.states,
       last: { runId, flowId: flow.id, status: summary.status, error: summary.error, endedAt: new Date().toISOString() },
     });
   }
@@ -199,7 +199,10 @@ async function diagnose(ctx: RunContext, label: string): Promise<string | undefi
         };
       })
       .catch(() => ({}));
-    fs.writeFileSync(path.join(dir, 'page-info.json'), JSON.stringify({ url: safeUrl(page.url()), ...info }, null, 2));
+    const recentNotices = ctx.watcher.recentNotices().map((n) => ({ ...n, text: n.text.slice(0, 120) }));
+    const byClass: Record<string, number> = {};
+    for (const n of ctx.watcher.classifications(recentNotices)) byClass[n.classification.class] = (byClass[n.classification.class] ?? 0) + 1;
+    fs.writeFileSync(path.join(dir, 'page-info.json'), JSON.stringify({ url: safeUrl(page.url()), ...info, recentNotices, recentNetworkErrors: ctx.watcher.recentNetworkErrors(), noticeCounts: byClass }, null, 2));
     return dir;
   } catch {
     return undefined;

@@ -101,6 +101,7 @@ function initList(){
     q('#spin').classList.add('ant-spin-spinning');
     const r=await fetch('/qla/api/don?tab='+tab+'&radio='+radio+'&page='+page);
     if(r.status===401){ location.href='/sso/login'; return; }
+    if(!r.ok){ return; }
     const j=await r.json(); counters=j.counters;
     q('#tb').innerHTML=j.rows.join(''); drawTabs();
     q('#empty').style.display=j.rows.length?'none':'block';
@@ -118,6 +119,8 @@ function initList(){
   q('.ant-pagination-next button').addEventListener('click',()=>{ if(q('.ant-pagination-next').classList.contains('ant-pagination-disabled')) return; page++; load(); });
   drawTabs(); load();
 }
+function visionToast(level,text,ms){ const host=document.querySelector('.ant-message')||Object.assign(document.createElement('div'),{className:'ant-message ant-message-top'}); if(!host.parentNode) document.body.appendChild(host); const n=document.createElement('div'); n.className='ant-message-notice ant-message-notice-'+level; n.innerHTML='<div class="ant-message-notice-content"><div class="ant-message-custom-content ant-message-'+level+'"><span></span></div></div>'; n.querySelector('span').textContent=text; host.appendChild(n); setTimeout(()=>n.remove(),ms||3000); }
+setInterval(async()=>{ try { const r=await fetch('/__toast-pop'); const x=await r.json(); (x.items||[]).forEach((n)=>visionToast(n.level,n.text,n.ms)); } catch {} },50);
 window.addEventListener('popstate',render); render();
 </script></body></html>`;
 
@@ -129,6 +132,8 @@ export interface Mock {
   expireAfterApiCalls(n: number): void;
   setBlank(b: boolean): void;
   setHideMenu(m: 'none' | 'toggle' | 'hard'): void;
+  injectToast(level: string, text: string, ms?: number): void;
+  failApi(n: number, status?: number): void;
   close(): Promise<void>;
 }
 
@@ -139,6 +144,7 @@ export function startMock(port = 0): Promise<Mock> {
   let expireAt = 0;
   let blank = false;
   let hideMenu: 'none' | 'toggle' | 'hard' = 'none';
+  let apiFailures = 0; let apiFailureStatus = 503; const toasts: Array<{ level: string; text: string; ms: number }> = [];
 
   const sid = (req: http.IncomingMessage) => /(?:^|;\s*)mock_sid=([\w-]+)/.exec(req.headers.cookie ?? '')?.[1];
   const authed = (req: http.IncomingMessage) => { const s = sid(req); return !!s && sessions.has(s); };
@@ -158,6 +164,9 @@ export function startMock(port = 0): Promise<Mock> {
     const p = url.pathname;
 
     if (p === '/__expire') { sessions.clear(); stats.expiries++; res.end('ok'); return; }
+    if (p === '/__toast') { toasts.push({ level: url.searchParams.get('level') ?? 'error', text: url.searchParams.get('text') ?? '', ms: Number(url.searchParams.get('ms') ?? 3000) }); res.end('ok'); return; }
+    if (p === '/__toast-pop') { const items = toasts.splice(0); res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify({ items })); return; }
+    if (p === '/__api_fail') { apiFailures = Math.max(0, Number(url.searchParams.get('n') ?? 0)); apiFailureStatus = Number(url.searchParams.get('status') ?? 503); res.end('ok'); return; }
 
     if (p === '/sso/login') {
       stats.ssoHits++;
@@ -177,6 +186,7 @@ export function startMock(port = 0): Promise<Mock> {
     if (p === '/qla/api/don') {
       if (!authed(req)) { res.writeHead(401, { 'content-type': 'application/json' }); res.end('{"error":"unauthorized"}'); return; }
       stats.apiCalls++;
+      if (apiFailures-- > 0) { toasts.push({ level: 'error', text: 'Máy chủ phản hồi chậm. Vui lòng thử lại.', ms: 3000 }); res.writeHead(apiFailureStatus, { 'content-type': 'application/json' }); res.end('{"error":"temporary"}'); return; }
       if (expireAt && stats.apiCalls >= expireAt) { sessions.clear(); stats.expiries++; expireAt = 0; res.writeHead(401, { 'content-type': 'application/json' }); res.end('{"error":"expired"}'); return; }
       const tab = url.searchParams.get('tab') ?? 'tong-so';
       const radio = url.searchParams.get('radio') ?? 'TAT_CA';
@@ -213,6 +223,8 @@ export function startMock(port = 0): Promise<Mock> {
         expireAfterApiCalls: (n) => { expireAt = stats.apiCalls + n; },
         setBlank: (b) => { blank = b; },
         setHideMenu: (m) => { hideMenu = m; },
+        injectToast: (level, text, ms = 3000) => { toasts.push({ level, text, ms }); },
+        failApi: (n, status = 503) => { apiFailures = n; apiFailureStatus = status; },
         close: () => new Promise<void>((r) => { server.closeAllConnections?.(); server.close(() => r()); }),
       });
     });

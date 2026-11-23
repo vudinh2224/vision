@@ -1,0 +1,22 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { CircuitBreaker } from '../src/engine/guard';
+import { classify, loadCatalog, type Notice } from '../src/watch/catalog';
+
+const entries = loadCatalog();
+const n = (text: string, level: Notice['level'] = 'error') => ({ kind: 'message', text, level, t: 0 } as Notice);
+assert.equal(classify(n('Máy chủ phản hồi chậm. Vui lòng thử lại.'), entries).class, 'transient');
+assert.equal(classify(n('  Máy   chủ phản hồi chậm  '), entries).class, 'transient');
+assert.equal(classify(n('KHÔNG THỂ TẢI FILE PDF'), entries).class, 'cosmetic');
+assert.equal(classify(n('Phiên đăng nhập đã hết hạn'), entries).class, 'session');
+assert.equal(classify(n('unauthorized'), entries).class, 'session');
+assert.equal(classify(n('Lỗi ABC không xác định'), entries).class, 'unknown');
+assert.equal(classify(n('Đã xử lý', 'success'), entries).class, 'info');
+assert.equal(classify(n('Đang tải', 'loading'), entries).class, 'info');
+const fixture = fs.readFileSync(path.join(import.meta.dirname, 'fixtures', 'edit-don-tra-lai.html'), 'utf8');
+assert.match(fixture, /Máy chủ phản hồi chậm/);
+assert.equal(classify(n('Máy chủ phản hồi chậm. Vui lòng thử lại.'), entries).class, 'transient');
+assert.equal(classify(n('Không thể tải file pdf'), entries).class, 'cosmetic');
+const guard = new CircuitBreaker(3); guard.recordFailure('2', 'x'); guard.recordFailure('3', 'x'); assert.equal(guard.open, false); guard.recordFailure('4', 'x'); assert.equal(guard.open, true); guard.recordSuccess(); assert.equal(guard.open, false);
+console.log('[UNIT] catalog (8 ca+) và CircuitBreaker đạt.');

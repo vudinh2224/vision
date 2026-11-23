@@ -10,7 +10,8 @@
   "scripts": {
     "start": "tsx src/main.ts",
     "typecheck": "tsc --noEmit",
-    "test:e2e": "tsx test/e2e.ts"
+    "test:e2e": "tsx test/e2e.ts",
+    "test:watch": "tsx test/watch.unit.ts"
   },
   "dependencies": {
     "playwright": "^1.49.0"

@@ -21,7 +21,34 @@ export async function launchBrowser(s: Settings): Promise<BrowserContext> {
     timezoneId: 'Asia/Ho_Chi_Minh',
   });
   // tsx/esbuild bọc các hàm có tên bằng __name(); hàm chạy trong trang không có sẵn nó → khai báo giúp.
-  await ctx.addInitScript('window.__name = window.__name || function (f) { return f; };');
+  await ctx.addInitScript(`
+    window.__name = window.__name || function (f) { return f; };
+    (function () {
+      var w = window; w.__vision = w.__vision || {}; w.__vision.notices = w.__vision.notices || [];
+      function text(e) { return ((e && e.textContent) || '').replace(/\\s+/g, ' ').trim().slice(0, 300); }
+      function level(e) { var c = (e && e.className) || ''; var m = /ant-(?:message|notification)-(?:notice-)?(error|warning|success|info|loading)/.exec(String(c)); return m ? m[1] : 'info'; }
+      function add(e, kind) {
+        if (!e || e.__visionNoticeSeen) return; e.__visionNoticeSeen = true;
+        var v = { kind: kind, level: level(e), text: text(e), t: Date.now() }; if (!v.text) return;
+        var a = w.__vision.notices; var last = a[a.length - 1];
+        if (last && last.text === v.text && v.t - last.t < 1000) return;
+        a.push(v); if (a.length > 100) a.splice(0, a.length - 100);
+      }
+      function scan(root) {
+        if (!root || !root.querySelectorAll) return;
+        if (root.matches && root.matches('.ant-message-notice')) add(root, 'message');
+        if (root.matches && root.matches('.ant-notification-notice')) add(root, 'notification');
+        if (root.matches && root.matches('.ant-modal-wrap')) add(root, 'modal');
+        if (root.matches && root.matches('.ant-empty-description')) add(root, 'message');
+        root.querySelectorAll('.ant-message-notice').forEach(function (e) { add(e, 'message'); });
+        root.querySelectorAll('.ant-notification-notice').forEach(function (e) { add(e, 'notification'); });
+        root.querySelectorAll('.ant-modal-wrap').forEach(function (e) { add(e, 'modal'); });
+        root.querySelectorAll('.ant-empty-description').forEach(function (e) { add(e, 'message'); });
+      }
+      function start() { if (!document.body || w.__vision.observer) return; scan(document); w.__vision.observer = new MutationObserver(function (ms) { ms.forEach(function (m) { m.addedNodes.forEach(function (n) { if (n.nodeType === 1) scan(n); }); }); }); w.__vision.observer.observe(document.body, { childList: true, subtree: true }); }
+      if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true }); else start();
+    })();
+  `);
   ctx.setDefaultTimeout(s.stepTimeoutMs);
   ctx.setDefaultNavigationTimeout(s.navTimeoutMs);
   return ctx;
