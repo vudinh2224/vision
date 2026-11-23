@@ -8,7 +8,7 @@ export async function safeClick(ctx: RunContext, locator: Locator, opts: { allow
   if (!ctx.settings.readOnlyGuard) { await locator.click(); return; }
   const meta = await locator.evaluate((el) => {
     const hit = el.closest('button,a,[role="button"],.ant-tabs-tab') || el;
-    return { text: (hit.textContent || '').trim(), aria: hit.getAttribute('aria-label') || '', title: hit.getAttribute('title') || '', cls: hit.className || '', modal: !!hit.closest('.ant-modal') };
+    return { text: (hit.textContent || '').trim(), aria: hit.getAttribute('aria-label') || '', title: hit.getAttribute('title') || '', cls: `${hit.className || ''} ${(hit.closest('li') as HTMLElement | null)?.className || ''}`, modal: !!hit.closest('.ant-modal') };
   });
   const label = meta.aria || meta.title || meta.text || 'phần tử không rõ nhãn'; const name = fold(label);
   const allowed = opts.allow.some((x) => { const a = fold(x); return name === a || (a.startsWith('.') && String(meta.cls).includes(a.slice(1))); });

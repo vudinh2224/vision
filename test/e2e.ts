@@ -428,13 +428,237 @@ if (include('list')) {
   ok('list 5: 22 đơn ba trang được xác minh');
 }
 
+const ROOT = mock.base.replace(/qla\/$/, '');
+const ctl = async (route: string) => { await fetch(ROOT + route.replace(/^\//, '')); };
+const clicksNow = async (): Promise<Array<{ text: string; aria: string; modal: boolean }>> => (await fetch(ROOT + '__clicks')).json();
+const resetMockEdit = async () => {
+  for (const r of ['__clicks_reset', '__leave_modal?value=0', '__no_back_button?value=0', '__no_history?value=0', '__edit_fixture?value=trung', '__edit_expire?value=0', '__edit_fail?n=0', '__edit_toast?text=', '__blank_after_edit?value=0']) await ctl(r);
+  mock.setHideMenu('none'); mock.resetListScenario();
+};
+const DON_PRE = [
+  { id: 'dn', action: 'login', next: { ok: 'mo' } },
+  { id: 'mo', action: 'open_menu', params: { route: 'quan-ly-don/danh-sach-don', path: ['Đơn - HCTP', 'Tiếp nhận & thụ lý', 'Quản lý đơn', 'Đơn đề nghị GĐT/TT'] }, next: { ok: 'tab' } },
+  { id: 'tab', action: 'select_tab', params: { tab: 'cho-xu-ly' }, next: { ok: 'doc' } },
+  { id: 'doc', action: 'collect_rows', next: { ok: 'mo_don' } },
+];
+function donFlow(id: string, open: Record<string, unknown>, back = false) {
+  saveFlowText(id, JSON.stringify({ id, name: id, steps: [...DON_PRE,
+    { id: 'mo_don', action: 'open_don', params: open, next: back ? { ok: 've', not_found: null } : { ok: null, not_found: null } },
+    ...(back ? [{ id: 've', action: 'back_to_list', next: { ok: null } }] : []),
+  ] }));
+  return id;
+}
+const openedKey = (m: number) => since(m).map((e) => /Đã mở đơn ([\w-]+)\./.exec(e.msg)?.[1]).filter(Boolean).pop() as string;
+
+async function withPage<T>(fn: (page: import('playwright').Page) => Promise<T>): Promise<T> {
+  const { chromium } = await import('playwright');
+  const browser = await chromium.launch({ executablePath: process.env.QLTA_BROWSER_PATH || undefined });
+  try {
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+    await page.goto(mock.base);
+    await page.fill('input[name=cccd]', MOCK_USER); await page.fill('input[type=password]', MOCK_PASS); await page.click('button[type=submit]');
+    await page.waitForURL(/\/qla\//);
+    return await fn(page);
+  } finally { await browser.close(); }
+}
+const toList = async (page: import('playwright').Page) => {
+  await page.goto(mock.base + 'quan-ly-don/danh-sach-don');
+  await page.waitForSelector('.keepalive-cache-div.active tr.ant-table-row');
+};
+
+if (include('mock_edit')) {
+  updateSettings({ username: MOCK_USER, password: MOCK_PASS, keepBrowserOpenAfterRun: false });
+  await resetMockEdit();
+  await withPage(async (page) => {
+    // 1. hai fixture
+    await page.goto(mock.base + 'quan-ly-don/them-moi/11111111-2222-3333-4444-555555555555');
+    await page.waitForSelector('[id^="thongTinChiTietDon_"]');
+    assert.ok((await page.locator('[id="thongTinChiTietDon_soHieuDon"], [id="thongTinChiTietDon_nguoiGuiDon"]').count()) > 0);
+    await ctl('__edit_fixture?value=tra-lai');
+    await page.goto(mock.base + 'quan-ly-don/them-moi/11111111-2222-3333-4444-555555555555');
+    await page.waitForSelector('[id="thongTinBanAn_loaiDonKNTC"]');
+    await ctl('__edit_fixture?value=trung');
+    ok('mock_edit 1: mở trang sửa dựng từ cả hai fixture');
+    // 2+3. SPA từ trang 2 và quay lại
+    await toList(page);
+    await page.evaluate(() => { (window as any).__marker = 'm1'; });
+    await page.locator('.keepalive-cache-div.active li.ant-pagination-next button').click();
+    await page.waitForFunction(() => document.querySelector('.keepalive-cache-div.active .ant-pagination-item-active')?.textContent === '2');
+    const first = page.locator('.keepalive-cache-div.active tr.ant-table-row').first();
+    const key = (await first.getAttribute('data-row-key')) as string;
+    await first.locator('button[aria-label="Sửa đơn"]').click();
+    await page.waitForSelector('[id^="thongTinChiTietDon_"]');
+    assert.ok(page.url().endsWith('/them-moi/' + key));
+    assert.equal(await page.evaluate(() => (window as any).__marker), 'm1', 'không được tải lại trang');
+    assert.ok((await page.locator(`.keepalive-cache-div:not(.active) tr.ant-table-row[data-row-key="${key}"]`).count()) > 0, 'danh sách phải còn trong DOM (keep-alive)');
+    ok('mock_edit 2: Sửa đơn ở trang 2 → pushState, không reload, danh sách còn ẩn trong DOM');
+    await page.locator('button[aria-label="Quay lại"]:visible').first().click();
+    await page.waitForSelector(`.keepalive-cache-div.active tr.ant-table-row[data-row-key="${key}"]`);
+    assert.equal(await page.locator('.keepalive-cache-div.active .ant-pagination-item-active').textContent(), '2');
+    assert.equal(await page.evaluate(() => (window as any).__marker), 'm1');
+    ok('mock_edit 3: Quay lại → đúng trang 2, không reload');
+    // 4. clicks
+    const c = await clicksNow();
+    assert.ok(c.some((x) => x.aria === 'Sửa đơn') && c.some((x) => x.aria === 'Quay lại'));
+    await ctl('__clicks_reset'); assert.deepEqual(await clicksNow(), []);
+    ok('mock_edit 4: /__clicks ghi và /__clicks_reset xóa');
+    // 5. modal
+    await ctl('__leave_modal?value=1');
+    await page.locator('.keepalive-cache-div.active tr.ant-table-row').first().locator('button[aria-label="Sửa đơn"]').click();
+    await page.waitForSelector('[id^="thongTinChiTietDon_"]');
+    await page.locator('button[aria-label="Quay lại"]:visible').first().click();
+    await page.waitForSelector('.ant-modal');
+    assert.ok(page.url().includes('/them-moi/'));
+    await ctl('__leave_modal?value=0');
+    ok('mock_edit 5: /__leave_modal hiện .ant-modal và ở lại trang sửa');
+  });
+  await resetMockEdit();
+  await withPage(async (page) => {
+    await toList(page);
+    await ctl('__no_back_button?value=1');
+    await page.locator('.keepalive-cache-div.active tr.ant-table-row').first().locator('button[aria-label="Sửa đơn"]').click();
+    await page.waitForSelector('[id^="thongTinChiTietDon_"]');
+    assert.equal(await page.locator('button[aria-label="Quay lại"]:visible').count(), 0, 'nút Quay lại phải ẩn');
+    await ctl('__no_history?value=1');
+    await page.goBack();
+    await page.waitForTimeout(600);
+    assert.ok((await page.locator('.keepalive-cache-div.active [id^="thongTinChiTietDon_"]').count()) > 0, 'popstate bị vô hiệu: vẫn ở nội dung trang sửa');
+    ok('mock_edit 6: /__no_back_button ẩn nút; /__no_history làm lùi lịch sử không đổi trang');
+  });
+  await resetMockEdit();
+}
+
 if (include('don_open')) {
   const filesDon = fs.readdirSync(path.join(import.meta.dirname, '..', 'src', 'steps')).filter((x) => /^don(?:_|\.)/.test(x) && x.endsWith('.ts'));
   const forbiddenCalls = /\.(?:click|dblclick|tap|check|uncheck|selectOption|fill|type|press)\s*\(/;
   const hits: string[] = [];
   for (const file of filesDon) fs.readFileSync(path.join(import.meta.dirname, '..', 'src', 'steps', file), 'utf8').split(/\r?\n/).forEach((line, index) => { if (forbiddenCalls.test(line)) hits.push(`${file}:${index + 1}: ${line.trim()}`); });
   assert.deepEqual(hits, [], `Step đơn không được click trực tiếp:\n${hits.join('\n')}`);
-  ok('don_open: mã step đơn không có thao tác tương tác trực tiếp');
+  ok('don_open f: mã step đơn không có thao tác tương tác trực tiếp');
+
+  updateSettings({ username: MOCK_USER, password: MOCK_PASS, keepBrowserOpenAfterRun: false, noticeRetryDelaysMs: [200, 400, 800] });
+  resetBadLogins();
+  await resetMockEdit();
+
+  // a. theo index, maDon, rowKey
+  {
+    let m = mark(); let st = await runFlow(donFlow('don-a1', { index: 12 }));
+    assert.equal(st.last?.status, 'ok', JSON.stringify(st.last));
+    const uuid = openedKey(m); assert.ok(uuid, 'phải có uuid đơn đã mở');
+    m = mark(); st = await runFlow(donFlow('don-a2', { maDon: '98812' }));
+    assert.equal(st.last?.status, 'ok'); assert.equal(openedKey(m), uuid, 'maDon 98812 phải là cùng đơn với index 12');
+    m = mark(); st = await runFlow(donFlow('don-a3', { rowKey: uuid }));
+    assert.equal(st.last?.status, 'ok'); assert.equal(openedKey(m), uuid);
+    const c = await clicksNow(); assert.equal(c.filter((x) => x.aria === 'Sửa đơn').length, 3, 'mỗi lần chạy đúng một click Sửa đơn');
+    ok('don_open a: mở đơn theo index, maDon, rowKey → đúng đơn, đúng URL');
+  }
+  // b+c. đơn ở trang 2, quay lại đúng trang; hàng mồi ẩn không bị bấm
+  {
+    await ctl('__clicks_reset');
+    const m = mark(); const st = await runFlow(donFlow('don-b', { index: 12 }, true));
+    assert.equal(st.last?.status, 'ok', JSON.stringify(st.last));
+    assert.ok(has(m, (e) => /Quay lại danh sách: dùng nút Quay lại/.test(e.msg)));
+    assert.ok(!has(m, (e) => /không thành công/.test(e.msg) && /Quay lại danh sách/.test(e.msg)));
+    ok('don_open b: đơn ở trang 2 → quay lại đúng tab/trang, thấy lại hàng theo data-row-key');
+    await ctl('__clicks_reset');
+    const st2 = await runFlow(donFlow('don-c', { index: 0 }, true));
+    assert.equal(st2.last?.status, 'ok', JSON.stringify(st2.last));
+    const c = await clicksNow();
+    assert.equal(c.filter((x) => x.aria === 'Sửa đơn').length, 1, 'hàng mồi (ẩn, trùng data-row-key) không được bấm');
+    ok('don_open c: hàng mồi keep-alive ẩn trùng data-row-key không bị bấm');
+  }
+  // d. hết phiên khi mở trang sửa
+  {
+    await ctl('__clicks_reset'); await ctl('__edit_expire?value=1');
+    const loginsBefore = mock.stats.logins; const m = mark();
+    const st = await runFlow(donFlow('don-d', { index: 3 }));
+    assert.equal(st.last?.status, 'ok', JSON.stringify(st.last));
+    assert.ok(mock.stats.logins > loginsBefore, 'phải đăng nhập lại');
+    const keys = since(m).map((e) => /Đã mở đơn ([\w-]+)\./.exec(e.msg)?.[1]).filter(Boolean);
+    assert.ok(keys.length >= 1 && new Set(keys).size === 1, 'mở lại ĐÚNG một đơn');
+    ok('don_open d: hết phiên ở trang sửa → đăng nhập lại, mở lại đúng đơn');
+  }
+  // e. safeClick từ chối nút cấm trên cả hai fixture
+  {
+    const { safeClick } = await import('../src/steps/guard');
+    const settings = loadSettings();
+    const ctxStub: any = { settings: { ...settings, readOnlyGuard: true } };
+    const targets: Array<[string, (pg: import('playwright').Page) => import('playwright').Locator]> = [
+      ['Lưu thông tin', (pg) => pg.locator('button', { hasText: /^\s*Lưu thông tin\s*$/ })],
+      ['Lưu và tạo văn bản', (pg) => pg.locator('button', { hasText: 'Lưu và tạo văn bản' })],
+      ['Chọn làm đơn trùng', (pg) => pg.locator('button', { hasText: 'Chọn làm đơn trùng' })],
+      ['Hủy trùng', (pg) => pg.locator('button', { hasText: 'Hủy trùng' })],
+      ['Lấy thông tin', (pg) => pg.locator('button', { hasText: 'Lấy thông tin' })],
+      ['Chuyển cho', (pg) => pg.locator('button', { hasText: /Chuyển cho/ })],
+      ['Thêm mới', (pg) => pg.locator('button', { hasText: /Thêm mới/ })],
+      ['OCR lại', (pg) => pg.locator('button', { hasText: /OCR lại/i })],
+      ['Tải file', (pg) => pg.locator('button', { hasText: /Tải file/i })],
+      ['nút .star', (pg) => pg.locator('button.star')],
+      ['Sửa (khối người đứng đơn)', (pg) => pg.locator('button', { hasText: /^\s*Sửa\s*$/ })],
+    ];
+    const missing: string[] = []; let tried = 0;
+    for (const fx of ['trung', 'tra-lai']) {
+      await ctl(`__edit_fixture?value=${fx}`);
+      await withPage(async (pg) => {
+        await pg.goto(mock.base + 'quan-ly-don/them-moi/11111111-2222-3333-4444-555555555555');
+        await pg.waitForSelector('[id^="thongTin"]');
+        for (const [label, loc] of targets) {
+          const l = loc(pg); const n = await l.count();
+          if (!n) { missing.push(`${fx}: ${label}`); continue; }
+          await ctl('__clicks_reset');
+          await assert.rejects(() => safeClick(ctxStub, l.first(), { allow: ['Sửa đơn'] }), (e: any) => e?.code === 'forbidden_click', `${fx}: '${label}' phải bị chặn`);
+          assert.equal((await clicksNow()).length, 0, `${fx}: không được có click vào '${label}'`);
+          tried++;
+        }
+      });
+    }
+    assert.ok(tried >= 8, `chỉ thử được ${tried} nút`);
+    await ctl('__edit_fixture?value=trung');
+    ok(`don_open e: safeClick chặn ${tried} nút cấm trên hai fixture (không có trong fixture: ${missing.join('; ') || 'không'})`);
+  }
+  // g. hộp thoại khi rời trang
+  {
+    await resetMockEdit(); await ctl('__leave_modal?value=1');
+    const m = mark(); const st = await runFlow(donFlow('don-g', { index: 2 }, true));
+    assert.equal(st.last?.status, 'failed');
+    assert.ok(has(m, (e) => /hộp thoại xác nhận/.test(e.msg) && e.kind === 'work'));
+    const c = await clicksNow(); assert.ok(!c.some((x) => x.modal), 'không được bấm gì trong hộp thoại');
+    assert.ok(since(m).some((e) => /chẩn đoán/.test(e.msg)), 'phải có chẩn đoán/ảnh chụp');
+    ok('don_open g: modal rời trang → unexpected_modal, không bấm trong modal, có chẩn đoán');
+  }
+  // h. toast
+  {
+    await resetMockEdit(); await ctl('__edit_fail?n=1');
+    let m = mark(); let st = await runFlow(donFlow('don-h1', { index: 1 }));
+    assert.equal(st.last?.status, 'ok', JSON.stringify(st.last));
+    assert.ok(has(m, (e) => /Máy chủ phản hồi chậm/.test(e.msg)), 'toast chậm phải được ghi nhận');
+    assert.ok(has(m, (e) => /thử lại/i.test(e.msg)), 'phải thử lại theo chính sách đọc');
+    await resetMockEdit(); await ctl('__edit_toast?text=' + encodeURIComponent('Không thể tải file pdf'));
+    m = mark(); st = await runFlow(donFlow('don-h2', { index: 1 }));
+    assert.equal(st.last?.status, 'ok', JSON.stringify(st.last));
+    assert.ok(fs.readFileSync(files.noticesSeen, 'utf8').includes('Không thể tải file pdf'));
+    ok('don_open h: "Máy chủ phản hồi chậm" → thử lại rồi thành công; "Không thể tải file pdf" → bỏ qua (cosmetic), có trong notices-seen');
+  }
+  // i. ba đường lùi
+  {
+    await resetMockEdit(); await ctl('__no_back_button?value=1');
+    let m = mark(); let st = await runFlow(donFlow('don-i1', { index: 4 }, true));
+    assert.equal(st.last?.status, 'ok', JSON.stringify(st.last));
+    assert.ok(has(m, (e) => /dùng lịch sử trình duyệt/.test(e.msg)));
+    ok('don_open i1: không có nút Quay lại → goBack, thấy lại hàng');
+    await resetMockEdit(); await ctl('__no_back_button?value=1'); await ctl('__no_history?value=1');
+    m = mark(); st = await runFlow(donFlow('don-i2', { index: 4 }, true));
+    assert.equal(st.last?.status, 'ok', JSON.stringify(st.last));
+    assert.ok(has(m, (e) => /mở lại danh sách/.test(e.msg)));
+    ok('don_open i2: goBack vô hiệu → open_menu + select_tab + trang, thấy lại hàng');
+    await resetMockEdit(); await ctl('__no_back_button?value=1'); await ctl('__no_history?value=1'); await ctl('__blank_after_edit?value=1'); mock.setHideMenu('hard');
+    m = mark(); st = await runFlow(donFlow('don-i3', { index: 4 }, true));
+    assert.equal(st.last?.status, 'failed', 'cả ba đường cùng hỏng phải báo lỗi, không báo thành công');
+    assert.ok(has(m, (e) => e.kind === 'work' && e.level === 'error'));
+    assert.ok(!has(m, (e) => /Đã quay lại danh sách/.test(e.msg)));
+    await resetMockEdit();
+    ok('don_open i3: cả ba đường cùng thất bại → lỗi công việc rõ ràng, không treo, không báo thành công');
+  }
 }
 
 await mock.close();

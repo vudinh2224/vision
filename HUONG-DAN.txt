@@ -120,3 +120,10 @@ Mốc này CHỈ ĐỌC: đăng nhập, mở danh sách "Đơn đề nghị GĐT
      Mỗi nhóm có tiến trình, mock,
      thư mục dữ liệu tạm và trình duyệt riêng; sau khi một nhóm hỏng, các nhóm kế tiếp vẫn chạy. Thêm --bail
      để dừng ngay ở nhóm lỗi đầu tiên.
+
+
+MỤC: MỞ ĐƠN Ở CHẾ ĐỘ CHỈ ĐỌC (open_don / back_to_list)
+- Vision chỉ ĐỌC. Mọi lần bấm trong các bước xử lý đơn đều đi qua "safeClick" (bộ chặn). Bộ chặn từ chối: Lưu thông tin, Lưu và tạo văn bản, Chọn làm đơn trùng, Hủy trùng, Lấy thông tin, Chuyển cho..., Xóa, OCR lại, Tải file, nút ghim (ngôi sao), nút trong hộp thoại, và mọi nút không nằm trong danh sách được phép của bước đó. Khi bị chặn: lỗi "forbidden_click", nhật ký tiếng Việt ghi rõ nút nào.
+- open_don: mở đúng đơn theo rowKey, hoặc index (thứ tự trong danh sách đã đọc), hoặc maDon. Tự về trang 1 của danh sách rồi lật tới đúng trang chứa đơn.
+- back_to_list: quay về danh sách, đúng tab, đúng trang. Thử lần lượt 3 đường: (1) bấm nút "Quay lại"; (2) lùi lịch sử trình duyệt; (3) mở lại menu, chọn tab, lật tới trang cũ. Mỗi đường được ghi vào nhật ký; chỉ coi là xong khi thấy lại đúng hàng của đơn. Nếu hiện hộp thoại xác nhận (ví dụ "thay đổi chưa lưu") Vision DỪNG, không bấm gì trong hộp thoại.
+- Chạy riêng nhóm kiểm thử: npm run test:e2e:group -- don_open   (và nhóm mock_edit cho trang sửa giả).

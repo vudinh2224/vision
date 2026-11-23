@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const groups = ['base', 'session', 'menu', 'nav', 'list', 'notices', 'foreach', 'snapshot', 'ui', 'api', 'don_open'];
+const groups = ['base', 'session', 'menu', 'nav', 'list', 'notices', 'foreach', 'snapshot', 'ui', 'api', 'don_open', 'mock_edit'];
 const args = process.argv.slice(2);
 const option = args.find((arg) => arg.startsWith('--only='));
 const positional = args.filter((arg) => !arg.startsWith('--'));
