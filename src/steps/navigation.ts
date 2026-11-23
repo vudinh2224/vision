@@ -255,19 +255,25 @@ export const open_menu: StepFn = async (ctx, params) => {
   try { memory = JSON.parse(fs.readFileSync(files.navMemory, 'utf8')); } catch { /* chưa có memory */ }
   const remembered = memory[route]?.strategy;
   const strategies = [...new Set([...(remembered ? [remembered] : []), ...ctx.settings.navStrategyOrder])];
+  let attempted = 0;
   for (const strategy of strategies) {
     const applicable = strategy === 'menu_v3' ? (await ctx.page.locator('aside[aria-label="Menu chính"]:visible').count()) > 0
-      : strategy === 'antd_menu' ? (await ctx.page.locator('.ant-menu-item:visible').count()) > 0
+      : strategy === 'antd_menu' ? (await ctx.page.locator('.ant-menu-item').count()) > 0
       : strategy === 'search_box' ? (await ctx.page.locator('input[placeholder^="Tìm trong menu"]:visible').count()) > 0 : true;
     if (!applicable) { ctx.log.debug(`Điều hướng: bỏ qua ${strategy} vì không áp dụng được.`); continue; }
     if (strategy === remembered) ctx.log.info(`Điều hướng: dùng lại chiến lược đã nhớ (${strategy}).`);
     ctx.log.info(`Điều hướng: thử chiến lược ${strategy}.`);
     let ok = false;
+    if (strategy !== 'direct_url') attempted += 1;
     try {
       if (strategy === 'antd_menu') { await openMenuAntd(ctx, { ...params, wait: 'none' }, {} as any); ok = await verifyNavigation(ctx, route); }
       else if (strategy === 'menu_v3') ok = await menuV3(ctx, route);
       else if (strategy === 'search_box') ok = await searchBox(ctx, route, titles);
-      else if (strategy === 'direct_url') { await ctx.page.goto(new URL(route, ctx.appBase).toString(), { waitUntil: 'domcontentloaded' }); await assertSession(ctx); ok = await verifyNavigation(ctx, route); }
+      else if (strategy === 'direct_url') {
+        // direct_url đưa trình duyệt đi chỗ khác: lưu chẩn đoán ngay tại trang menu để giữ lại cây menu lúc các chiến lược trước thất bại.
+        if (attempted > 0) { const where = await ctx.diagnose('menu-truoc-direct-url'); if (where) ctx.log.info(`Đã lưu chẩn đoán trang menu trước khi thử địa chỉ trực tiếp: ${where}`); }
+        await ctx.page.goto(new URL(route, ctx.appBase).toString(), { waitUntil: 'domcontentloaded' }); await assertSession(ctx); ok = await verifyNavigation(ctx, route);
+      }
     } catch (e) { ctx.log.debug(`Chiến lược ${strategy} không thành công: ${(e as Error).message}`); }
     if (ok) { memory[route] = { strategy, failures: 0 }; try { fs.writeFileSync(files.navMemory, JSON.stringify(memory, null, 2)); } catch { /* memory là tối ưu, không chặn điều hướng */ } ctx.vars.navStrategyUsed = strategy; if (params.wait === 'table') await waitTableReady(ctx); ctx.log.info(`Điều hướng: ${strategy} đã được kiểm chứng.`); return { message: `Đã mở trang bằng ${strategy}.` }; }
     if (strategy === remembered) { const f = (memory[route].failures ?? 0) + 1; if (f >= 2) delete memory[route]; else memory[route].failures = f; try { fs.writeFileSync(files.navMemory, JSON.stringify(memory, null, 2)); } catch { /* không chặn */ } }

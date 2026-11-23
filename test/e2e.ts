@@ -241,7 +241,7 @@ if (include('menu')) {
   const m = mark();
   const st = await runFlow('menu-sai');
   assert.equal(st.last?.status, 'failed');
-  assert.ok(has(m, (e) => e.kind === 'work' && e.level === 'error' && /Không tìm thấy mục menu/.test(e.msg)));
+  assert.ok(has(m, (e) => e.kind === 'work' && e.level === 'error' && /Không chiến lược nào mở được trang|Không tìm thấy mục menu/.test(e.msg)));
   const dirsDiag = fs.readdirSync(path.join(tmp, 'diagnostics')).flatMap((d) => fs.readdirSync(path.join(tmp, 'diagnostics', d)).map((x) => path.join(tmp, 'diagnostics', d, x)));
   const withMenu = dirsDiag.filter((d) => fs.existsSync(path.join(d, 'page-info.json'))).map((d) => JSON.parse(fs.readFileSync(path.join(d, 'page-info.json'), 'utf8'))).filter((j) => Array.isArray(j.menu) && j.menu.length > 0);
   assert.ok(withMenu.length > 0, 'page-info.json phải có cây menu');
@@ -259,7 +259,7 @@ if (include('menu')) {
     assert.ok(has(m, (e) => /Menu đang bị ẩn/.test(e.msg)));
     assert.ok(!has(m, (e) => /login_form_not_found|Không thấy ô mật khẩu/.test(e.msg)), 'không được báo sai lỗi đăng nhập');
     if (mode === 'toggle') assert.ok(has(m, (e) => /Đã mở menu bằng nút/.test(e.msg)));
-    else assert.ok(has(m, (e) => /gõ thẳng địa chỉ/.test(e.msg)));
+    else assert.ok(has(m, (e) => /direct_url đã được kiểm chứng/.test(e.msg)));
   }
   mock.setHideMenu('none');
   ok('Menu bị ẩn: tự bấm nút mở menu, hoặc gõ thẳng địa chỉ; không báo sai lỗi đăng nhập');
@@ -273,7 +273,9 @@ if (include('menu')) {
   fs.writeFileSync(f, JSON.stringify(old));
   seedFlows();
   const now = JSON.parse(fs.readFileSync(f, 'utf8'));
-  assert.equal(now.version, 2);
+  const shipped = JSON.parse(fs.readFileSync(path.join(process.cwd(), 'flows', 'm1-duyet-danh-sach.json'), 'utf8'));
+  assert.equal(now.version, shipped.version, 'phải nâng lên đúng version của quy trình mặc định');
+  assert.ok(now.version > 1);
   assert.ok(fs.readdirSync(path.join(tmp, 'flows')).some((x) => x.includes('.bak-')), 'phải có file sao lưu');
   ok('Quy trình mặc định mới hơn được nâng cấp, bản cũ của người dùng được sao lưu');
 }
