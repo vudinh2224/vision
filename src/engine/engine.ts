@@ -70,12 +70,13 @@ export async function runFlow(flow: FlowDef, ctx: RunContext, hooks: EngineHooks
     const p = def.params ?? {}; const over = String(p.over ?? ''); const as = String(p.as ?? 'item');
     const source = getPath(ctx.vars, over); if (!Array.isArray(source)) throw new WorkError('bad_params', `foreach cần biến mảng "${over}".`);
     const max = Math.min(source.length, Number(p.max ?? source.length)); const ids: string[] = Array.isArray(p.steps) ? p.steps.map(String) : [];
-    const results: Array<{ index: number; key?: string; status: 'ok' | 'skipped_error' | 'not_run'; reason?: string }> = source.slice(0, max).map((item, index) => ({ index, key: p.keyOf ? String(getPath(item, String(p.keyOf)) ?? '') : undefined, status: 'not_run' }));
+    const results: Array<{ index: number; key?: string; status: 'ok' | 'skipped' | 'skipped_error' | 'not_run'; reason?: string }> = source.map((item, index) => ({ index, key: p.keyOf ? String(getPath(item, String(p.keyOf)) ?? '') : undefined, status: index < max ? 'not_run' : 'not_run', ...(index >= max ? { reason: 'vượt max' } : {}) }));
     const guard = new CircuitBreaker(ctx.settings.maxConsecutiveItemFailures);
     for (let i = 0; i < results.length; i++) {
       ctx.vars[as] = source[i]; ctx.vars.itemIndex = i;
       try {
-        for (const id of ids) { const child = byId.get(id); if (!child) throw new WorkError('bad_params', `foreach không tìm thấy step "${id}".`); ctx.stepId = child.id; await actions[child.action](ctx, child.params ?? {}, child); await assertNotices(ctx); }
+        for (const id of ids) { const child = byId.get(id); if (!child) throw new WorkError('bad_params', `foreach không tìm thấy step "${id}".`); ctx.stepId = child.id; const res = await actions[child.action](ctx, child.params ?? {}, child); await assertNotices(ctx); const outcome = res?.outcome ?? 'ok'; if (outcome !== 'ok') { const skipped = outcome === 'unsupported_form'; results[i].status = skipped ? 'skipped' : 'skipped_error'; results[i].reason = `${child.id}: ${outcome} — ${res?.message ?? 'step trả outcome không phải ok'}`; ctx.log.warn(`Bỏ qua item ${i + 1}: ${results[i].reason}`, undefined, 'work'); if (!skipped) guard.recordFailure(String(results[i].key ?? i), results[i].reason ?? 'outcome không phải ok'); else guard.recordSuccess(); break; } }
+        if (results[i].status !== 'not_run') { if (guard.open) throw new WorkError('circuit_open', `Bộ ngắt mạch: ${guard.consecutiveFailures} đơn lỗi liên tiếp; cần can thiệp.`, undefined, 'needs_human'); continue; }
         results[i].status = 'ok'; guard.recordSuccess();
       } catch (e) {
         if (e instanceof SessionExpiredError || (e instanceof WorkError && e.outcome === 'needs_human')) throw e;
@@ -87,7 +88,7 @@ export async function runFlow(flow: FlowDef, ctx: RunContext, hooks: EngineHooks
       }
     }
     const runDir = path.join(dirs.runs, ctx.runId); fs.mkdirSync(runDir, { recursive: true }); fs.writeFileSync(path.join(runDir, 'items.json'), JSON.stringify(results, null, 2)); ctx.vars.items = results;
-    return { message: `foreach xong: ${results.filter((x) => x.status === 'ok').length} thành công, ${results.filter((x) => x.status === 'skipped_error').length} bỏ qua.` };
+    return { message: `foreach xong: ${results.filter((x) => x.status === 'ok').length} thành công, ${results.filter((x) => x.status !== 'ok').length} không thành công/chưa chạy.` };
   };
 
   const runRecovery = async (failing: StepDef): Promise<boolean> => {

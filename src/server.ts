@@ -1,6 +1,7 @@
 import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import path from 'node:path';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { validateFlow } from './engine/engine';
@@ -147,11 +148,13 @@ export function startServer(preferredPort = 4747): Promise<{ port: number; url: 
       if (p === '/api/stop' && req.method === 'POST') { runner.stop(); return json(res, 200, { ok: true }); }
       if (p === '/api/last-run' && req.method === 'GET') {
         if (!fs.existsSync(files.lastRun)) return json(res, 200, null);
-        return json(res, 200, JSON.parse(fs.readFileSync(files.lastRun, 'utf8')));
+        const last = JSON.parse(fs.readFileSync(files.lastRun, 'utf8'));
+        const itemFile = last.runId ? path.join(dirs.runs, last.runId, 'items.json') : '';
+        return json(res, 200, { ...last, items: itemFile && fs.existsSync(itemFile) ? JSON.parse(fs.readFileSync(itemFile, 'utf8')) : [] });
       }
       if (p === '/api/open-data' && req.method === 'POST') {
         const body = JSON.parse((await readBody(req)) || '{}') as { what?: string };
-        openFolder(body.what === 'logs' ? dirs.logs : body.what === 'diag' ? dirs.diag : body.what === 'snapshots' ? dirs.snapshots : dirs.data);
+        openFolder(body.what === 'logs' ? dirs.logs : body.what === 'diag' ? dirs.diag : body.what === 'snapshots' ? dirs.snapshots : body.what === 'runs' ? dirs.runs : dirs.data);
         return json(res, 200, { ok: true });
       }
       json(res, 404, { error: 'Không có API này.' });

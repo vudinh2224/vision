@@ -136,6 +136,8 @@
   <div class="card">
     <div class="row"><h2 style="margin:0">Kết quả lần chạy gần nhất</h2><span style="flex:1"></span><button class="btn" id="btnreload">Tải lại</button></div>
     <div id="resmeta" class="hint" style="margin:8px 0"></div>
+    <div class="row" style="margin:8px 0"><button class="btn" id="btnopenruns">Mở thư mục lượt chạy</button><span id="itemsmeta" class="hint"></span></div>
+    <div id="itemsbox" class="hint"></div>
     <div class="tablewrap"><table id="restable"><thead></thead><tbody></tbody></table></div>
   </div>
   <div class="card">
@@ -332,8 +334,12 @@
     const cols = [['stt', 'STT'], ['maDon', 'Mã đơn'], ['soHieu', 'Số hiệu'], ['nguoiGui', 'Người gửi'], ['ngayTrenDon', 'Ngày trên đơn'], ['ngayToaNhan', 'Ngày tòa nhận'], ['hinhThucTiepNhan', 'Tiếp nhận'], ['soBaQd', 'Số BA/QĐ'], ['ngayBaQd', 'Ngày BA/QĐ'], ['toaRaBaQd', 'Tòa ra BA/QĐ'], ['thuTucGiaiQuyet', 'Thủ tục'], ['hanKhangNghi', 'Hạn KN'], ['trangThai', 'Trạng thái'], ['nguoiXuLy', 'Người xử lý']];
     head.innerHTML = '<tr>' + cols.map((c) => `<th>${c[1]}</th>`).join('') + '</tr>';
     body.innerHTML = r.rows.map((row) => '<tr>' + cols.map(([k]) => `<td>${k === 'hanKhangNghi' && row.quaHanGiaiQuyet ? '<span class="chip red">quá hạn GQ</span> ' : ''}${esc(row[k])}</td>`).join('') + '</tr>').join('');
+    const items = Array.isArray(r.items) ? r.items : []; const counts = Object.fromEntries(['ok','skipped','skipped_error','not_run'].map((s) => [s, items.filter((x) => x.status === s).length]));
+    $('itemsmeta').textContent = items.length ? `Item: ${counts.ok} xong · ${(counts.skipped || 0) + (counts.skipped_error || 0)} bỏ qua · ${counts.not_run} chưa chạy` : '';
+    $('itemsbox').innerHTML = items.filter((x) => x.status !== 'ok').map((x) => `<div>Item ${x.index + 1}${x.key ? ` · ${esc(x.key)}` : ''}: ${esc(x.status)}${x.reason ? ` — ${esc(x.reason)}` : ''}</div>`).join('');
   }
   $('btnreload').addEventListener('click', loadResult);
+  $('btnopenruns').addEventListener('click', () => api('/api/open-data', { method: 'POST', body: JSON.stringify({ what: 'runs' }) }));
 
   // ---- flow editor
   async function loadFlowEditor() {

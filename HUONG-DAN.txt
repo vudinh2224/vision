@@ -95,7 +95,9 @@ Mốc này CHỈ ĐỌC: đăng nhập, mở danh sách "Đơn đề nghị GĐT
 11. FOREACH VÀ KIỂM THỬ WINDOWS
    - Hành động foreach chạy các step con lần lượt trên từng phần tử mảng: over là tên biến mảng, as là biến item,
      steps là danh sách id step con, keyOf là khóa để báo cáo. Lỗi công việc một item được ghi skipped_error và
-     chuyển sang item sau; ba lỗi liên tiếp sẽ ngắt lượt và báo Cần can thiệp. Kết quả ở data\runs\<lần-chạy>\items.json.
+     chuyển sang item sau; ba lỗi liên tiếp sẽ ngắt lượt và báo Cần can thiệp. Step con chạy đúng thứ tự trong
+     steps, không có định tuyến next nội bộ. unsupported_form là bỏ qua nghiệp vụ (không tính ngắt mạch); not_found
+     và error là lỗi item (có tính ngắt mạch). Kết quả ở data\runs\<lần-chạy>\items.json.
    - Trên Windows, chạy npm run test:e2e:win. Chế độ này chỉ dành cho test: dùng hồ sơ tạm và tắt proxy cho loopback;
      chạy thật không đổi proxy. Có thể chọn QLTA_TEST_CHANNEL=msedge|chrome|chromium. Nếu thiếu Chromium: chạy
      npx playwright install chromium, rồi đặt QLTA_TEST_CHANNEL=chromium.

@@ -69,5 +69,5 @@ export const actionDocs: Record<string, { title: string; params: string; outcome
   wait: { title: 'Chờ một lúc.', params: '{ "ms": 1000 }', outcomes: 'ok' },
   snapshot: { title: 'Chụp ảnh và DOM hiện tại (chỉ lưu cục bộ; bỏ qua nếu Snapshot tắt).', params: '{ "label": "ten-moc" }', outcomes: 'ok' },
   fail: { title: 'Dừng quy trình với lỗi công việc có chủ đích.', params: '{ "code": "list_unverified", "message": "..." }', outcomes: 'error' },
-  foreach: { title: 'Lặp tuần tự step con trên từng item; lỗi công việc một item được cô lập, có bộ ngắt mạch.', params: '{ "over":"rows", "as":"don", "steps":["step_con"], "max":50, "keyOf":"rowKey" }', outcomes: 'ok · needs_human' },
+  foreach: { title: 'Lặp tuần tự các step con. Outcome khác ok dừng item: unsupported_form = bỏ qua không tính ngắt mạch; not_found/error = skipped_error và tính ngắt mạch. Không hỗ trợ next nội bộ.', params: '{ "over":"rows", "as":"don", "steps":["step_con"], "max":50, "keyOf":"rowKey" }', outcomes: 'ok · needs_human' },
 };
