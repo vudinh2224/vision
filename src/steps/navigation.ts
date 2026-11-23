@@ -1,7 +1,7 @@
 import { evalCondition, type Condition } from '../engine/conditions';
 import { WorkError, type StepFn } from '../engine/types';
 import type { Locator } from 'playwright';
-import { assertSession, pollUntil, safeUrl, scope, waitTableReady } from './util';
+import { assertSession, pollUntil, readTabCounters, safeUrl, scope, waitTableReady } from './util';
 
 /** Mở trang danh sách đơn. Nếu bị chuyển sang SSO → SessionExpired → engine tự đăng nhập lại rồi thử lại. */
 export const goto_list: StepFn = async (ctx, params) => {
@@ -74,7 +74,7 @@ const titleRe = (t: string) => new RegExp('^\\s*' + esc(t.trim()), 'i');
  *    Có path thì mở đúng thứ tự đó; không có thì tự mở lần lượt các nhóm đang đóng cho tới khi thấy mục lá.
  *  - wait: "table" (mặc định, chờ bảng danh sách) hoặc "none".
  */
-export const open_menu: StepFn = async (ctx, params) => {
+const openMenuAntd: StepFn = async (ctx, params) => {
   const route = String(params.route ?? '').replace(/^\/+|\/+$/g, '');
   const titles: string[] = Array.isArray(params.path) ? params.path.map(String).filter(Boolean) : [];
   if (!route && titles.length === 0) throw new WorkError('bad_params', 'open_menu cần "route" và/hoặc "path".');
@@ -85,7 +85,7 @@ export const open_menu: StepFn = async (ctx, params) => {
   const menuShown = async () => (await side.locator('.ant-menu-item:visible, .ant-menu-submenu-title:visible').count()) > 0;
   let menuOk = false;
   try {
-    await pollUntil(ctx, 'menu bên trái xuất hiện', Math.min(ctx.settings.stepTimeoutMs, 10000), menuShown);
+    await pollUntil(ctx, 'menu bên trái xuất hiện', ctx.settings.navStrategyTimeoutMs, menuShown);
     menuOk = true;
   } catch (e) {
     if (!(e instanceof WorkError && e.code === 'timeout')) throw e;
@@ -112,20 +112,6 @@ export const open_menu: StepFn = async (ctx, params) => {
     }
   }
   if (!menuOk) {
-    if (route) {
-      ctx.log.warn('Vẫn không thấy menu → chuyển sang gõ thẳng địa chỉ trang (phương án dự phòng).');
-      await page.goto(new URL(route, ctx.appBase).toString(), { waitUntil: 'domcontentloaded' });
-      await assertSession(ctx);
-      if (params.wait !== 'none') {
-        await waitTableReady(ctx).catch((e) => {
-          if (e instanceof WorkError && e.code === 'timeout') {
-            throw new WorkError('list_not_found', `Menu bị ẩn và gõ thẳng địa chỉ cũng không ra bảng danh sách (${safeUrl(page.url())}).`, undefined, 'error');
-          }
-          throw e;
-        });
-      }
-      return { message: `Menu ẩn; đã vào thẳng ${safeUrl(page.url())}.` };
-    }
     throw new WorkError('menu_hidden', 'Menu bên trái đang bị ẩn và không mở được. Xem page-info.json (mục menuDebug).', undefined, 'error');
   }
 
@@ -215,6 +201,68 @@ export const open_menu: StepFn = async (ctx, params) => {
   return { message: `Đã mở trang ${safeUrl(page.url())}.` };
 };
 
+const normalized = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+
+async function verifyNavigation(ctx: Parameters<StepFn>[0], route: string): Promise<boolean> {
+  const target = new URL(route, ctx.appBase).pathname.replace(/\/$/, '');
+  if (new URL(ctx.page.url()).pathname.replace(/\/$/, '') !== target) return false;
+  const sc = await scope(ctx);
+  if ((await sc.locator('.ant-tabs-tab[data-node-key="cho-xu-ly"]').count()) === 0) return false;
+  const counters = await readTabCounters(ctx);
+  return 'cho-xu-ly' in counters;
+}
+
+async function railV3(ctx: Parameters<StepFn>[0], route: string, titles: string[]): Promise<boolean> {
+  const rail = ctx.page.locator('aside[aria-label="Menu chính"]:visible').first();
+  if ((await rail.count()) === 0) return false;
+  const last = titles[titles.length - 1] ?? '';
+  const fav = rail.locator('#sbFavs button.sb-area.fav:visible').filter({ hasText: new RegExp(esc(last), 'i') }).first();
+  if ((await fav.count()) > 0) await fav.click();
+  else {
+    const first = titles[0] ?? '';
+    const area = rail.locator('button.sb-area:visible').filter({ hasText: new RegExp(esc(first), 'i') }).first();
+    if ((await area.count()) === 0) return false;
+    await area.hover().catch(() => undefined); await area.click().catch(() => undefined);
+    const leaf = ctx.page.locator(`[data-menu-id$="/${route}"]:visible`).first();
+    const byText = ctx.page.locator('[role="menuitem"]:visible, button:visible, a:visible').filter({ hasText: new RegExp(esc(last), 'i') }).first();
+    if ((await leaf.count()) > 0) await leaf.click(); else if ((await byText.count()) > 0) await byText.click(); else return false;
+  }
+  return pollUntil(ctx, 'menu v3 chuyển trang', ctx.settings.navStrategyTimeoutMs, () => verifyNavigation(ctx, route), { intervalMs: 150 }).then(() => true).catch(() => false);
+}
+
+async function searchBox(ctx: Parameters<StepFn>[0], route: string, titles: string[]): Promise<boolean> {
+  const input = ctx.page.locator('input[placeholder^="Tìm trong menu"]:visible').first();
+  if ((await input.count()) === 0) return false;
+  const last = titles[titles.length - 1] ?? route;
+  await input.fill(last.replace(/\/TT$/i, '').trim());
+  const routeHit = ctx.page.locator(`[data-menu-id$="/${route}"]:visible`).first();
+  const textHit = ctx.page.locator('[role="option"]:visible, [role="menuitem"]:visible, button:visible, a:visible').filter({ hasText: new RegExp(esc(last), 'i') }).first();
+  const hit = (await routeHit.count()) > 0 ? routeHit : textHit;
+  if ((await hit.count()) === 0) return false;
+  await hit.click();
+  return pollUntil(ctx, 'kết quả tìm menu chuyển trang', ctx.settings.navStrategyTimeoutMs, () => verifyNavigation(ctx, route), { intervalMs: 150 }).then(() => true).catch(() => false);
+}
+
+/** Chuỗi điều hướng có kiểm chứng: không chiến lược nào được tin chỉ vì click không lỗi. */
+export const open_menu: StepFn = async (ctx, params) => {
+  const route = String(params.route ?? '').replace(/^\/+|\/+$/g, '');
+  const titles = Array.isArray(params.path) ? params.path.map(String).filter(Boolean) : [];
+  if (!route) throw new WorkError('bad_params', 'open_menu cần "route".');
+  for (const strategy of ctx.settings.navStrategyOrder) {
+    ctx.log.info(`Điều hướng: thử chiến lược ${strategy}.`);
+    let ok = false;
+    try {
+      if (strategy === 'antd_menu') { await openMenuAntd(ctx, { ...params, wait: 'none' }, {} as any); ok = await verifyNavigation(ctx, route); }
+      else if (strategy === 'rail_v3') ok = await railV3(ctx, route, titles);
+      else if (strategy === 'search_box') ok = await searchBox(ctx, route, titles);
+      else if (strategy === 'direct_url') { await ctx.page.goto(new URL(route, ctx.appBase).toString(), { waitUntil: 'domcontentloaded' }); await assertSession(ctx); ok = await verifyNavigation(ctx, route); }
+    } catch (e) { ctx.log.debug(`Chiến lược ${strategy} không thành công: ${(e as Error).message}`); }
+    if (ok) { ctx.vars.navStrategyUsed = strategy; if (params.wait !== 'none') await waitTableReady(ctx); ctx.log.info(`Điều hướng: ${strategy} đã được kiểm chứng.`); return { message: `Đã mở trang bằng ${strategy}.` }; }
+    ctx.log.warn(`Điều hướng: ${strategy} không qua kiểm chứng, thử chiến lược tiếp theo.`, undefined, 'work');
+  }
+  throw new WorkError('menu_not_found', `Không chiến lược nào mở được trang "${route}" có kiểm chứng.`, undefined, 'error');
+};
+
 export const branch: StepFn = async (ctx, params) => {
   const list = (params.conditions ?? []) as { when: Condition; outcome: string }[];
   for (const c of list) {
@@ -246,4 +294,9 @@ export const set_var: StepFn = async (ctx, params) => {
 export const wait: StepFn = async (ctx, params) => {
   const ms = Math.min(Math.max(Number(params.ms ?? 1000), 0), 600000);
   await ctx.sleep(ms);
+};
+
+/** Dừng flow bằng lỗi công việc có chủ đích, dùng cho điều kiện an toàn trong JSON flow. */
+export const fail: StepFn = async (_ctx, params) => {
+  throw new WorkError(String(params.code ?? 'flow_failed'), String(params.message ?? 'Quy trình dừng do điều kiện an toàn.'), undefined, 'error');
 };

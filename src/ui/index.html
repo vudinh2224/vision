@@ -189,6 +189,7 @@
       <label class="row" style="gap:6px"><input type="checkbox" id="s_headless"> Chạy ẩn (không hiện cửa sổ)</label>
       <label class="row" style="gap:6px"><input type="checkbox" id="s_keep"> Giữ trình duyệt mở sau khi chạy xong</label>
       <label class="row" style="gap:6px"><input type="checkbox" id="s_shot"> Chụp ảnh chẩn đoán khi lỗi</label>
+      <label class="row" style="gap:6px"><input type="checkbox" id="s_snap"> Bật snapshot DOM cục bộ</label>
     </div>
   </div>
   <div class="card">
@@ -213,7 +214,7 @@
       <div><label class="f" for="s_lss">Nút đăng nhập</label><input type="text" id="s_lss"></div>
     </div>
   </div>
-  <div class="row"><button class="btn primary" id="btnsave">Lưu cài đặt</button><span id="savemsg" class="hint"></span></div>
+  <div class="row"><button class="btn primary" id="btnsave">Lưu cài đặt</button><button class="btn" id="btnopensnapshots">Mở thư mục snapshot</button><span id="savemsg" class="hint"></span></div>
 </section>
 
 </main>
@@ -354,7 +355,7 @@
 
   // ---- settings
   const F = { s_user: 'username', s_base: 'baseUrl', s_list: 'listPath', s_ready: 'appReadySelector', s_chan: 'browserChannel', s_slow: 'slowMoMs', s_step: 'stepTimeoutMs', s_nav: 'navTimeoutMs', s_login: 'loginWaitMs', s_pages: 'maxPages', s_rec: 'maxRecoveries', s_spin: 'spinnerSlowMs', s_breaker: 'maxConsecutiveItemFailures' };
-  const B = { s_headless: 'headless', s_keep: 'keepBrowserOpenAfterRun', s_shot: 'screenshotOnError' };
+  const B = { s_headless: 'headless', s_keep: 'keepBrowserOpenAfterRun', s_shot: 'screenshotOnError', s_snap: 'snapshotsEnabled' };
   const LS = { s_lsu: 'username', s_lsp: 'password', s_lss: 'submit' };
   async function loadSettings() {
     const s = await api('/api/settings');
@@ -375,6 +376,7 @@
     try { await api('/api/settings', { method: 'PUT', body: JSON.stringify(body) }); $('savemsg').textContent = 'Đã lưu ✔'; setTimeout(() => $('savemsg').textContent = '', 2500); loadSettings(); loadStatus(); }
     catch (e) { $('savemsg').textContent = 'Lỗi: ' + e.message; }
   });
+  $('btnopensnapshots').addEventListener('click', () => api('/api/open-data', { method: 'POST', body: JSON.stringify({ what: 'snapshots' }) }));
 
   // ---- live
   function connect() {

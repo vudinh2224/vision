@@ -85,27 +85,60 @@ export async function pollUntil<T>(
   }
 }
 
-/** Chờ bảng danh sách tải xong: hết spinner và có hàng dữ liệu hoặc thông báo rỗng; rồi chờ ổn định. */
-export async function waitTableReady(ctx: RunContext): Promise<{ keys: string[]; empty: boolean }> {
+/** Đọc bộ đếm độc lập trên nhãn tab; null = chưa có bằng chứng số lượng. */
+export async function readTabCounters(ctx: RunContext): Promise<Record<string, number | null>> {
+  const sc = await scope(ctx);
+  return sc.locator('.ant-tabs-tab[data-node-key]').evaluateAll((els) => Object.fromEntries(els.map((e) => {
+    const m = /\((\d+)\)\s*$/.exec((e.textContent || '').replace(/\s+/g, ' ').trim());
+    return [e.getAttribute('data-node-key') || '', m ? Number(m[1]) : null];
+  }))).catch(() => ({}));
+}
+
+async function activeTab(ctx: RunContext): Promise<string> {
+  return (await (await scope(ctx)).locator('.ant-tabs-tab-active[data-node-key]').first().getAttribute('data-node-key').catch(() => null)) || 'cho-xu-ly';
+}
+
+/** Rỗng chỉ được chấp nhận khi placeholder ổn định, mạng yên, và counter xác nhận 0 hoặc không có. */
+export async function waitTableReady(ctx: RunContext, reloaded = false): Promise<{ keys: string[]; empty: boolean; counter: number | null }> {
   const rowSel = 'tr.ant-table-row[data-row-key]';
-  const result = await pollUntil(ctx, 'bảng danh sách tải xong', ctx.settings.stepTimeoutMs, async () => {
+  const tab = await activeTab(ctx);
+  await pollUntil(ctx, `bộ đếm tab "${tab}" xuất hiện`, ctx.settings.counterWaitMs, async () => tab in await readTabCounters(ctx)).catch(() => undefined);
+  let emptySince = 0;
+  let result: { n: number; empty: boolean; counter: number | null };
+  try { result = await pollUntil(ctx, 'bảng danh sách tải xong', ctx.settings.stepTimeoutMs, async () => {
     const sc = await scope(ctx);
     if ((await sc.locator('.ant-spin-spinning:visible').count()) > 0) return false;
     const n = await sc.locator(rowSel).count();
-    if (n > 0) return { n, empty: false };
+    const counter = (await readTabCounters(ctx))[tab] ?? null;
+    if (n > 0) return n >= (counter === null ? 1 : Math.min(counter, 10)) || counter === 0 ? { n, empty: false, counter } : false;
     const ph = await sc.locator('.ant-table-placeholder:visible, .ant-empty:visible').count();
-    return ph > 0 ? { n: 0, empty: true } : false;
-  });
+    if (!ph || !ctx.watcher.networkQuietFor(ctx.settings.networkQuietMs)) { emptySince = 0; return false; }
+    if (!emptySince) emptySince = Date.now();
+    return Date.now() - emptySince >= ctx.settings.emptyConfirmMs && (counter === 0 || counter === null) ? { n: 0, empty: true, counter } : false;
+  }); } catch (e) {
+    const counter = (await readTabCounters(ctx))[tab] ?? null;
+    if (e instanceof WorkError && e.code === 'timeout' && counter !== null && counter > 0) {
+      if (!reloaded) {
+        ctx.log.warn(`Nhãn tab báo ${counter} đơn nhưng bảng chưa có dòng; tải lại trang và kiểm tra lại một lần.`, undefined, 'work');
+        await ctx.page.reload({ waitUntil: 'domcontentloaded' }); await assertSession(ctx);
+        const target = (await scope(ctx)).locator(`.ant-tabs-tab[data-node-key="${tab}"]`).first();
+        if ((await target.count()) > 0 && !(await target.evaluate((e) => e.classList.contains('ant-tabs-tab-active')))) await target.click();
+        return waitTableReady(ctx, true);
+      }
+      throw new WorkError('list_count_mismatch', `Nhãn tab báo ${counter} đơn nhưng bảng không có dòng nào.`, { tab, counter }, 'error');
+    }
+    throw e;
+  }
   // chờ ổn định: chữ ký các hàng không đổi trong 2 lần đọc cách nhau 350ms
   let prev = await rowKeys(ctx);
   for (let i = 0; i < 6; i++) {
     await ctx.sleep(350);
     await assertSession(ctx);
     const cur = await rowKeys(ctx);
-    if (cur.join('|') === prev.join('|')) return { keys: cur, empty: result.empty && cur.length === 0 };
+    if (cur.join('|') === prev.join('|')) return { keys: cur, empty: result.empty && cur.length === 0, counter: result.counter };
     prev = cur;
   }
-  return { keys: prev, empty: prev.length === 0 };
+  return { keys: prev, empty: prev.length === 0, counter: result.counter };
 }
 
 export async function rowKeys(ctx: RunContext): Promise<string[]> {

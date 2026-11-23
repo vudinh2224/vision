@@ -96,7 +96,7 @@ function initList(){
   let tab='tong-so', radio='TAT_CA', page=1, counters={all:0,mine:0,wait:0,doing:0};
   const q=(s)=>document.querySelector('.keepalive-cache-div.active '+s);
   const TABS=[['tong-so','Tổng số','all'],['don-cua-toi','Đơn của tôi','mine'],['cho-xu-ly','Chờ xử lý','wait'],['dang-xu-ly','Đang xử lý','doing'],['da-xu-ly','Đã xử lý',null]];
-  const drawTabs=()=>{ q('#tabs').innerHTML=TABS.map(([k,l,c])=>'<div data-node-key="'+k+'" class="ant-tabs-tab'+(k===tab?' ant-tabs-tab-active':'')+'"><div role="tab" aria-selected="'+(k===tab)+'" class="ant-tabs-tab-btn"><span>'+l+' ('+(c?counters[c]:4582)+')</span></div></div>').join(''); };
+  const drawTabs=()=>{ q('#tabs').innerHTML=TABS.map(([k,l,c])=>'<div data-node-key="'+k+'" class="ant-tabs-tab'+(k===tab?' ant-tabs-tab-active':'')+'"><div role="tab" aria-selected="'+(k===tab)+'" class="ant-tabs-tab-btn"><span>'+l+(c&&counters[c]!==null?' ('+counters[c]+')':'')+'</span></div></div>').join(''); };
   async function load(){
     q('#spin').classList.add('ant-spin-spinning');
     const r=await fetch('/qla/api/don?tab='+tab+'&radio='+radio+'&page='+page);
@@ -132,6 +132,9 @@ export interface Mock {
   expireAfterApiCalls(n: number): void;
   setBlank(b: boolean): void;
   setHideMenu(m: 'none' | 'toggle' | 'hard'): void;
+  setListDelay(ms: number): void;
+  setEmptyButCounter(n: number): void;
+  setCounterMissing(b: boolean): void;
   injectToast(level: string, text: string, ms?: number): void;
   failApi(n: number, status?: number): void;
   close(): Promise<void>;
@@ -145,6 +148,7 @@ export function startMock(port = 0): Promise<Mock> {
   let blank = false;
   let hideMenu: 'none' | 'toggle' | 'hard' = 'none';
   let apiFailures = 0; let apiFailureStatus = 503; const toasts: Array<{ level: string; text: string; ms: number }> = [];
+  let listDelayMs = 250; let emptyButCounter: number | null = null; let counterMissing = false;
 
   const sid = (req: http.IncomingMessage) => /(?:^|;\s*)mock_sid=([\w-]+)/.exec(req.headers.cookie ?? '')?.[1];
   const authed = (req: http.IncomingMessage) => { const s = sid(req); return !!s && sessions.has(s); };
@@ -167,6 +171,9 @@ export function startMock(port = 0): Promise<Mock> {
     if (p === '/__toast') { toasts.push({ level: url.searchParams.get('level') ?? 'error', text: url.searchParams.get('text') ?? '', ms: Number(url.searchParams.get('ms') ?? 3000) }); res.end('ok'); return; }
     if (p === '/__toast-pop') { const items = toasts.splice(0); res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify({ items })); return; }
     if (p === '/__api_fail') { apiFailures = Math.max(0, Number(url.searchParams.get('n') ?? 0)); apiFailureStatus = Number(url.searchParams.get('status') ?? 503); res.end('ok'); return; }
+    if (p === '/__list_delay') { listDelayMs = Math.max(0, Number(url.searchParams.get('ms') ?? 0)); res.end('ok'); return; }
+    if (p === '/__list_empty_but_counter') { emptyButCounter = Math.max(0, Number(url.searchParams.get('n') ?? 4)); res.end('ok'); return; }
+    if (p === '/__counter_missing') { counterMissing = true; res.end('ok'); return; }
 
     if (p === '/sso/login') {
       stats.ssoHits++;
@@ -192,13 +199,13 @@ export function startMock(port = 0): Promise<Mock> {
       const radio = url.searchParams.get('radio') ?? 'TAT_CA';
       const page = Math.max(1, Number(url.searchParams.get('page') ?? 1));
       const byTab = (d: Don) => tab === 'cho-xu-ly' ? d.status === 'CHO_XU_LY' : tab === 'dang-xu-ly' ? d.status === 'DANG_XU_LY' : tab === 'da-xu-ly' ? false : true;
-      const list = blank ? [] : data.filter((d) => byTab(d) && (radio === 'TAT_CA' || d.status === radio));
+      const list = blank || emptyButCounter !== null ? [] : data.filter((d) => byTab(d) && (radio === 'TAT_CA' || d.status === radio));
       const slice = list.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
-      await new Promise((r) => setTimeout(r, 250)); // độ trễ mạng giả
+      await new Promise((r) => setTimeout(r, listDelayMs)); // độ trễ mạng giả
       res.writeHead(200, { 'content-type': 'application/json' });
       res.end(JSON.stringify({
         total: list.length,
-        counters: { all: 294318, mine: 4634, wait: blank ? 0 : 22, doing: 8 },
+        counters: { all: counterMissing ? null : 294318, mine: counterMissing ? null : 4634, wait: counterMissing ? null : (emptyButCounter ?? (blank ? 0 : 22)), doing: counterMissing ? null : 8 },
         rows: slice.map((d, k) => renderRow(d, (page - 1) * PAGE_SIZE + k + 1)),
       }));
       return;
@@ -223,6 +230,9 @@ export function startMock(port = 0): Promise<Mock> {
         expireAfterApiCalls: (n) => { expireAt = stats.apiCalls + n; },
         setBlank: (b) => { blank = b; },
         setHideMenu: (m) => { hideMenu = m; },
+        setListDelay: (ms) => { listDelayMs = ms; },
+        setEmptyButCounter: (n) => { emptyButCounter = n; },
+        setCounterMissing: (b) => { counterMissing = b; },
         injectToast: (level, text, ms = 3000) => { toasts.push({ level, text, ms }); },
         failApi: (n, status = 503) => { apiFailures = n; apiFailureStatus = status; },
         close: () => new Promise<void>((r) => { server.closeAllConnections?.(); server.close(() => r()); }),

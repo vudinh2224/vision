@@ -1,58 +1,16 @@
 {
-  "id": "m1-duyet-danh-sach",
-  "version": 2,
-  "name": "M1 · Đăng nhập và duyệt danh sách Chờ xử lý (chỉ đọc)",
-  "description": "Đăng nhập → bấm menu tới Đơn đề nghị GĐT/TT → tab Chờ xử lý → đọc toàn bộ các trang. Không sửa dữ liệu trên hệ thống.",
-  "steps": [
-    {
-      "id": "dang_nhap",
-      "action": "login",
-      "label": "Đăng nhập"
-    },
-    {
-      "id": "mo_danh_sach",
-      "action": "open_menu",
-      "label": "Mở menu Đơn - HCTP › Quản lý đơn › Đơn đề nghị GĐT/TT",
-      "params": {
-        "route": "quan-ly-don/danh-sach-don",
-        "path": ["Đơn - HCTP", "Tiếp nhận & thụ lý", "Quản lý đơn", "Đơn đề nghị GĐT/TT"]
-      }
-    },
-    {
-      "id": "chon_tab",
-      "action": "select_tab",
-      "label": "Chọn tab Chờ xử lý",
-      "params": { "tab": "cho-xu-ly" }
-    },
-    {
-      "id": "doc_danh_sach",
-      "action": "collect_rows",
-      "label": "Đọc các trang của danh sách"
-    },
-    {
-      "id": "co_don_khong",
-      "action": "branch",
-      "label": "Có đơn chờ xử lý không?",
-      "params": {
-        "conditions": [
-          { "when": { "path": "rowCount", "op": ">", "value": 0 }, "outcome": "co_don" }
-        ],
-        "else": "khong_co"
-      },
-      "next": { "co_don": "bao_cao", "khong_co": "bao_trong" }
-    },
-    {
-      "id": "bao_cao",
-      "action": "log",
-      "label": "Báo kết quả",
-      "params": { "message": "Có {{rowCount}} đơn đang chờ xử lý. Chi tiết xem ở mục Kết quả." },
-      "next": { "ok": null }
-    },
-    {
-      "id": "bao_trong",
-      "action": "log",
-      "label": "Báo danh sách trống",
-      "params": { "message": "Không có đơn nào đang chờ xử lý." }
-    }
+  "id":"m1-duyet-danh-sach","version":3,"name":"M1 · Đăng nhập và duyệt danh sách Chờ xử lý (chỉ đọc)","description":"Đăng nhập → điều hướng có kiểm chứng → đối chiếu bộ đếm → đọc danh sách. Không sửa dữ liệu.",
+  "steps":[
+    {"id":"dang_nhap","action":"login","label":"Đăng nhập","next":{"ok":"snap_sau_dang_nhap"}},
+    {"id":"snap_sau_dang_nhap","action":"snapshot","label":"Chụp sau đăng nhập","params":{"label":"sau-dang-nhap"},"next":{"ok":"mo_danh_sach"}},
+    {"id":"mo_danh_sach","action":"open_menu","label":"Mở danh sách Đơn đề nghị GĐT/TT","params":{"route":"quan-ly-don/danh-sach-don","path":["Đơn - HCTP","Tiếp nhận & thụ lý","Quản lý đơn","Đơn đề nghị GĐT/TT"]},"next":{"ok":"snap_sau_mo_danh_sach"}},
+    {"id":"snap_sau_mo_danh_sach","action":"snapshot","label":"Chụp sau mở danh sách","params":{"label":"sau-mo-danh-sach"},"next":{"ok":"chon_tab"}},
+    {"id":"chon_tab","action":"select_tab","label":"Chọn tab Chờ xử lý","params":{"tab":"cho-xu-ly"},"next":{"ok":"doc_danh_sach"}},
+    {"id":"doc_danh_sach","action":"collect_rows","label":"Đọc các trang của danh sách","next":{"ok":"snap_bat_thuong"}},
+    {"id":"snap_bat_thuong","action":"snapshot","label":"Chụp danh sách bất thường","params":{"label":"danh-sach-bat-thuong","whenEmpty":true},"next":{"ok":"co_don_khong"}},
+    {"id":"co_don_khong","action":"branch","label":"Kiểm chứng danh sách trống","params":{"conditions":[{"when":{"path":"rowCount","op":">","value":0},"outcome":"co_don"},{"when":{"all":[{"path":"rowCount","op":"==","value":0},{"path":"listVerified","op":"==","value":true}]},"outcome":"khong_co"}],"else":"chua_xac_minh"},"next":{"co_don":"bao_cao","khong_co":"bao_trong","chua_xac_minh":"bao_chua_xac_minh"}},
+    {"id":"bao_cao","action":"log","label":"Báo kết quả","params":{"message":"Có {{rowCount}} đơn đang chờ xử lý. Chi tiết xem ở mục Kết quả."},"next":{"ok":null}},
+    {"id":"bao_trong","action":"log","label":"Báo danh sách trống","params":{"message":"Không có đơn nào đang chờ xử lý."},"next":{"ok":null}},
+    {"id":"bao_chua_xac_minh","action":"fail","label":"Dừng vì danh sách chưa được xác minh","params":{"code":"list_unverified","message":"Danh sách không có bằng chứng độc lập để kết luận rỗng."}}
   ]
 }

@@ -82,3 +82,12 @@ Mốc này CHỈ ĐỌC: đăng nhập, mở danh sách "Đơn đề nghị GĐT
      JSON phải là danh sách; bấm Lưu sẽ kiểm tra cú pháp, regex và lớp. Mục cùng id sẽ ghi đè mục mặc định.
    - Khi lỗi, page-info.json có thêm recentNotices, recentNetworkErrors (không có query, token hay UUID)
      và noticeCounts. Không chứa nội dung các ô đã nhập.
+
+10. KIỂM CHỨNG DANH SÁCH VÀ SNAPSHOT
+   - Vision chỉ kết luận danh sách rỗng khi nhãn tab xác nhận 0 (hoặc chưa có bộ đếm), mạng đã yên và
+     ô trống ổn định. Nhãn tab còn báo số dương thì chương trình tải lại một lần; vẫn lệch sẽ dừng với lỗi,
+     không nói "không có đơn". Kết quả có listVerified=true mới đáng tin để kết luận rỗng.
+   - Điều hướng lần lượt thử menu Ant Design, thanh menu v3, ô tìm menu, rồi mới gõ địa chỉ trực tiếp.
+     Mỗi cách đều phải kiểm tra lại đúng trang, tab Chờ xử lý và bộ đếm trước khi dùng.
+   - Snapshot lưu tại data\snapshots\<lần-chạy>\: ảnh màn hình, DOM đã bỏ script/style/SVG và page-info.
+     Snapshot có thể chứa dữ liệu thật, chỉ lưu trên máy này. Có thể tắt/bật và mở thư mục từ Cài đặt.

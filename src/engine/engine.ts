@@ -141,6 +141,9 @@ export async function runFlow(flow: FlowDef, ctx: RunContext, hooks: EngineHooks
       }
 
       if (failure !== undefined) {
+        if (def.action === 'collect_rows' && ctx.settings.snapshotsEnabled) {
+          try { await actions.snapshot(ctx, { label: 'danh-sach-bat-thuong' }, def); } catch (snapshotError) { slog.warn(`Không lưu được snapshot bất thường: ${(snapshotError as Error).message}`, undefined, 'system'); }
+        }
         if (failure instanceof WorkError) {
           outcome = failure.outcome;
           slog.error(`✖ ${failure.message}`, { code: failure.code, detail: failure.detail }, 'work');

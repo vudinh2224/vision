@@ -151,7 +151,7 @@ export function startServer(preferredPort = 4747): Promise<{ port: number; url: 
       }
       if (p === '/api/open-data' && req.method === 'POST') {
         const body = JSON.parse((await readBody(req)) || '{}') as { what?: string };
-        openFolder(body.what === 'logs' ? dirs.logs : body.what === 'diag' ? dirs.diag : dirs.data);
+        openFolder(body.what === 'logs' ? dirs.logs : body.what === 'diag' ? dirs.diag : body.what === 'snapshots' ? dirs.snapshots : dirs.data);
         return json(res, 200, { ok: true });
       }
       json(res, 404, { error: 'Không có API này.' });

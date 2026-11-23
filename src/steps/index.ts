@@ -1,7 +1,8 @@
 import type { StepFn } from '../engine/types';
 import { collect_rows } from './collect';
 import { login } from './login';
-import { branch, goto_list, log_message, open_menu, select_tab, set_var, wait } from './navigation';
+import { branch, fail, goto_list, log_message, open_menu, select_tab, set_var, wait } from './navigation';
+import { snapshot } from './snapshot';
 
 /** Danh sách hành động có thể dùng trong quy trình. Thêm hành động mới = thêm vào đây. */
 export const actions: Record<string, StepFn> = {
@@ -14,6 +15,8 @@ export const actions: Record<string, StepFn> = {
   log: log_message,
   set_var,
   wait,
+  snapshot,
+  fail,
 };
 
 /** Tất cả action hiện có chỉ đọc; action ghi bắt buộc phải khai báo rõ khi được bổ sung ở TASK sau. */
@@ -63,4 +66,6 @@ export const actionDocs: Record<string, { title: string; params: string; outcome
   },
   set_var: { title: 'Gán biến.', params: '{ "name": "x", "value": 1 }', outcomes: 'ok' },
   wait: { title: 'Chờ một lúc.', params: '{ "ms": 1000 }', outcomes: 'ok' },
+  snapshot: { title: 'Chụp ảnh và DOM hiện tại (chỉ lưu cục bộ; bỏ qua nếu Snapshot tắt).', params: '{ "label": "ten-moc" }', outcomes: 'ok' },
+  fail: { title: 'Dừng quy trình với lỗi công việc có chủ đích.', params: '{ "code": "list_unverified", "message": "..." }', outcomes: 'error' },
 };

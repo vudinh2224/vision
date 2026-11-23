@@ -24,6 +24,12 @@ export interface Settings {
   noticeRetryDelaysMs: number[];
   spinnerSlowMs: number;
   maxConsecutiveItemFailures: number;
+  counterWaitMs: number;
+  networkQuietMs: number;
+  emptyConfirmMs: number;
+  snapshotsEnabled: boolean;
+  navStrategyOrder: Array<'antd_menu' | 'rail_v3' | 'search_box' | 'direct_url'>;
+  navStrategyTimeoutMs: number;
   /** Selector tùy chọn cho trang đăng nhập SSO; để trống = tự nhận diện. */
   loginSelectors: { username: string; password: string; submit: string };
   /** Dấu hiệu cho biết đã vào được ứng dụng (khung giao diện chính). */
@@ -48,6 +54,12 @@ export const DEFAULT_SETTINGS: Settings = {
   noticeRetryDelaysMs: [3000, 8000, 20000],
   spinnerSlowMs: 25000,
   maxConsecutiveItemFailures: 3,
+  counterWaitMs: 10000,
+  networkQuietMs: 800,
+  emptyConfirmMs: 3000,
+  snapshotsEnabled: true,
+  navStrategyOrder: ['antd_menu', 'rail_v3', 'search_box', 'direct_url'],
+  navStrategyTimeoutMs: 8000,
   loginSelectors: { username: '', password: '', submit: '' },
   appReadySelector: '[data-menu-id], .ant-menu, .ant-layout-sider',
 };
@@ -99,7 +111,7 @@ export function updateSettings(input: Record<string, any>): { credentialsChanged
   };
   str('baseUrl'); str('listPath'); str('username'); str('appReadySelector');
   if (['msedge', 'chrome', 'chromium'].includes(input.browserChannel)) next.browserChannel = input.browserChannel;
-  for (const k of ['headless', 'keepBrowserOpenAfterRun', 'screenshotOnError'] as const) {
+  for (const k of ['headless', 'keepBrowserOpenAfterRun', 'screenshotOnError', 'snapshotsEnabled'] as const) {
     if (typeof input[k] === 'boolean') next[k] = input[k];
   }
   next.slowMoMs = num(input.slowMoMs, cur.slowMoMs, 0, 5000);
@@ -110,6 +122,15 @@ export function updateSettings(input: Record<string, any>): { credentialsChanged
   next.maxRecoveries = num(input.maxRecoveries, cur.maxRecoveries, 0, 10);
   next.spinnerSlowMs = num(input.spinnerSlowMs, cur.spinnerSlowMs, 1000, 300000);
   next.maxConsecutiveItemFailures = num(input.maxConsecutiveItemFailures, cur.maxConsecutiveItemFailures, 1, 100);
+  next.counterWaitMs = num(input.counterWaitMs, cur.counterWaitMs, 1000, 120000);
+  next.networkQuietMs = num(input.networkQuietMs, cur.networkQuietMs, 0, 30000);
+  next.emptyConfirmMs = num(input.emptyConfirmMs, cur.emptyConfirmMs, 500, 120000);
+  next.navStrategyTimeoutMs = num(input.navStrategyTimeoutMs, cur.navStrategyTimeoutMs, 1000, 60000);
+  if (Array.isArray(input.navStrategyOrder)) {
+    const valid = ['antd_menu', 'rail_v3', 'search_box', 'direct_url'];
+    const picked = input.navStrategyOrder.filter((x: unknown) => typeof x === 'string' && valid.includes(x));
+    if (picked.length) next.navStrategyOrder = picked as Settings['navStrategyOrder'];
+  }
   if (Array.isArray(input.noticeRetryDelaysMs) && input.noticeRetryDelaysMs.length) {
     next.noticeRetryDelaysMs = input.noticeRetryDelaysMs.slice(0, 3).map((v: unknown, i: number) => num(v, cur.noticeRetryDelaysMs[i] ?? 3000, 0, 300000));
   }

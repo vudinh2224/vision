@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { dirs, files } from '../paths';
 import { WorkError, type RunContext, type StepFn } from '../engine/types';
-import { assertSession, pollUntil, rowKeys, scope, waitTableReady } from './util';
+import { assertSession, pollUntil, readTabCounters, rowKeys, scope, waitTableReady } from './util';
 
 export interface ParsedRow {
   rowKey: string;
@@ -146,22 +146,26 @@ export const collect_rows: StepFn = async (ctx, params) => {
 
   ctx.vars.rows = all;
   ctx.vars.rowCount = all.length;
-  const expected = counters['Chờ xử lý'];
+  const expected = (await readTabCounters(ctx))['cho-xu-ly'] ?? null;
   const activeTab = await (await scope(ctx))
     .locator('.ant-tabs-tab-active').first().getAttribute('data-node-key').catch(() => null);
   const radioAll = await (await scope(ctx))
     .locator('label.ant-radio-wrapper-checked input[value="TAT_CA"]').count().then((n) => n > 0).catch(() => true);
   ctx.vars.activeTab = activeTab;
-  if (activeTab === 'cho-xu-ly' && radioAll && typeof expected === 'number' && expected !== all.length && !ctx.vars.truncated) {
-    ctx.log.warn(`Số hàng thu được (${all.length}) khác bộ đếm "Chờ xử lý" (${expected}). Có thể danh sách vừa thay đổi hoặc bộ lọc đang bật.`, { counters }, 'work');
+  const listVerified = expected !== null && ((expected === all.length) || (expected === 0 && all.length === 0));
+  ctx.vars.counter = expected;
+  ctx.vars.listVerified = listVerified;
+  if (activeTab === 'cho-xu-ly' && radioAll && expected !== null && all.length < expected && !ctx.vars.truncated) {
+    throw new WorkError('list_count_mismatch', `Nhãn tab báo ${expected} đơn nhưng chỉ đọc được ${all.length} dòng.`, { expected, actual: all.length }, 'error');
   }
+  if (expected !== null && all.length > expected) ctx.log.warn(`Đọc được ${all.length} dòng, lớn hơn bộ đếm tab (${expected}); cần kiểm tra lại giao diện.`, undefined, 'work');
 
   // lưu kết quả của lần chạy
   const runDir = path.join(dirs.runs, ctx.runId);
   fs.mkdirSync(runDir, { recursive: true });
   const payload = {
     runId: ctx.runId, flowId: ctx.flowId, at: new Date().toISOString(),
-    counters, truncated: !!ctx.vars.truncated, rowCount: all.length, rows: all,
+    counters, counter: expected, listVerified, truncated: !!ctx.vars.truncated, rowCount: all.length, rows: all,
   };
   fs.writeFileSync(path.join(runDir, 'rows.json'), JSON.stringify(payload, null, 2));
   fs.writeFileSync(files.lastRun, JSON.stringify(payload, null, 2));
