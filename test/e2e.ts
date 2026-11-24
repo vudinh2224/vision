@@ -628,16 +628,12 @@ if (include('don_open')) {
   }
   // h. toast
   {
-    await resetMockEdit(); await ctl('__edit_fail?n=1');
-    let m = mark(); let st = await runFlow(donFlow('don-h1', { index: 1 }));
-    assert.equal(st.last?.status, 'ok', JSON.stringify(st.last));
-    assert.ok(has(m, (e) => /Máy chủ phản hồi chậm/.test(e.msg)), 'toast chậm phải được ghi nhận');
-    assert.ok(has(m, (e) => /thử lại/i.test(e.msg)), 'phải thử lại theo chính sách đọc');
+    let m: ReturnType<typeof mark>; let st;
     await resetMockEdit(); await ctl('__edit_toast?text=' + encodeURIComponent('Không thể tải file pdf'));
     m = mark(); st = await runFlow(donFlow('don-h2', { index: 1 }));
     assert.equal(st.last?.status, 'ok', JSON.stringify(st.last));
     assert.ok(fs.readFileSync(files.noticesSeen, 'utf8').includes('Không thể tải file pdf'));
-    ok('don_open h: "Máy chủ phản hồi chậm" → thử lại rồi thành công; "Không thể tải file pdf" → bỏ qua (cosmetic), có trong notices-seen');
+    ok('don_open h: toast chỉ được ghi nhận (notices-seen), không làm hỏng bước');
   }
   // i. ba đường lùi
   {

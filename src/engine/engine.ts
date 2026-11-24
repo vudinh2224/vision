@@ -107,6 +107,9 @@ export async function runFlow(flow: FlowDef, ctx: RunContext, hooks: EngineHooks
       }
     }
     persist();
+    if (results.length > 0 && results.every((x) => x.status === 'skipped_error' || x.status === 'not_run')) {
+      throw new WorkError('foreach_none_ok', `Không đơn nào xử lý được (${results.length} đơn không thành công/chưa chạy). Xem nhật ký phía trên.`, undefined, 'needs_human');
+    }
     return { message: `foreach xong: ${results.filter((x) => x.status === 'ok').length} thành công, ${results.filter((x) => x.status !== 'ok').length} không thành công/chưa chạy.` };
   };
 

@@ -9,8 +9,7 @@ export async function assertNotices(ctx: RunContext): Promise<void> {
   const pick = (c: NoticeClass) => classes.find((x) => x.classification.class === c);
   const session = pick('session'); if (session) throw new SessionExpiredError(`Thông báo hết phiên: ${session.notice.text.slice(0, 120)}`);
   const fatal = pick('fatal'); if (fatal) throw new WorkError('system_fatal', fatal.notice.text, undefined, 'error');
-  const transient = pick('transient'); if (transient) throw new WorkError('notice_transient', transient.notice.text, undefined, 'error');
-  const unknown = pick('unknown'); if (unknown) throw new WorkError('unknown_notice_signal', unknown.notice.text, undefined, 'error');
+  // Toast (transient/unknown/cosmetic) tự biến mất: chỉ được ghi nhật ký (NoticeWatcher đã làm), không làm hỏng bước.
 }
 
 /**
@@ -79,7 +78,6 @@ export async function pollUntil<T>(
     if (!slowReported && Date.now() - start >= ctx.settings.spinnerSlowMs) {
       slowReported = true;
       ctx.log.warn('Máy chủ đang chậm.', undefined, 'work');
-      throw new WorkError('notice_transient', 'Máy chủ đang chậm.', undefined, 'error');
     }
     await ctx.sleep(interval);
   }

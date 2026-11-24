@@ -10,6 +10,16 @@ import type { Settings } from './settings';
  * Mặc định dùng Microsoft Edge có sẵn trên Windows (không phải tải thêm).
  */
 export async function launchBrowser(s: Settings): Promise<BrowserContext> {
+  try { return await launchBrowserRaw(s); } catch (e) {
+    const m = (e as Error).message || '';
+    if (/existing browser session|already in use|ProcessSingleton|profile.*in use/i.test(m)) {
+      throw new Error('Hồ sơ trình duyệt của Vision đang được một cửa sổ Edge khác dùng (có thể là lượt chạy trước hoặc cửa sổ bạn mở tay). Hãy đóng cửa sổ Edge đó (hoặc bấm Dừng trong Vision) rồi chạy lại.');
+    }
+    throw e;
+  }
+}
+
+async function launchBrowserRaw(s: Settings): Promise<BrowserContext> {
   const testing = process.env.QLTA_TEST === '1';
   const testChannel = process.env.QLTA_TEST_CHANNEL;
   const chosen = testing && ['msedge', 'chrome', 'chromium'].includes(String(testChannel)) ? testChannel as Settings['browserChannel'] : s.browserChannel;
