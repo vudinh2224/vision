@@ -56,7 +56,7 @@ export const open_don: StepFn = async (ctx, params) => {
         const menu = ctx.page.locator('.ant-dropdown:not(.ant-dropdown-hidden)');
         await more.hover();
         const opened = await pollUntil(ctx, 'menu của hàng đơn hiện ra', 3000, async () => (await menu.getByText('Xem', { exact: true }).count()) > 0, { intervalMs: 150 }).then(() => true).catch((e) => { if (e instanceof WorkError && e.code === 'timeout') return false; throw e; });
-        if (!opened) { ctx.log.info('Rê chuột chưa mở menu hàng đơn; thử bấm vào biểu tượng ba chấm (chỉ mở menu).'); await more.click(); }
+        if (!opened) { ctx.log.info('Rê chuột chưa mở menu hàng đơn; thử bấm vào biểu tượng ba chấm (chỉ mở menu).'); await safeClick(ctx, more, { allow: ['.anticon-more', '.ant-dropdown-trigger'] }); }
         edit = menu.getByText('Xem', { exact: true });
         await pollUntil(ctx, 'mục "Xem" trong menu hàng đơn', ctx.settings.stepTimeoutMs, async () => (await edit.count()) > 0, { intervalMs: 150 });
       } else {
