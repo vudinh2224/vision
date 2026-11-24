@@ -257,15 +257,20 @@ export const open_menu: StepFn = async (ctx, params) => {
   // Vừa đăng nhập xong, ứng dụng còn ở màn hình "Đang tải dữ liệu…": chưa có menu nào hiện. Chờ menu hiện rồi mới chọn cách đi,
   // nếu không sẽ chọn nhầm cách (hoặc gõ thẳng địa chỉ giữa lúc ứng dụng đang tự xác thực → kẹt ở màn hình tải).
   const bootStart = Date.now();
-  await pollUntil(ctx, 'ứng dụng tải xong menu', 30000, async () => {
+  let noSplashSince = 0;
+  await pollUntil(ctx, 'ứng dụng tải xong menu', 40000, async () => {
     await assertSession(ctx);
-    if ((await ctx.page.locator('aside[aria-label="Menu chính"]:visible, .ant-menu-item:visible').count()) > 0) return true;
+    if ((await ctx.page.locator('aside[aria-label="Menu chính"]:visible').count()) > 0) return true; // menu v3 đã vẽ xong
     const splash = await ctx.page.evaluate(() => /Đang tải dữ liệu/.test(document.body?.innerText || '')).catch(() => false);
-    return !splash && Date.now() - bootStart > 2000; // hết màn hình tải mà vẫn không có menu hiện (menu bị ẩn): đi tiếp, các cách dự phòng sẽ lo
+    if (splash) { noSplashSince = 0; return false; }
+    if (!noSplashSince) noSplashSince = Date.now();
+    // Hết màn hình tải nhưng menu v3 chưa hiện: ứng dụng còn đang dựng giao diện → chờ thêm 10 giây liên tục rồi mới coi là "không có menu v3".
+    return Date.now() - noSplashSince > 10000;
   }, { intervalMs: 300 }).catch((e) => {
-    if (e instanceof WorkError && e.code === 'timeout') { ctx.log.warn('Chờ 30 giây vẫn chưa thấy menu nào hiện; thử các cách điều hướng còn lại.', undefined, 'work'); return; }
+    if (e instanceof WorkError && e.code === 'timeout') { ctx.log.warn('Chờ 40 giây vẫn chưa thấy menu nào hiện; thử các cách điều hướng còn lại.', undefined, 'work'); return; }
     throw e;
   });
+  ctx.log.info(`Điều hướng: sau ${Math.round((Date.now() - bootStart) / 1000)} giây chờ, menu v3 ${(await ctx.page.locator('aside[aria-label="Menu chính"]:visible').count()) > 0 ? 'đã hiện' : 'CHƯA hiện'}.`);
   const strategies = [...new Set([...(remembered ? [remembered] : []), ...ctx.settings.navStrategyOrder])];
   let attempted = 0;
   for (const strategy of strategies) {
