@@ -1,8 +1,8 @@
 {
   "id": "m2a-da-xu-ly",
-  "version": 3,
-  "name": "M2a · Đọc mẫu đơn ĐÃ XỬ LÝ (chỉ đọc, để xem dữ liệu đầy đủ)",
-  "description": "Tab Đã xử lý: chỉ giữ đơn của nền tảng mới (số hiệu TN-…, có bản scan), tối đa 10 đơn; đọc trang Chi tiết bằng nút Xem (không bấm Sửa).",
+  "version": 4,
+  "name": "M2a · Lấy ca ĐÃ XỬ LÝ (đơn TN-, bỏ qua đơn đã lấy)",
+  "description": "Tab Đã xử lý: lấy tối đa 50 đơn nền tảng mới (số hiệu TN-) chưa có trong sổ ca, đọc trang Chi tiết (nút Xem), lưu vào data/cases. Chạy lại nhiều lần để lấy tiếp.",
   "steps": [
     {
       "id": "dang_nhap",
@@ -48,9 +48,10 @@
         "ok": "moi_don"
       },
       "params": {
-        "maxPages": 10,
+        "maxPages": 15,
         "soHieuPrefix": "TN-",
-        "stopAfterKept": 30
+        "stopAfterKept": 60,
+        "boQuaDaLay": true
       }
     },
     {
@@ -61,7 +62,7 @@
         "over": "rows",
         "as": "item",
         "keyOf": "rowKey",
-        "max": 10,
+        "max": 50,
         "steps": [
           "mo_don",
           "doc_don",
@@ -95,7 +96,10 @@
     {
       "id": "luu",
       "action": "luu_ho_so",
-      "label": "Lưu hồ sơ cục bộ"
+      "label": "Lưu hồ sơ cục bộ",
+      "params": {
+        "soCa": true
+      }
     },
     {
       "id": "ve_danh_sach",

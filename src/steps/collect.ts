@@ -91,6 +91,8 @@ export const collect_rows: StepFn = async (ctx, params) => {
   const seen = new Set<string>();
   let page = 1;
   let warned = false;
+  const pre = params.soHieuPrefix ? String(params.soHieuPrefix) : '';
+  const wanted = (r: ParsedRow) => (!pre || r.soHieu.startsWith(pre)) && (!params.boQuaDaLay || !fs.existsSync(path.join(dirs.cases, `${r.rowKey}.json`)));
 
   ctx.vars.truncated = false; // bắt đầu lại từ đầu mỗi lần (kể cả khi bị thử lại sau hết phiên)
   const counters = await readCounters(ctx);
@@ -116,7 +118,7 @@ export const collect_rows: StepFn = async (ctx, params) => {
         }
       }
       ctx.log.info(`Trang ${page}: ${rows.length} hàng (mới ${added}).`);
-      if (params.soHieuPrefix && params.stopAfterKept && all.filter((x) => x.soHieu.startsWith(String(params.soHieuPrefix))).length >= Number(params.stopAfterKept)) { ctx.vars.truncated = true; break; }
+      if (params.stopAfterKept && all.filter(wanted).length >= Number(params.stopAfterKept)) { ctx.vars.truncated = true; break; }
       if (rows.length > 0 && added === 0) {
         ctx.log.warn(`Trang ${page} không có hàng mới – dừng để tránh lặp.`, undefined, 'work');
         break;
@@ -163,10 +165,10 @@ export const collect_rows: StepFn = async (ctx, params) => {
   }
   if (expected !== null && all.length > expected) ctx.log.warn(`Đọc được ${all.length} dòng, lớn hơn bộ đếm tab (${expected}); cần kiểm tra lại giao diện.`, undefined, 'work');
 
-  // Chỉ giữ đơn của nền tảng mới (số hiệu dạng "TN-…", có bản scan); đơn chuyển từ hệ thống cũ có số hiệu khác.
-  if (params.soHieuPrefix) {
-    const pre = String(params.soHieuPrefix); const kept = all.filter((x) => x.soHieu.startsWith(pre));
-    ctx.log.info(`Giữ lại ${kept.length}/${all.length} đơn có số hiệu bắt đầu bằng "${pre}".`);
+  // Chỉ giữ đơn của nền tảng mới (số hiệu "TN-…", có bản scan) và chưa có trong sổ ca (data/cases) khi được yêu cầu.
+  if (pre || params.boQuaDaLay) {
+    const kept = all.filter(wanted);
+    ctx.log.info(`Giữ lại ${kept.length}/${all.length} đơn${pre ? ` có số hiệu bắt đầu bằng "${pre}"` : ''}${params.boQuaDaLay ? ', chưa có trong sổ ca' : ''}.`);
     all.length = 0; all.push(...kept); ctx.vars.rows = all; ctx.vars.rowCount = all.length;
   }
 

@@ -1,0 +1,110 @@
+{
+  "id": "m2a-dang-xu-ly",
+  "version": 1,
+  "name": "M2a · Lấy ca ĐANG XỬ LÝ (đơn TN-, bỏ qua đơn đã lấy)",
+  "description": "Tab Đang xử lý: lấy tối đa 50 đơn nền tảng mới (TN-) chưa có trong sổ ca, đọc trang Chi tiết (nút Xem), lưu vào data/cases.",
+  "steps": [
+    {
+      "id": "dang_nhap",
+      "action": "login",
+      "label": "Đăng nhập",
+      "next": {
+        "ok": "mo_danh_sach"
+      }
+    },
+    {
+      "id": "mo_danh_sach",
+      "action": "open_menu",
+      "label": "Mở danh sách Đơn đề nghị GĐT/TT",
+      "params": {
+        "route": "quan-ly-don/danh-sach-don",
+        "path": [
+          "Đơn - HCTP",
+          "Tiếp nhận & thụ lý",
+          "Quản lý đơn",
+          "Đơn đề nghị GĐT/TT"
+        ]
+      },
+      "next": {
+        "ok": "chon_tab"
+      }
+    },
+    {
+      "id": "chon_tab",
+      "action": "select_tab",
+      "label": "Chọn tab Chờ xử lý",
+      "params": {
+        "tab": "dang-xu-ly"
+      },
+      "next": {
+        "ok": "doc_danh_sach"
+      }
+    },
+    {
+      "id": "doc_danh_sach",
+      "action": "collect_rows",
+      "label": "Đọc danh sách",
+      "next": {
+        "ok": "moi_don"
+      },
+      "params": {
+        "maxPages": 15,
+        "soHieuPrefix": "TN-",
+        "stopAfterKept": 60,
+        "boQuaDaLay": true
+      }
+    },
+    {
+      "id": "moi_don",
+      "action": "foreach",
+      "label": "Với mỗi đơn (đổi 'max' để tăng số đơn)",
+      "params": {
+        "over": "rows",
+        "as": "item",
+        "keyOf": "rowKey",
+        "max": 50,
+        "steps": [
+          "mo_don",
+          "doc_don",
+          "doc_lien_quan",
+          "luu",
+          "ve_danh_sach"
+        ]
+      },
+      "next": {
+        "ok": null
+      }
+    },
+    {
+      "id": "mo_don",
+      "action": "open_don",
+      "label": "Mở đơn bằng nút Sửa (chỉ đọc)",
+      "params": {
+        "mode": "view"
+      }
+    },
+    {
+      "id": "doc_don",
+      "action": "read_don",
+      "label": "Đọc trang sửa đơn"
+    },
+    {
+      "id": "doc_lien_quan",
+      "action": "read_related",
+      "label": "Đọc 3 bảng liên quan"
+    },
+    {
+      "id": "luu",
+      "action": "luu_ho_so",
+      "label": "Lưu hồ sơ cục bộ",
+      "params": {
+        "soCa": true
+      }
+    },
+    {
+      "id": "ve_danh_sach",
+      "action": "back_to_list",
+      "label": "Quay lại danh sách"
+    }
+  ]
+}

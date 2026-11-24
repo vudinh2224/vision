@@ -7,7 +7,7 @@ import { PHIEN_BAN_BO_DOC } from './don_read';
 const safeUrl = (u: string) => { try { const x = new URL(u); return x.origin + x.pathname; } catch { return ''; } };
 
 /** Ghi hồ sơ đã đọc của một đơn thành file JSON CỤC BỘ (data/runs/<runId>/don/<uuid>.json). Không gửi đi đâu. */
-export const luu_ho_so: StepFn = async (ctx) => {
+export const luu_ho_so: StepFn = async (ctx, params) => {
   const don = ctx.vars.don; const lq = ctx.vars.lienQuan;
   if (!don || !don.urlDonId) throw new WorkError('no_don', 'Chưa có dữ liệu đơn để lưu hồ sơ (cần read_don trước).', undefined, 'error');
   const dir = path.join(dirs.runs, ctx.runId, 'don'); fs.mkdirSync(dir, { recursive: true });
@@ -18,6 +18,11 @@ export const luu_ho_so: StepFn = async (ctx) => {
     thongBaoHeThongGapKhiDoc: ctx.watcher.recentNotices?.() ?? [],
   };
   fs.writeFileSync(path.join(dir, `${don.urlDonId}.json`), JSON.stringify(record, null, 2));
+  // Sổ ca: bản lưu chung theo mã đơn (data/cases/<uuid>.json) để lần sau bỏ qua đơn đã lấy; dùng để học quy tắc.
+  if (params.soCa) {
+    fs.mkdirSync(dirs.cases, { recursive: true });
+    fs.writeFileSync(path.join(dirs.cases, `${don.urlDonId}.json`), JSON.stringify({ ...record, soCa: { tab: ctx.vars.openedDon?.tab ?? null, laySauTuRun: ctx.runId } }, null, 2));
+  }
   // tóm tắt KHÔNG chứa họ tên/địa chỉ: dùng cho tab Kết quả
   const sumFile = path.join(dirs.runs, ctx.runId, 'don-summary.json');
   let sum: any[] = []; try { sum = JSON.parse(fs.readFileSync(sumFile, 'utf8')); } catch { sum = []; }
