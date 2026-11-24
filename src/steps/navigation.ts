@@ -254,11 +254,23 @@ export const open_menu: StepFn = async (ctx, params) => {
   let memory: Record<string, { strategy: string; failures?: number }> = {};
   try { memory = JSON.parse(fs.readFileSync(files.navMemory, 'utf8')); } catch { /* chưa có memory */ }
   const remembered = memory[route]?.strategy;
+  // Vừa đăng nhập xong, ứng dụng còn ở màn hình "Đang tải dữ liệu…": chưa có menu nào hiện. Chờ menu hiện rồi mới chọn cách đi,
+  // nếu không sẽ chọn nhầm cách (hoặc gõ thẳng địa chỉ giữa lúc ứng dụng đang tự xác thực → kẹt ở màn hình tải).
+  const bootStart = Date.now();
+  await pollUntil(ctx, 'ứng dụng tải xong menu', 30000, async () => {
+    await assertSession(ctx);
+    if ((await ctx.page.locator('aside[aria-label="Menu chính"]:visible, .ant-menu-item:visible').count()) > 0) return true;
+    const splash = await ctx.page.evaluate(() => /Đang tải dữ liệu/.test(document.body?.innerText || '')).catch(() => false);
+    return !splash && Date.now() - bootStart > 2000; // hết màn hình tải mà vẫn không có menu hiện (menu bị ẩn): đi tiếp, các cách dự phòng sẽ lo
+  }, { intervalMs: 300 }).catch((e) => {
+    if (e instanceof WorkError && e.code === 'timeout') { ctx.log.warn('Chờ 30 giây vẫn chưa thấy menu nào hiện; thử các cách điều hướng còn lại.', undefined, 'work'); return; }
+    throw e;
+  });
   const strategies = [...new Set([...(remembered ? [remembered] : []), ...ctx.settings.navStrategyOrder])];
   let attempted = 0;
   for (const strategy of strategies) {
     const applicable = strategy === 'menu_v3' ? (await ctx.page.locator('aside[aria-label="Menu chính"]:visible').count()) > 0
-      : strategy === 'antd_menu' ? (await ctx.page.locator('.ant-menu-item').count()) > 0
+      : strategy === 'antd_menu' ? (await ctx.page.locator('.ant-menu-item').count()) > 0 && (await ctx.page.locator('aside[aria-label="Menu chính"]:visible').count()) === 0
       : strategy === 'search_box' ? (await ctx.page.locator('input[placeholder^="Tìm trong menu"]:visible').count()) > 0 : true;
     if (!applicable) { ctx.log.debug(`Điều hướng: bỏ qua ${strategy} vì không áp dụng được.`); continue; }
     if (strategy === remembered) ctx.log.info(`Điều hướng: dùng lại chiến lược đã nhớ (${strategy}).`);
