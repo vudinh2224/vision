@@ -53,10 +53,15 @@ export function parseDon(raw: RawPage): { outcome: 'ok' | 'unsupported_form'; fo
   // người đứng đơn: nhóm nguoiLienQuan_dsNguoiDungDon_<i>_*
   const nguoiDungDon: any[] = [];
   for (let i = 0; get(`nguoiLienQuan_dsNguoiDungDon_${i}_tenDoiTuongLienQuan`); i++) {
-    const p = `nguoiLienQuan_dsNguoiDungDon_${i}_`; const t = chuanHoaTen(val(`${p}tenDoiTuongLienQuan`));
+    const p = `nguoiLienQuan_dsNguoiDungDon_${i}_`;
+    const pieces = String(val(`${p}tenDoiTuongLienQuan`) ?? '').split(/\s*[,;]\s*/).filter(Boolean);
+    if (pieces.length > 1) canhBao.push(`người đứng đơn #${i + 1}: ô tên chứa ${pieces.length} người (cách nhau bằng dấu phẩy), đã tách riêng.`);
+    for (const piece of pieces.length ? pieces : ['']) {
+    const t = chuanHoaTen(piece);
     canhBao.push(...t.canhBao.map((c) => `người đứng đơn #${i + 1}: ${c}`));
     nguoiDungDon.push({ tuCach: text(`${p}loaiConNguoi`), loaiDoiTuong: radio(`${p}loaiDoiTuong`)?.label ?? null, hoTenGoc: t.hoTenGoc, hoTenChuanHoa: t.hoTenChuanHoa, khoaSoSanh: t.khoaSoSanh, daiDienUyQuyenCho: t.daiDienUyQuyenCho, gioiTinh: text(`${p}gioiTinh`), coNamSinh: !!val(`${p}ngaySinh`), coCccd: !!val(`${p}soCccd`), coSoDienThoai: !!val(`${p}sdt`) });
     truong++;
+    }
   }
 
   const thamGia = (heading: RegExp): NguoiThamGia[] => {
@@ -69,7 +74,7 @@ export function parseDon(raw: RawPage): { outcome: 'ok' | 'unsupported_form'; fo
   const don: any = {
     loaiForm,
     tieuDe: { loaiHinhDon, maDon, nguoiDungDonTieuDe: nguoiTieuDe },
-    thanhTienTrinh: { tomTatKetQuaDaLuu: daXuLyText, daXuLy: !!daXuLyText },
+    thanhTienTrinh: { tomTatKetQuaDaLuu: daXuLyText, daXuLy: !!daXuLyText && !/^chưa/i.test(daXuLyText) },
     thongTinChung: {
       hinhThucNhan: text('thongTinChiTietDon_hinhThucNhan'), soHieuDon: val('thongTinChiTietDon_soHieuDon'),
       ngayTiepNhan: parseNgay(val('thongTinChiTietDon_ngayTiepNhan')), ngayLamDon: parseNgay(val('thongTinChiTietDon_ngayLamDon')),
