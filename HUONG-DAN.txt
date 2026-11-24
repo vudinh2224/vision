@@ -140,3 +140,8 @@ MỤC: ĐỌC ĐƠN VÀ LƯU HỒ SƠ (flow "M2a · Đọc từng đơn Chờ x�
 - Loại đơn chưa hỗ trợ (không phải GĐT/TT hay khiếu nại tố cáo trong tố tụng) bị bỏ qua và ghi vào nhật ký. Đơn lỗi một lần không làm hỏng cả lượt; 3 đơn lỗi liên tiếp thì lượt chạy tạm dừng ở trạng thái "cần can thiệp".
 - Bộ chặn chỉ-đọc (readOnlyGuard) luôn bật; không có nút tắt trong giao diện.
 - Kiểm thử: npm run test:e2e:group -- don_read don_related m2a_flow   (và npm run test:watch cho kiểm thử đơn vị).
+
+--- Cập nhật: thông báo dạng toast và mở trình duyệt ---
+- Thông báo dạng toast (tự biến mất) chỉ được GHI vào nhật ký và data/notices-seen.jsonl; Vision không dừng, không thử lại, không bỏ qua đơn vì toast. Chỉ hết phiên đăng nhập, lỗi nghiêm trọng, hoặc hộp thoại cần bấm mới được xử lý.
+- Nếu không đơn nào xử lý được, lượt chạy báo "CẦN CAN THIỆP" thay vì "HOÀN THÀNH".
+- Nếu hồ sơ trình duyệt của Vision đang mở ở một cửa sổ Edge khác, Vision báo lỗi tiếng Việt: hãy đóng cửa sổ đó rồi chạy lại. (Nếu bật "giữ trình duyệt mở sau khi chạy" trong Cài đặt, các lượt sau dùng lại chính cửa sổ đó.)
