@@ -10,10 +10,13 @@ export const open_don: StepFn = async (ctx, params) => {
   const rows = Array.isArray(ctx.vars.rows) ? ctx.vars.rows : [];
   const wanted = params.rowKey ? String(params.rowKey) : params.index !== undefined ? rows[Number(params.index)]?.rowKey : params.maDon !== undefined ? rows.find((x: any) => x.maDon === String(params.maDon))?.rowKey : ctx.vars.item?.rowKey;
   if (!wanted) return { outcome: 'not_found', message: 'Không xác định được đơn cần mở.' };
+  // mode=view: mở trang CHI TIẾT (nút "Xem"), dùng cho đơn đã hoàn thành để không đụng vào nút Sửa.
+  const view = params.mode === 'view'; const pageKind = view ? 'chi-tiet' : 'them-moi';
   const waitEditForm = async () => pollUntil(ctx, 'trang chỉnh sửa đơn tải xong', ctx.settings.stepTimeoutMs, async () => {
     await assertNotices(ctx); await assertSession(ctx);
-    const okUrl = new URL(ctx.page.url()).pathname.endsWith(`/qla/quan-ly-don/them-moi/${wanted}`);
+    const okUrl = new URL(ctx.page.url()).pathname.endsWith(`/qla/quan-ly-don/${pageKind}/${wanted}`);
     if (!okUrl || (await ctx.page.locator('[id="thongTinChiTietDon_nguoiGuiDon"], [id="thongTinChiTietDon_soHieuDon"]').count()) === 0) return false;
+    if (view) return ctx.page.evaluate(() => (document.querySelector('.htd-buoc__phu')?.textContent || '').trim().length > 0).catch(() => false); // trang xem: thanh tiến trình có dòng tóm tắt
     // Dữ liệu đã nạp khi tiêu đề trang có "Mã đơn: <số>". Không đòi hết mọi vòng xoay: khung xem PDF có thể quay mãi/báo "Không thể tải file".
     return ctx.page.evaluate(() => /Mã đơn:\s*\S+/.test(document.body?.innerText || '')).catch(() => false);
   });
@@ -24,7 +27,7 @@ export const open_don: StepFn = async (ctx, params) => {
     await back_to_list(ctx, {}, { id: 'open_don_back', action: 'back_to_list' });
   }
   // Được thử lại khi đang ở đúng trang sửa của đơn này (vd trang tải lỗi tạm thời): tải lại trang, không tìm lại hàng trong danh sách.
-  if (new URL(ctx.page.url()).pathname.endsWith(`/qla/quan-ly-don/them-moi/${wanted}`)) {
+  if (new URL(ctx.page.url()).pathname.endsWith(`/qla/quan-ly-don/${pageKind}/${wanted}`)) {
     ctx.log.info('Đang ở trang sửa của đơn này; tải lại trang để mở lại.');
     await ctx.page.reload({ waitUntil: 'domcontentloaded' });
     await waitEditForm();
@@ -45,8 +48,9 @@ export const open_don: StepFn = async (ctx, params) => {
     if (await row.count()) {
       const tab = await sc.locator('.ant-tabs-tab-active').getAttribute('data-node-key') || 'cho-xu-ly';
       ctx.vars.openedDon = { rowKey: wanted, tab, page: await pageNumber(ctx), index: params.index ?? rows.findIndex((x: any) => x.rowKey === wanted) };
-      const edit = row.locator('button[aria-label="Sửa đơn"]'); if (!(await edit.count())) return { outcome: 'not_found', message: 'Không thấy nút Sửa đơn.' };
-      await safeClick(ctx, edit, { allow: ['Sửa đơn'] });
+      const edit = view ? row.getByRole('button', { name: 'Xem', exact: true }) : row.locator('button[aria-label="Sửa đơn"]');
+      if (!(await edit.count())) return { outcome: 'not_found', message: view ? 'Không thấy nút Xem.' : 'Không thấy nút Sửa đơn.' };
+      await safeClick(ctx, edit.first(), { allow: [view ? 'Xem' : 'Sửa đơn'] });
       await waitEditForm();
       return { message: `Đã mở đơn ${wanted}.` };
     }

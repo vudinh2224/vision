@@ -1,8 +1,8 @@
 {
   "id": "m2a-da-xu-ly",
-  "version": 1,
+  "version": 2,
   "name": "M2a · Đọc mẫu đơn ĐÃ XỬ LÝ (chỉ đọc, để xem dữ liệu đầy đủ)",
-  "description": "Giống M2a nhưng ở tab Đã xử lý (đơn đã có dữ liệu đầy đủ). Đăng nhập → danh sách → tab Đã xử lý → với mỗi đơn (tối đa 'max' đơn, mặc định 3): mở đơn → đọc → đọc bảng liên quan → lưu hồ sơ → quay lại danh sách. KHÔNG bấm Lưu/Gửi/Chuyển; không thay đổi dữ liệu.",
+  "description": "Tab Đã xử lý: chỉ đọc trang Chi tiết (nút Xem, không bấm Sửa) của tối đa 10 đơn đầu trang 1 (30 đơn). KHÔNG đọc cả 4000+ đơn.",
   "steps": [
     {
       "id": "dang_nhap",
@@ -46,6 +46,9 @@
       "label": "Đọc danh sách",
       "next": {
         "ok": "moi_don"
+      },
+      "params": {
+        "maxPages": 1
       }
     },
     {
@@ -56,7 +59,7 @@
         "over": "rows",
         "as": "item",
         "keyOf": "rowKey",
-        "max": 5,
+        "max": 10,
         "steps": [
           "mo_don",
           "doc_don",
@@ -72,7 +75,10 @@
     {
       "id": "mo_don",
       "action": "open_don",
-      "label": "Mở đơn bằng nút Sửa (chỉ đọc)"
+      "label": "Mở đơn bằng nút Sửa (chỉ đọc)",
+      "params": {
+        "mode": "view"
+      }
     },
     {
       "id": "doc_don",
