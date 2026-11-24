@@ -1,0 +1,17 @@
+{
+  "id": "m2a-doc-tung-don", "version": 1,
+  "name": "M2a · Đọc từng đơn Chờ xử lý (chỉ đọc, lưu hồ sơ cục bộ)",
+  "description": "Đăng nhập → mở danh sách → tab Chờ xử lý → với mỗi đơn (tối đa 'max' đơn, mặc định 3): mở đơn → đọc → đọc bảng liên quan → lưu hồ sơ → quay lại danh sách. KHÔNG bấm Lưu/Gửi/Chuyển; không thay đổi dữ liệu.",
+  "steps": [
+    { "id": "dang_nhap", "action": "login", "label": "Đăng nhập", "next": { "ok": "mo_danh_sach" } },
+    { "id": "mo_danh_sach", "action": "open_menu", "label": "Mở danh sách Đơn đề nghị GĐT/TT", "params": { "route": "quan-ly-don/danh-sach-don", "path": ["Đơn - HCTP", "Tiếp nhận & thụ lý", "Quản lý đơn", "Đơn đề nghị GĐT/TT"] }, "next": { "ok": "chon_tab" } },
+    { "id": "chon_tab", "action": "select_tab", "label": "Chọn tab Chờ xử lý", "params": { "tab": "cho-xu-ly" }, "next": { "ok": "doc_danh_sach" } },
+    { "id": "doc_danh_sach", "action": "collect_rows", "label": "Đọc danh sách", "next": { "ok": "moi_don" } },
+    { "id": "moi_don", "action": "foreach", "label": "Với mỗi đơn (đổi 'max' để tăng số đơn)", "params": { "over": "rows", "as": "item", "keyOf": "rowKey", "max": 3, "steps": ["mo_don", "doc_don", "doc_lien_quan", "luu", "ve_danh_sach"] }, "next": { "ok": null } },
+    { "id": "mo_don", "action": "open_don", "label": "Mở đơn bằng nút Sửa (chỉ đọc)" },
+    { "id": "doc_don", "action": "read_don", "label": "Đọc trang sửa đơn" },
+    { "id": "doc_lien_quan", "action": "read_related", "label": "Đọc 3 bảng liên quan" },
+    { "id": "luu", "action": "luu_ho_so", "label": "Lưu hồ sơ cục bộ" },
+    { "id": "ve_danh_sach", "action": "back_to_list", "label": "Quay lại danh sách" }
+  ]
+}

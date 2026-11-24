@@ -1,0 +1,127 @@
+import crypto from 'node:crypto';
+import type { Page } from 'playwright';
+import { WorkError, type RunContext, type StepFn } from '../engine/types';
+import { chuanHoaTen } from '../util/ten';
+import { PAGE_DUMP_JS, type RawField, type RawPage } from './don_dom';
+
+export const PHIEN_BAN_BO_DOC = 'don-read/1';
+
+export interface Ngay { iso: string | null; raw: string }
+export const parseNgay = (raw: string | null | undefined): Ngay | null => {
+  const s = (raw ?? '').trim(); if (!s || s === '-') return null;
+  const m = /(\d{1,2})\/(\d{1,2})\/(\d{4})/.exec(s);
+  return { iso: m ? `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}` : null, raw: s };
+};
+
+export type LoaiForm = 'gdt_tt' | 'khieu_nai_to_cao';
+export interface NguoiThamGia { hoTenGoc: string; hoTenChuanHoa: string; khoaSoSanh: string; daiDienUyQuyenCho: string | null; coNamSinh: boolean }
+
+const fold = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'd').toLowerCase();
+
+export async function dumpPage(page: Page): Promise<RawPage> {
+  return (await page.evaluate(PAGE_DUMP_JS)) as RawPage;
+}
+
+/** Phân tích dữ liệu thô của trang sửa đơn thành đối tượng có cấu trúc. Hàm thuần: kiểm thử trực tiếp trên fixture. */
+export function parseDon(raw: RawPage): { outcome: 'ok' | 'unsupported_form'; formName: string; don?: any; soTruong: number } {
+  const canhBao: string[] = [];
+  const m = /Chỉnh sửa\s+(.+?)\s+-\s+Mã đơn:\s*(\S+)\s+-\s+Người đứng đơn:\s*(.*)$/.exec(raw.title);
+  const loaiHinhDon = m?.[1] ?? null; const maDon = m?.[2] ?? null; const nguoiTieuDe = m?.[3] ?? null;
+  const f = raw.fields; let truong = 0;
+  const get = (id: string): RawField | undefined => f[id];
+  const text = (id: string): string | null => { const x = get(id); if (!x) return null; const v = (x.shown ?? x.value ?? '').trim(); return v ? v : null; };
+  const val = (id: string): string | null => { const x = get(id); if (!x) return null; const v = (x.value ?? '').trim(); return v ? v : null; };
+  const checked = (id: string): boolean | null => { const x = get(id); return x ? x.checked : null; };
+  const radio = (name: string) => { const list = raw.radiosByName[name] ?? get(name)?.radios ?? null; if (!list) return null; const on = list.find((r) => r.checked); return { value: on?.value ?? null, label: on?.label ?? null, heThongGoiYRaw: list.find((r) => r.labelChecked && !r.checked)?.value ?? null }; };
+
+  let loaiForm: LoaiForm | null = null;
+  if (loaiHinhDon) { const k = fold(loaiHinhDon); if (/gdt/.test(k)) loaiForm = 'gdt_tt'; else if (/khieu nai/.test(k) && /to cao/.test(k)) loaiForm = 'khieu_nai_to_cao'; }
+  if (!loaiForm) return { outcome: 'unsupported_form', formName: loaiHinhDon ?? '(không đọc được tiêu đề)', soTruong: 0 };
+
+  const need = (id: string) => { if (!get(id)) canhBao.push(`không thấy trường ${id}`); else truong++; };
+  const common = ['hinhThucNhan', 'soHieuDon', 'ngayTiepNhan', 'ngayLamDon', 'nguoiGuiDon', 'noiDung'].map((x) => `thongTinChiTietDon_${x}`);
+  const banAnIds = ['loaiQdBa', 'soBanAnQd', 'ngayBanAnQd'].map((x) => `thongTinBanAn_${x}`);
+  const xuLyIds = ['noiChuyenDen'].map((x) => `thongTinChuyenDonVO_${x}`);
+  [...common, ...banAnIds, ...xuLyIds].forEach(need);
+  if (loaiForm === 'gdt_tt') ['thongTinBanAn_capXetXu', 'thongTinBanAn_thuTucGiaiQuyet'].forEach(need);
+  else ['thongTinBanAn_loaiDonKNTC', 'thongTinBanAn_lanGiaiQuyetKhieuNai'].forEach(need);
+
+  const noiDungRaw = get('thongTinChiTietDon_noiDung')?.value ?? '';
+  const daXuLyText = raw.saved.find((s) => s && !/^dự kiến$/i.test(s)) ?? null;
+  const dia = (p: string) => ({ tinh: text(`thongTinChiTietDon_${p}_tenTinh`) ?? text(`thongTinChiTietDon_${p}_maTinh`), huyen: text(`thongTinChiTietDon_${p}_tenHuyen`), xa: text(`thongTinChiTietDon_${p}_tenXa`) ?? text(`thongTinChiTietDon_${p}_maXa`), chiTiet: val(`thongTinChiTietDon_${p}_diaChi`) });
+
+  // người đứng đơn: nhóm nguoiLienQuan_dsNguoiDungDon_<i>_*
+  const nguoiDungDon: any[] = [];
+  for (let i = 0; get(`nguoiLienQuan_dsNguoiDungDon_${i}_tenDoiTuongLienQuan`); i++) {
+    const p = `nguoiLienQuan_dsNguoiDungDon_${i}_`; const t = chuanHoaTen(val(`${p}tenDoiTuongLienQuan`));
+    canhBao.push(...t.canhBao.map((c) => `người đứng đơn #${i + 1}: ${c}`));
+    nguoiDungDon.push({ tuCach: text(`${p}loaiConNguoi`), loaiDoiTuong: radio(`${p}loaiDoiTuong`)?.label ?? null, hoTenGoc: t.hoTenGoc, hoTenChuanHoa: t.hoTenChuanHoa, khoaSoSanh: t.khoaSoSanh, daiDienUyQuyenCho: t.daiDienUyQuyenCho, gioiTinh: text(`${p}gioiTinh`), coNamSinh: !!val(`${p}ngaySinh`), coCccd: !!val(`${p}soCccd`), coSoDienThoai: !!val(`${p}sdt`) });
+    truong++;
+  }
+
+  const thamGia = (heading: RegExp): NguoiThamGia[] => {
+    const t = raw.tables.find((x) => x.header[1] === 'Họ và tên' && x.header[2] === 'Năm sinh' && x.heading && heading.test(x.heading));
+    if (!t) return [];
+    return t.rows.map((r) => { const c = chuanHoaTen(r.cells[1]?.text ?? ''); return { hoTenGoc: c.hoTenGoc, hoTenChuanHoa: c.hoTenChuanHoa, khoaSoSanh: c.khoaSoSanh, daiDienUyQuyenCho: c.daiDienUyQuyenCho, coNamSinh: !!(r.cells[2]?.text ?? '').replace(/-/g, '').trim() }; }).filter((x) => x.hoTenGoc && !/chưa có dữ liệu/i.test(x.hoTenGoc));
+  };
+
+  const thoiHan = radio('thongTinBanAn_coThoiHanKN');
+  const don: any = {
+    loaiForm,
+    tieuDe: { loaiHinhDon, maDon, nguoiDungDonTieuDe: nguoiTieuDe },
+    thanhTienTrinh: { tomTatKetQuaDaLuu: daXuLyText, daXuLy: !!daXuLyText },
+    thongTinChung: {
+      hinhThucNhan: text('thongTinChiTietDon_hinhThucNhan'), soHieuDon: val('thongTinChiTietDon_soHieuDon'),
+      ngayTiepNhan: parseNgay(val('thongTinChiTietDon_ngayTiepNhan')), ngayLamDon: parseNgay(val('thongTinChiTietDon_ngayLamDon')),
+      maBiThu: val('thongTinChiTietDon_maBiThu'), ngayTheoDauBuuDien: parseNgay(val('thongTinChiTietDon_ngayTheoDauBuuDien')),
+      nguoiGuiDon: val('thongTinChiTietDon_nguoiGuiDon'), coSoDienThoaiNguoiGui: !!val('thongTinChiTietDon_soDienThoaiNguoiGui'),
+      diaChiBiThu: dia('diaChiBiThu'), diaChiLienLac: dia('diaChiLienLac'),
+      hinhThucDon: loaiHinhDon, thuTucGiaiQuyet: text('thongTinBanAn_thuTucGiaiQuyet'),
+    },
+    noiDung: { doDai: noiDungRaw.length, co: noiDungRaw.trim().length > 0, hashSha256: noiDungRaw ? crypto.createHash('sha256').update(noiDungRaw).digest('hex') : null },
+    ghiChu: val('thongTinChiTietDon_ghiChu'),
+    nguoiDungDon,
+    xuLy: {
+      noiChuyenDen: text('thongTinChuyenDonVO_noiChuyenDen'), donViChuyenDenNoiBo: text('thongTinChuyenDonVO_maDonViChuyenDenNoiBo') ?? val('thongTinChuyenDonVO_donViChuyenDenNoiBo'),
+      trangThaiDon: text('thongTinChuyenDonVO_trangThaiDon'), trangThaiThuLyDon: text('thongTinChuyenDonVO_trangThaiThuLyDon'), lyDoTraLaiDon: text('thongTinChuyenDonVO_lyDoTraLaiDon'),
+      isXinHoanThiHanhAn: checked('thongTinChuyenDonVO_isXinHoanThiHanhAn'), coNoiDungToCao: checked('thongTinChuyenDonVO_coNoiDungToCao'), yKienChiDao: text('thongTinChiTietDon_yKienChiDao'),
+    },
+    nguoiThamGiaToTung: { nguyenDon: thamGia(/^Nguyên đơn/), biDon: thamGia(/^Bị đơn/), nguoiCoQuyenLoiNghiaVu: thamGia(/^Người có quyền lợi/) },
+    canhBao,
+  };
+  const toa = text('thongTinBanAn_maToaXetXu') ?? val('thongTinBanAn_tenToaXetXu');
+  if (loaiForm === 'gdt_tt') {
+    don.banAn = {
+      loaiQdBa: text('thongTinBanAn_loaiQdBa'), loaiAn: text('thongTinChuyenDonVO_loaiVuAn'), soBanAnQd: val('thongTinBanAn_soBanAnQd'), ngayBanAnQd: parseNgay(val('thongTinBanAn_ngayBanAnQd')),
+      toaXetXu: toa, capXetXu: text('thongTinBanAn_capXetXu'),
+      coThoiHanKN: thoiHan ? { value: thoiHan.value, label: thoiHan.label, heThongGoiYRaw: thoiHan.heThongGoiYRaw } : null,
+      hanKhangNghiHienThi: raw.hanKhangNghi, idDonTrung: val('thongTinBanAn_idDonTrung'), thongTinDonTrung: val('thongTinBanAn_thongTinDonTrung'),
+    };
+  } else {
+    const lan = radio('thongTinBanAn_lanGiaiQuyetKhieuNai'); const loai = radio('thongTinBanAn_loaiDonKNTC');
+    don.khieuNai = {
+      loaiBaQd: text('thongTinBanAn_loaiQdBa'), loaiAn: text('thongTinChuyenDonVO_loaiVuAn'), loaiDonKNTC: loai ? { value: loai.value, label: loai.label } : null,
+      lanGiaiQuyetKhieuNai: lan ? { value: lan.value, label: lan.label } : null, isKhieuNaiToCaoHanhVi: checked('thongTinBanAn_isKhieuNaiToCaoHanhVi'),
+      soQuyetDinh: val('thongTinBanAn_soBanAnQd'), ngayQuyetDinh: parseNgay(val('thongTinBanAn_ngayBanAnQd')), toaRaQuyetDinh: toa,
+      idDonTrung: val('thongTinBanAn_idDonTrung'), thongTinDonTrung: val('thongTinBanAn_thongTinDonTrung'),
+    };
+  }
+  return { outcome: 'ok', formName: loaiHinhDon ?? '', don, soTruong: truong };
+}
+
+const urlDonId = (page: Page) => /\/(?:them-moi|chi-tiet)\/([\w-]+)/.exec(new URL(page.url()).pathname)?.[1] ?? null;
+
+export const read_don: StepFn = async (ctx: RunContext) => {
+  const raw = await dumpPage(ctx.page);
+  if (!raw.title && Object.keys(raw.fields).length === 0) throw new WorkError('not_edit_page', 'Trang hiện tại không phải trang sửa đơn (không thấy tiêu đề và các ô thông tin).', undefined, 'error');
+  const r = parseDon(raw);
+  if (r.outcome === 'unsupported_form') {
+    ctx.log.warn(`Loại đơn chưa hỗ trợ: "${r.formName}". Bỏ qua đơn này.`, undefined, 'work');
+    return { outcome: 'unsupported_form', message: `Loại đơn chưa hỗ trợ: ${r.formName}` };
+  }
+  const don = r.don; don.urlDonId = urlDonId(ctx.page);
+  for (const w of don.canhBao) ctx.log.warn(`Đơn ${don.tieuDe.maDon}: ${w}`, undefined, 'work');
+  ctx.vars.don = don;
+  ctx.log.info(`Đã đọc đơn ${don.tieuDe.maDon} (${don.loaiForm}): ${r.soTruong} trường, ${don.canhBao.length} cảnh báo.`);
+  return { message: `Đã đọc đơn ${don.tieuDe.maDon} (${don.loaiForm}): ${r.soTruong} trường, ${don.canhBao.length} cảnh báo.` };
+};

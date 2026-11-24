@@ -150,7 +150,8 @@ export function startServer(preferredPort = 4747): Promise<{ port: number; url: 
         if (!fs.existsSync(files.lastRun)) return json(res, 200, null);
         const last = JSON.parse(fs.readFileSync(files.lastRun, 'utf8'));
         const itemFile = last.runId ? path.join(dirs.runs, last.runId, 'items.json') : '';
-        return json(res, 200, { ...last, items: itemFile && fs.existsSync(itemFile) ? JSON.parse(fs.readFileSync(itemFile, 'utf8')) : [] });
+        const sumFile = last.runId ? path.join(dirs.runs, last.runId, 'don-summary.json') : '';
+        return json(res, 200, { ...last, items: itemFile && fs.existsSync(itemFile) ? JSON.parse(fs.readFileSync(itemFile, 'utf8')) : [], donSummary: sumFile && fs.existsSync(sumFile) ? JSON.parse(fs.readFileSync(sumFile, 'utf8')) : [] });
       }
       if (p === '/api/open-data' && req.method === 'POST') {
         const body = JSON.parse((await readBody(req)) || '{}') as { what?: string };

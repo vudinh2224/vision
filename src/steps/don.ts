@@ -6,14 +6,21 @@ import { open_menu, select_tab } from './navigation';
 const pageNumber = async (ctx: Parameters<StepFn>[0]) => Number(await (await scope(ctx)).locator('.ant-pagination-item-active').innerText().catch(() => '1')) || 1;
 
 export const open_don: StepFn = async (ctx, params) => {
+  if (!ctx.settings.readOnlyGuard) throw new WorkError('guard_off', 'Bộ chặn chỉ-đọc (readOnlyGuard) đang tắt; quy trình đọc đơn từ chối chạy.', undefined, 'error');
   const rows = Array.isArray(ctx.vars.rows) ? ctx.vars.rows : [];
-  const wanted = params.rowKey ? String(params.rowKey) : params.index !== undefined ? rows[Number(params.index)]?.rowKey : rows.find((x: any) => x.maDon === String(params.maDon))?.rowKey;
+  const wanted = params.rowKey ? String(params.rowKey) : params.index !== undefined ? rows[Number(params.index)]?.rowKey : params.maDon !== undefined ? rows.find((x: any) => x.maDon === String(params.maDon))?.rowKey : ctx.vars.item?.rowKey;
   if (!wanted) return { outcome: 'not_found', message: 'Không xác định được đơn cần mở.' };
   const waitEditForm = async () => pollUntil(ctx, 'trang chỉnh sửa đơn tải xong', ctx.settings.stepTimeoutMs, async () => {
     await assertNotices(ctx); await assertSession(ctx);
     const okUrl = new URL(ctx.page.url()).pathname.endsWith(`/qla/quan-ly-don/them-moi/${wanted}`);
     return okUrl && (await ctx.page.locator('[id="thongTinChiTietDon_nguoiGuiDon"], [id="thongTinChiTietDon_soHieuDon"]').count()) > 0 && (await ctx.page.locator('.ant-spin-spinning:visible').count()) === 0;
   });
+  // Đang ở trang sửa/chi tiết của đơn KHÁC (item trước bị bỏ qua giữa chừng): quay về danh sách trước.
+  const here = new URL(ctx.page.url()).pathname;
+  if (/\/qla\/quan-ly-don\/(?:them-moi|chi-tiet)\//.test(here) && !here.endsWith(`/${wanted}`) && ctx.vars.openedDon) {
+    ctx.log.info('Đang ở trang đơn khác; quay về danh sách trước khi mở đơn mới.');
+    await back_to_list(ctx, {}, { id: 'open_don_back', action: 'back_to_list' });
+  }
   // Được thử lại khi đang ở đúng trang sửa của đơn này (vd trang tải lỗi tạm thời): tải lại trang, không tìm lại hàng trong danh sách.
   if (new URL(ctx.page.url()).pathname.endsWith(`/qla/quan-ly-don/them-moi/${wanted}`)) {
     ctx.log.info('Đang ở trang sửa của đơn này; tải lại trang để mở lại.');

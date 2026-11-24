@@ -522,7 +522,7 @@ if (include('mock_edit')) {
     await ctl('__no_history?value=1');
     await page.goBack();
     await page.waitForTimeout(600);
-    assert.ok((await page.locator('.keepalive-cache-div.active [id^="thongTinChiTietDon_"]').count()) > 0, 'popstate bị vô hiệu: vẫn ở nội dung trang sửa');
+    assert.ok((await page.locator('.edit-page [id^="thongTinChiTietDon_"]').count()) > 0, 'popstate bị vô hiệu: vẫn ở nội dung trang sửa');
     ok('mock_edit 6: /__no_back_button ẩn nút; /__no_history làm lùi lịch sử không đổi trang');
   });
   await resetMockEdit();
@@ -658,6 +658,144 @@ if (include('don_open')) {
     assert.ok(!has(m, (e) => /Đã quay lại danh sách/.test(e.msg)));
     await resetMockEdit();
     ok('don_open i3: cả ba đường cùng thất bại → lỗi công việc rõ ràng, không treo, không báo thành công');
+  }
+}
+
+async function fixturePage<T>(name: 'trung' | 'tra-lai', fn: (page: import('playwright').Page) => Promise<T>, mutate?: (page: import('playwright').Page) => Promise<void>): Promise<T> {
+  const { chromium } = await import('playwright');
+  const browser = await chromium.launch({ executablePath: process.env.QLTA_BROWSER_PATH || undefined });
+  try {
+    const page = await browser.newPage();
+    await page.setContent(fs.readFileSync(path.join(import.meta.dirname, 'fixtures', `edit-don-${name}.html`), 'utf8'));
+    if (mutate) await mutate(page);
+    return await fn(page);
+  } finally { await browser.close(); }
+}
+
+if (include('don_read')) {
+  const { dumpPage, parseDon } = await import('../src/steps/don_read');
+  const { chuanHoaTen } = await import('../src/util/ten');
+  // a. fixture trung
+  const trung = await fixturePage('trung', async (pg) => parseDon(await dumpPage(pg)));
+  assert.equal(trung.outcome, 'ok'); const d = trung.don;
+  assert.equal(d.loaiForm, 'gdt_tt'); assert.equal(d.tieuDe.loaiHinhDon, 'Đơn đề nghị GĐT/TT'); assert.equal(d.tieuDe.maDon, '100001');
+  assert.equal(d.thongTinChung.hinhThucNhan, 'Điện tử'); assert.equal(d.banAn.loaiQdBa, 'Bản án'); assert.equal(d.banAn.capXetXu, 'Phúc thẩm');
+  assert.deepEqual(d.banAn.ngayBanAnQd, { iso: '2025-12-10', raw: '10/12/2025' });
+  assert.equal(d.banAn.coThoiHanKN.value, 'KHONG_XAC_DINH'); assert.equal(d.banAn.coThoiHanKN.heThongGoiYRaw, 'BA_NAM');
+  assert.ok(d.banAn.idDonTrung); assert.match(d.banAn.thongTinDonTrung, /Hệ thống đã tự chọn đơn trùng/);
+  assert.equal(d.xuLy.noiChuyenDen, 'Nội bộ'); assert.equal(d.xuLy.trangThaiDon, 'Đơn đủ điều kiện'); assert.equal(d.xuLy.trangThaiThuLyDon, 'Đã thụ lý');
+  assert.match(d.thanhTienTrinh.tomTatKetQuaDaLuu, /Nội bộ · Đơn đủ điều kiện · Đã thụ lý/); assert.equal(d.thanhTienTrinh.daXuLy, true);
+  assert.equal(d.nguoiThamGiaToTung.nguyenDon.length, 1); assert.equal(d.nguoiThamGiaToTung.biDon.length, 1); assert.equal(d.nguoiThamGiaToTung.nguoiCoQuyenLoiNghiaVu.length, 0);
+  assert.equal(d.nguoiDungDon.length, 1); assert.equal(d.nguoiDungDon[0].hoTenChuanHoa, 'Lê Văn Mẫu A'); assert.equal(d.canhBao.length, 0);
+  ok('don_read a: fixture GĐT/TT đọc đúng các trường tối thiểu');
+  // b. tra-lai
+  const tl = await fixturePage('tra-lai', async (pg) => parseDon(await dumpPage(pg)));
+  assert.equal(tl.outcome, 'ok'); const t = tl.don;
+  assert.equal(t.loaiForm, 'khieu_nai_to_cao'); assert.equal(t.khieuNai.loaiDonKNTC.value, 'DON_KHIEUNAI'); assert.equal(t.khieuNai.lanGiaiQuyetKhieuNai.value, '2');
+  assert.equal(t.xuLy.noiChuyenDen, 'Trả lại đơn'); assert.equal(t.xuLy.lyDoTraLaiDon, 'Trả lại khiếu nại cuối cùng (lần 2)'); assert.match(t.thanhTienTrinh.tomTatKetQuaDaLuu, /Trả lại đơn/);
+  ok('don_read b: fixture khiếu nại tố cáo đọc đúng, nhận ra Trả lại đơn');
+  // c. không lộ nội dung đơn / số điện thoại
+  const MARK = 'NOIDUNGBIMAT-XYZ-123';
+  const withMarker = await fixturePage('tra-lai', async (pg) => parseDon(await dumpPage(pg)), async (pg) => { await pg.evaluate((m) => { (document.getElementById('thongTinChiTietDon_noiDung') as HTMLTextAreaElement).value = m; }, MARK); });
+  const json = JSON.stringify(withMarker.don);
+  assert.ok(!json.includes(MARK), 'nội dung đơn không được nằm trong kết quả'); assert.ok(!json.includes('0900'), 'số điện thoại không được nằm trong kết quả');
+  assert.equal(withMarker.don.noiDung.doDai, MARK.length); assert.match(withMarker.don.noiDung.hashSha256, /^[0-9a-f]{64}$/);
+  ok('don_read c: nội dung đơn và số điện thoại không nằm trong kết quả (chỉ độ dài/hash)');
+  // d. thiếu trường
+  const thieu = await fixturePage('trung', async (pg) => parseDon(await dumpPage(pg)), async (pg) => { await pg.evaluate(() => document.getElementById('thongTinBanAn_soBanAnQd')?.closest('.ant-form-item')?.remove()); });
+  assert.equal(thieu.don.banAn.soBanAnQd, null); assert.ok(thieu.don.canhBao.some((x: string) => /thongTinBanAn_soBanAnQd/.test(x))); assert.equal(thieu.don.banAn.capXetXu, 'Phúc thẩm');
+  ok('don_read d: thiếu một ô → trường null + cảnh báo, các trường khác vẫn đọc');
+  // e. form lạ
+  const la = await fixturePage('trung', async (pg) => parseDon(await dumpPage(pg)), async (pg) => { await pg.evaluate(() => { const el = document.querySelector('.app-page-container-title-with-back'); if (el) el.textContent = 'Chỉnh sửa Đơn phản ánh kiến nghị - Mã đơn: 1 - Người đứng đơn: A'; }); });
+  assert.equal(la.outcome, 'unsupported_form');
+  ok('don_read e: loại đơn lạ → unsupported_form, không đoán');
+  // g. chuanHoaTen (đủ ca nằm ở test/ten.unit.ts); kiểm nhanh cầu nối
+  assert.equal(chuanHoaTen('Ông Nguyễn Bà Hà').hoTenChuanHoa, 'Nguyễn Bà Hà');
+  ok('don_read g: chuanHoaTen không cắt nhầm chữ "Bà" trong tên');
+}
+
+if (include('don_related')) {
+  const { dumpPage } = await import('../src/steps/don_read');
+  const { parseRelated, parseThongTinDon } = await import('../src/steps/don_related');
+  const rel = await fixturePage('trung', async (pg) => parseRelated((await dumpPage(pg)).tables));
+  assert.equal(rel.banAn.length, 4); assert.equal(rel.banAn[0].deNghiXemXet, true); assert.equal(rel.banAn[0].soBanAn, '49/2025/XX-PT'); assert.deepEqual(rel.banAn[3].ngayBanAn, { iso: '2025-08-06', raw: '06/08/2025' });
+  assert.equal(rel.ketQuaGiaiQuyet.length, 1); assert.equal(rel.ketQuaGiaiQuyet[0].loaiKetQua, 'Quyết định kháng nghị'); assert.equal(rel.ketQuaGiaiQuyet[0].nguoiDungDon.daiDienUyQuyenCho, 'Nguyễn Thị Giả Một');
+  assert.equal(rel.don.length, 17);
+  const chon = rel.don.filter((x: any) => x.thaoTac.dangDuocChonLamTrung); assert.equal(chon.length, 1); assert.equal(chon[0].thaoTac.maDonTrung, '09D00000001'); assert.equal(chon[0].tag, 'Thụ lý mới trùng thẩm phán'); assert.equal(chon[0].soThuLy, '175'); assert.equal(chon[0].thamPhan, 'Đinh Thị Mẫu M');
+  const tags = rel.don.map((x: any) => x.tag); assert.ok(tags.includes('Thụ lý mới') && tags.includes('Đã thụ lý') && tags.includes('Đơn chưa đủ điều kiện'));
+  const chua: any = rel.don.find((x: any) => x.tag === 'Đơn chưa đủ điều kiện'); assert.ok(chua.thaoTac.nutHienCo.some((b: string) => /^Chuyển cho /.test(b))); assert.equal(chua.chuyenDen.trangThai, 'chua_chuyen');
+  const moi: any = rel.don.find((x: any) => x.tag === 'Thụ lý mới'); assert.equal(moi.soThuLy, '68'); assert.deepEqual(moi.ngayThuLy, { iso: '2026-03-09', raw: '09/03/2026' }); assert.equal(moi.baQd.so, '49/2025/XX-PT'); assert.equal(moi.baQd.toaAn, 'Tòa án nhân dân tỉnh Tỉnh Mẫu');
+  assert.ok(rel.don.some((x: any) => x.soHieu === null), 'có hàng không có Số hiệu'); assert.ok(rel.don.some((x: any) => /^Thi hành án/.test(x.nguoiDungDon.goc)));
+  assert.ok(rel.don.every((x: any) => !x.diaChi || !/0900/.test(x.diaChi)), 'địa chỉ không chứa số điện thoại'); assert.ok(rel.don.every((x: any) => x.chuaPhanTich.length === 0));
+  ok('don_related a: fixture GĐT/TT → 4 bản án, 1 kết quả, 17 đơn liên quan; đúng 1 hàng đang chọn trùng; tag/số TL/thẩm phán/nút đúng');
+  const tl = await fixturePage('tra-lai', async (pg) => parseRelated((await dumpPage(pg)).tables));
+  assert.equal(tl.banAn.length, 0); assert.equal(tl.ketQuaGiaiQuyet.length, 1); assert.equal(tl.ketQuaGiaiQuyet[0].loaiKetQua, 'Trả đơn'); assert.equal(tl.don.length, 0);
+  ok('don_related b: fixture khiếu nại tố cáo → bản án rỗng, 1 kết quả "Trả đơn", đơn liên quan rỗng');
+  const lạ = parseThongTinDon('Số hiệu: 12 Ngày nhận: 01/02/2026\nNhãn lạ: giá trị bí ẩn\nThủ tục giải quyết: Giám đốc thẩm\nGhi chú: Thẩm phán: A đã nhận\nKQ GQ:');
+  assert.ok(lạ.chuaPhanTich.some((x) => /Nhãn lạ/.test(x))); assert.equal(lạ.thuTucGiaiQuyet, 'Giám đốc thẩm'); assert.match(lạ.ghiChu ?? '', /Thẩm phán: A đã nhận/); assert.equal(lạ.thamPhan, null);
+  ok('don_related d: nhãn lạ vào chuaPhanTich, không mất dữ liệu; "Thẩm phán:" nằm trong ghi chú không bị tách nhầm');
+  const { maskRecord } = await import('../scripts/mask-record');
+  const rec = { meta: { runId: 'r' }, don: { tieuDe: { maDon: '100001' }, nguoiDungDon: [{ hoTenGoc: 'Lê Văn Mẫu A', khoaSoSanh: 'lê văn mẫu a' }] }, lienQuan: { don: rel.don }, ketQua: rel.ketQuaGiaiQuyet };
+  const masked = JSON.stringify(maskRecord(rec));
+  const secrets = new Set<string>(); const collect = (v: any) => { if (Array.isArray(v)) v.forEach(collect); else if (v && typeof v === 'object') Object.values(v).forEach(collect); };
+  collect(rec);
+  for (const x of rel.don) { secrets.add(x.nguoiDungDon.goc); if (x.diaChi) secrets.add(x.diaChi); secrets.add(x.rowKey as string); if (x.ghiChu) secrets.add(x.ghiChu); if (x.nguoiNhap) secrets.add(x.nguoiNhap); if (x.thamPhan) secrets.add(x.thamPhan); }
+  secrets.add('Lê Văn Mẫu A'); secrets.add('Giả Một');
+  for (const sct of secrets) assert.ok(!masked.includes(sct), `còn lộ: ${sct.slice(0, 30)}`);
+  assert.ok(masked.includes('Giám đốc thẩm') && masked.includes('Thụ lý mới'), 'giữ lại các nhãn cấu trúc');
+  ok('don_related g: mask-record che hết họ tên/địa chỉ/mã/ghi chú, giữ cấu trúc và nhãn trạng thái');
+}
+
+if (include('m2a_flow')) {
+  updateSettings({ username: MOCK_USER, password: MOCK_PASS, keepBrowserOpenAfterRun: false, stepTimeoutMs: 6000, noticeRetryDelaysMs: [200, 400, 800] });
+  resetBadLogins(); await resetMockEdit();
+  const { dirs } = await import('../src/paths');
+  const runDir = (runId: string) => path.join(dirs.runs, runId);
+  const readRecords = (runId: string) => { const d = path.join(runDir(runId), 'don'); return fs.existsSync(d) ? fs.readdirSync(d) : []; };
+  // flow mặc định
+  {
+    const m = mark(); const st = await runFlow('m2a-doc-tung-don');
+    assert.equal(st.last?.status, 'ok', JSON.stringify(st.last));
+    const runId = st.last!.runId; const recs = readRecords(runId);
+    assert.equal(recs.length, 3, 'mặc định max=3 → 3 hồ sơ');
+    const rec = JSON.parse(fs.readFileSync(path.join(runDir(runId), 'don', recs[0]), 'utf8'));
+    assert.equal(rec.don.loaiForm, 'gdt_tt'); assert.equal(rec.lienQuan.don.length, 17); assert.equal(rec.lienQuan.banAn.length, 4); assert.equal(rec.meta.runId, runId); assert.ok(!/code=|token/.test(rec.meta.url));
+    const text = JSON.stringify(rec); assert.ok(!/(?<![0-9a-f])0\d{3}[. ]\d{3}[. ]\d{3}/.test(text), 'hồ sơ không có số điện thoại (UUID fixture có chuỗi 0900.000.000 dính sau chữ hex: bỏ qua)');
+    const sum = JSON.parse(fs.readFileSync(path.join(runDir(runId), 'don-summary.json'), 'utf8')); assert.equal(sum.length, 3);
+    const logText = since(m).map((e) => e.msg).join('\n');
+    for (const secret of ['Lê Văn Mẫu A', 'Khu phố Xóm Mẫu', '0900.000.000', 'Trần Văn Giả Hai']) assert.ok(!logText.includes(secret) && !JSON.stringify(sum).includes(secret), `lộ dữ liệu cá nhân: ${secret}`);
+    assert.equal((await clicksNow()).filter((x) => /Chọn làm đơn trùng|Hủy trùng|Lấy thông tin|Chuyển cho|Lưu/.test(x.text + x.aria)).length, 0, 'không có click nào vào nút ghi/thao tác');
+    ok('m2a_flow a: flow mặc định tạo 3 hồ sơ đúng, không có họ tên/số điện thoại trong nhật ký/tóm tắt, không bấm nút ghi');
+  }
+  // một đơn lỗi
+  {
+    await resetMockEdit(); await ctl('__edit_broken?n=1');
+    const st = await runFlow('m2a-doc-tung-don'); assert.equal(st.last?.status, 'ok', JSON.stringify(st.last));
+    const runId = st.last!.runId; const items = JSON.parse(fs.readFileSync(path.join(runDir(runId), 'items.json'), 'utf8'));
+    assert.equal(items.filter((x: any) => x.status === 'skipped_error').length, 1); assert.equal(items.filter((x: any) => x.status === 'ok').length, 2);
+    assert.equal(readRecords(runId).length, 2);
+    ok('m2a_flow b: một đơn lỗi → skipped_error, hai đơn còn lại vẫn có hồ sơ');
+  }
+  // hết phiên giữa chừng
+  {
+    await resetMockEdit(); await ctl('__edit_expire?value=1');
+    const before = mock.stats.logins; const st = await runFlow('m2a-doc-tung-don'); assert.equal(st.last?.status, 'ok', JSON.stringify(st.last));
+    assert.ok(mock.stats.logins > before, 'phải đăng nhập lại');
+    const runId = st.last!.runId; const recs = readRecords(runId); assert.equal(recs.length, 3); assert.equal(new Set(recs).size, 3, 'không trùng/thiếu');
+    ok('m2a_flow c: hết phiên giữa chừng → đăng nhập lại, đơn hiện tại đọc lại, đủ 3 hồ sơ không trùng');
+  }
+  // bộ chặn chỉ-đọc tắt → từ chối chạy
+  {
+    const setGuard = (v: boolean) => { loadSettings().readOnlyGuard = v; }; // người dùng thật chỉ đổi được bằng cách sửa file settings.json rồi khởi động lại
+    setGuard(false);
+    const m = mark(); const started = runner.start('m2a-doc-tung-don'); assert.ok(started.ok);
+    for (let i = 0; i < 600 && runner.getStatus().state === 'running'; i++) await new Promise((x) => setTimeout(x, 100));
+    setGuard(true);
+    const st = runner.getStatus();
+    assert.equal(st.state, 'needs_attention', 'tắt bộ chặn chỉ-đọc thì mọi đơn bị từ chối → bộ ngắt mạch dừng lượt chạy');
+    assert.equal(readRecords(st.last?.runId ?? st.runId ?? '').length, 0);
+    assert.ok(has(m, (e) => /readOnlyGuard/.test(e.msg)));
+    ok('m2a_flow d: tắt readOnlyGuard → flow từ chối chạy, không có hồ sơ');
   }
 }
 

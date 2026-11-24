@@ -127,3 +127,16 @@ MỤC: MỞ ĐƠN Ở CHẾ ĐỘ CHỈ ĐỌC (open_don / back_to_list)
 - open_don: mở đúng đơn theo rowKey, hoặc index (thứ tự trong danh sách đã đọc), hoặc maDon. Tự về trang 1 của danh sách rồi lật tới đúng trang chứa đơn.
 - back_to_list: quay về danh sách, đúng tab, đúng trang. Thử lần lượt 3 đường: (1) bấm nút "Quay lại"; (2) lùi lịch sử trình duyệt; (3) mở lại menu, chọn tab, lật tới trang cũ. Mỗi đường được ghi vào nhật ký; chỉ coi là xong khi thấy lại đúng hàng của đơn. Nếu hiện hộp thoại xác nhận (ví dụ "thay đổi chưa lưu") Vision DỪNG, không bấm gì trong hộp thoại.
 - Chạy riêng nhóm kiểm thử: npm run test:e2e:group -- don_open   (và nhóm mock_edit cho trang sửa giả).
+
+
+MỤC: ĐỌC ĐƠN VÀ LƯU HỒ SƠ (flow "M2a · Đọc từng đơn Chờ xử lý")
+- Mục đích: với mỗi đơn trong tab Chờ xử lý, Vision mở đơn bằng nút Sửa (CHỈ ĐỌC), đọc các trường, đọc 3 bảng liên quan (bản án, kết quả giải quyết, đơn liên quan), lưu hồ sơ, rồi quay lại danh sách. Không bấm Lưu/Gửi/Chuyển/Chọn làm đơn trùng/Lấy thông tin.
+- Chạy: tab "Quy trình" → chọn "M2a · Đọc từng đơn Chờ xử lý" → Chạy. Mặc định chỉ đọc 3 đơn đầu. Muốn thử 1 đơn: sửa số "max" trong bước "Với mỗi đơn" thành 1. Muốn đọc nhiều hơn: tăng "max".
+- Hồ sơ nằm trong: data\runs\<mã lượt chạy>\don\<mã đơn>.json (cục bộ, KHÔNG gửi đi đâu). Bấm "Mở thư mục lượt chạy" ở tab Kết quả để mở. Hồ sơ có họ tên và địa chỉ thật của người dân: không gửi cho ai.
+- Tab Kết quả hiển thị bảng tóm tắt (mã đơn, loại form, số đơn liên quan, số cảnh báo). Bảng này không có họ tên/địa chỉ.
+- Muốn gửi hồ sơ cho kiến trúc sư: che trước bằng lệnh (chạy trong thư mục Vision):
+    npx tsx scripts/mask-record.ts data\runs\<lượt>\don\<mã>.json
+  Kết quả là file có đuôi .da-che.json: mọi họ tên/địa chỉ/mã/ghi chú được thay bằng mã giả (cùng giá trị gốc → cùng mã giả), giữ nguyên cấu trúc, ngày, trạng thái. Hãy MỞ file đã che xem lại trước khi gửi.
+- Loại đơn chưa hỗ trợ (không phải GĐT/TT hay khiếu nại tố cáo trong tố tụng) bị bỏ qua và ghi vào nhật ký. Đơn lỗi một lần không làm hỏng cả lượt; 3 đơn lỗi liên tiếp thì lượt chạy tạm dừng ở trạng thái "cần can thiệp".
+- Bộ chặn chỉ-đọc (readOnlyGuard) luôn bật; không có nút tắt trong giao diện.
+- Kiểm thử: npm run test:e2e:group -- don_read don_related m2a_flow   (và npm run test:watch cho kiểm thử đơn vị).

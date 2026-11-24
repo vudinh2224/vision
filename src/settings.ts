@@ -19,6 +19,8 @@ export interface Settings {
   navTimeoutMs: number;
   loginWaitMs: number;
   maxPages: number;
+  /** Số trang tối đa đọc cho mỗi bảng liên quan trong trang sửa đơn. */
+  maxRelatedPages: number;
   maxRecoveries: number;
   screenshotOnError: boolean;
   noticeRetryDelaysMs: number[];
@@ -50,6 +52,7 @@ export const DEFAULT_SETTINGS: Settings = {
   navTimeoutMs: 45000,
   loginWaitMs: 30000,
   maxPages: 50,
+  maxRelatedPages: 20,
   maxRecoveries: 3,
   screenshotOnError: true,
   noticeRetryDelaysMs: [3000, 8000, 20000],
@@ -121,6 +124,7 @@ export function updateSettings(input: Record<string, any>): { credentialsChanged
   next.navTimeoutMs = num(input.navTimeoutMs, cur.navTimeoutMs, 3000, 300000);
   next.loginWaitMs = num(input.loginWaitMs, cur.loginWaitMs, 5000, 300000);
   next.maxPages = num(input.maxPages, cur.maxPages, 1, 500);
+  next.maxRelatedPages = num(input.maxRelatedPages, cur.maxRelatedPages, 1, 100);
   next.maxRecoveries = num(input.maxRecoveries, cur.maxRecoveries, 0, 10);
   next.spinnerSlowMs = num(input.spinnerSlowMs, cur.spinnerSlowMs, 1000, 300000);
   next.maxConsecutiveItemFailures = num(input.maxConsecutiveItemFailures, cur.maxConsecutiveItemFailures, 1, 100);

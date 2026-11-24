@@ -90,7 +90,9 @@ async function render(){
     if(listEl&&listEl.isConnected){ show(listEl); return; }
     listEl=document.createElement('div'); listEl.className='keepalive-cache-div'; listEl.dataset.cacheKey='/quan-ly-don/danh-sach-don'; listEl.innerHTML=LIST; main.appendChild(listEl); show(listEl); initList(listEl);
   } else if(em){
-    const div=document.createElement('div'); div.className='keepalive-cache-div edit-page'; div.dataset.cacheKey=cur(); div.innerHTML='<div class="ant-spin ant-spin-spinning">Đang tải…</div>'; main.appendChild(div); show(div);
+    // Giống hệ thật: trang sửa KHÔNG nằm trong keepalive; div keepalive đang active thì rỗng.
+    const keep=document.createElement('div'); keep.className='keepalive-cache-div'; main.appendChild(keep); show(keep);
+    const div=document.createElement('div'); div.className='edit-page'; div.innerHTML='<div class="ant-spin ant-spin-spinning">Đang tải…</div>'; main.appendChild(div);
     const [rb,rf]=await Promise.all([fetch('/qla/api/edit-body?uuid='+em[1]),fetch('/__edit_flags')]);
     if(rb.status===401){ location.href='/sso/login'; return; }
     if(token!==renderToken) return;
@@ -191,7 +193,7 @@ export function startMock(port = 0): Promise<Mock> {
   let hideMenu: 'none' | 'toggle' | 'hard' = 'none';
   let apiFailures = 0; let apiFailureStatus = 503; const toasts: Array<{ level: string; text: string; ms: number }> = [];
   let listDelayMs = 250; let emptyButCounter: number | null = null; let counterMissing = false; let waitingCount = 22;
-  let editExpireOnce = false; let editFailN = 0; let editToastText = ''; let blankAfterEdit = false;
+  let editBrokenN = 0; let editExpireOnce = false; let editFailN = 0; let editToastText = ''; let blankAfterEdit = false;
   let editFixture: 'trung' | 'tra-lai' = 'trung'; let leaveModal = false; let noBackButton = false; let noHistory = false;
   const clicks: Array<{ text: string; aria: string; at: number; modal: boolean }> = [];
 
@@ -226,6 +228,7 @@ export function startMock(port = 0): Promise<Mock> {
     if (p === '/__clicks') { if (req.method === 'POST') { let body = ''; for await (const c of req) body += c; try { clicks.push(JSON.parse(body)); } catch {} res.end('ok'); return; } res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(clicks)); return; }
     if (p === '/__edit_flags') { res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify({ leaveModal, noBackButton, noHistory })); return; }
     if (p === '/__edit_expire') { editExpireOnce = url.searchParams.get('value') !== '0'; res.end('ok'); return; }
+    if (p === '/__edit_broken') { editBrokenN = Math.max(0, Number(url.searchParams.get('n') ?? 1)); res.end('ok'); return; }
     if (p === '/__edit_fail') { editFailN = Math.max(0, Number(url.searchParams.get('n') ?? 1)); res.end('ok'); return; }
     if (p === '/__edit_toast') { editToastText = url.searchParams.get('text') ?? ''; res.end('ok'); return; }
     if (p === '/__blank_after_edit') { blankAfterEdit = url.searchParams.get('value') !== '0'; res.end('ok'); return; }
@@ -271,6 +274,7 @@ export function startMock(port = 0): Promise<Mock> {
       if (!authed(req)) { res.writeHead(401, { 'content-type': 'application/json' }); res.end('{"error":"unauthorized"}'); return; }
       if (editExpireOnce) { editExpireOnce = false; sessions.clear(); stats.expiries++; res.writeHead(401, { 'content-type': 'application/json' }); res.end('{"error":"expired"}'); return; }
       if (editFailN-- > 0) { toasts.push({ level: 'error', text: 'Máy chủ phản hồi chậm. Vui lòng thử lại.', ms: 3000 }); res.writeHead(503, { 'content-type': 'application/json' }); res.end('{"error":"temporary"}'); return; }
+      if (editBrokenN-- > 0) { res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }); res.end('<div>Trang lạ, không có form</div>'); return; }
       if (editToastText) { toasts.push({ level: 'error', text: editToastText, ms: 4000 }); editToastText = ''; await new Promise((r) => setTimeout(r, 600)); }
       if (blankAfterEdit) blank = true;
       const uuid = url.searchParams.get('uuid') ?? '';
