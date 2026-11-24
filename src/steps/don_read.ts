@@ -44,8 +44,8 @@ export function parseDon(raw: RawPage): { outcome: 'ok' | 'unsupported_form'; fo
   const banAnIds = ['loaiQdBa', 'soBanAnQd', 'ngayBanAnQd'].map((x) => `thongTinBanAn_${x}`);
   const xuLyIds = ['noiChuyenDen'].map((x) => `thongTinChuyenDonVO_${x}`);
   [...common, ...banAnIds, ...xuLyIds].forEach(need);
-  if (loaiForm === 'gdt_tt') ['thongTinBanAn_capXetXu', 'thongTinBanAn_thuTucGiaiQuyet'].forEach(need);
-  else ['thongTinBanAn_loaiDonKNTC', 'thongTinBanAn_lanGiaiQuyetKhieuNai'].forEach(need);
+  // Khối thông tin bản án có thể vắng ở đơn chuyển ngoài/lưu theo dõi: chỉ đếm, không cảnh báo.
+  (loaiForm === 'gdt_tt' ? ['thongTinBanAn_capXetXu', 'thongTinBanAn_thuTucGiaiQuyet'] : ['thongTinBanAn_loaiDonKNTC', 'thongTinBanAn_lanGiaiQuyetKhieuNai']).forEach((id) => { if (get(id)) truong++; });
 
   const noiDungRaw = get('thongTinChiTietDon_noiDung')?.value ?? '';
   const daXuLyText = raw.saved.find((s) => s && !/^dự kiến$/i.test(s)) ?? null;
@@ -53,15 +53,23 @@ export function parseDon(raw: RawPage): { outcome: 'ok' | 'unsupported_form'; fo
 
   // người đứng đơn: nhóm nguoiLienQuan_dsNguoiDungDon_<i>_*
   const nguoiDungDon: any[] = [];
-  for (let i = 0; get(`nguoiLienQuan_dsNguoiDungDon_${i}_tenDoiTuongLienQuan`); i++) {
+  for (let i = 0; get(`nguoiLienQuan_dsNguoiDungDon_${i}_tenDoiTuongLienQuan`) || get(`nguoiLienQuan_dsNguoiDungDon_${i}_phapNhan_tenFullVi`); i++) {
     const p = `nguoiLienQuan_dsNguoiDungDon_${i}_`;
-    const pieces = String(val(`${p}tenDoiTuongLienQuan`) ?? '').split(/\s*[,;]\s*/).filter(Boolean);
+    const pieces = String(val(`${p}tenDoiTuongLienQuan`) ?? val(`${p}phapNhan_tenFullVi`) ?? '').split(/\s*[,;]\s*/).filter(Boolean);
     if (pieces.length > 1) canhBao.push(`người đứng đơn #${i + 1}: ô tên chứa ${pieces.length} người (cách nhau bằng dấu phẩy), đã tách riêng.`);
     for (const piece of pieces.length ? pieces : ['']) {
     const t = chuanHoaTen(piece);
     canhBao.push(...t.canhBao.map((c) => `người đứng đơn #${i + 1}: ${c}`));
-    nguoiDungDon.push({ tuCach: text(`${p}loaiConNguoi`), loaiDoiTuong: radio(`${p}loaiDoiTuong`)?.label ?? null, hoTenGoc: t.hoTenGoc, hoTenChuanHoa: t.hoTenChuanHoa, khoaSoSanh: t.khoaSoSanh, daiDienUyQuyenCho: t.daiDienUyQuyenCho, gioiTinh: text(`${p}gioiTinh`), coNamSinh: !!val(`${p}ngaySinh`), coCccd: !!val(`${p}soCccd`), coSoDienThoai: !!val(`${p}sdt`) });
+    nguoiDungDon.push({ tuCach: text(`${p}loaiConNguoi`), loaiDoiTuong: radio(`${p}loaiDoiTuong`)?.label ?? null, hoTenGoc: t.hoTenGoc, hoTenChuanHoa: t.hoTenChuanHoa, khoaSoSanh: t.khoaSoSanh, daiDienUyQuyenCho: t.daiDienUyQuyenCho, chuThich: t.chuThich, namSinhTrongTen: t.namSinh, gioiTinh: text(`${p}gioiTinh`), coNamSinh: !!val(`${p}ngaySinh`), coCccd: !!val(`${p}soCccd`), coSoDienThoai: !!val(`${p}sdt`) });
     truong++;
+    }
+  }
+
+  // Đơn chưa/không có khối "Người đứng đơn" (vd đơn chuyển ngoài, OCR lỗi): dự phòng từ ô "Người gửi", đánh dấu nguồn để không nhầm là dữ liệu đã nhập.
+  if (nguoiDungDon.length === 0 && val('thongTinChiTietDon_nguoiGuiDon')) {
+    for (const piece of String(val('thongTinChiTietDon_nguoiGuiDon')).split(/\s*[,;]\s*/).filter(Boolean)) {
+      const t = chuanHoaTen(piece);
+      nguoiDungDon.push({ tuCach: null, loaiDoiTuong: null, hoTenGoc: t.hoTenGoc, hoTenChuanHoa: t.hoTenChuanHoa, khoaSoSanh: t.khoaSoSanh, daiDienUyQuyenCho: t.daiDienUyQuyenCho, chuThich: t.chuThich, namSinhTrongTen: t.namSinh, gioiTinh: null, coNamSinh: false, coCccd: false, coSoDienThoai: false, nguon: 'nguoiGuiDon' });
     }
   }
 
@@ -88,7 +96,7 @@ export function parseDon(raw: RawPage): { outcome: 'ok' | 'unsupported_form'; fo
     ghiChu: val('thongTinChiTietDon_ghiChu'),
     nguoiDungDon,
     xuLy: {
-      noiChuyenDen: text('thongTinChuyenDonVO_noiChuyenDen'), donViChuyenDenNoiBo: text('thongTinChuyenDonVO_maDonViChuyenDenNoiBo') ?? val('thongTinChuyenDonVO_donViChuyenDenNoiBo'),
+      noiChuyenDen: text('thongTinChuyenDonVO_noiChuyenDen'), donViChuyenDenToaKhac: text('thongTinChuyenDonVO_tenDonViChuyenDenToaKhac'), donViChuyenDenNoiBo: text('thongTinChuyenDonVO_maDonViChuyenDenNoiBo') ?? val('thongTinChuyenDonVO_donViChuyenDenNoiBo'),
       trangThaiDon: text('thongTinChuyenDonVO_trangThaiDon'), trangThaiThuLyDon: text('thongTinChuyenDonVO_trangThaiThuLyDon'), lyDoTraLaiDon: text('thongTinChuyenDonVO_lyDoTraLaiDon'),
       isXinHoanThiHanhAn: checked('thongTinChuyenDonVO_isXinHoanThiHanhAn'), coNoiDungToCao: checked('thongTinChuyenDonVO_coNoiDungToCao'), yKienChiDao: text('thongTinChiTietDon_yKienChiDao'),
     },
