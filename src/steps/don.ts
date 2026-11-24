@@ -13,7 +13,9 @@ export const open_don: StepFn = async (ctx, params) => {
   const waitEditForm = async () => pollUntil(ctx, 'trang chỉnh sửa đơn tải xong', ctx.settings.stepTimeoutMs, async () => {
     await assertNotices(ctx); await assertSession(ctx);
     const okUrl = new URL(ctx.page.url()).pathname.endsWith(`/qla/quan-ly-don/them-moi/${wanted}`);
-    return okUrl && (await ctx.page.locator('[id="thongTinChiTietDon_nguoiGuiDon"], [id="thongTinChiTietDon_soHieuDon"]').count()) > 0 && (await ctx.page.locator('.ant-spin-spinning:visible').count()) === 0;
+    if (!okUrl || (await ctx.page.locator('[id="thongTinChiTietDon_nguoiGuiDon"], [id="thongTinChiTietDon_soHieuDon"]').count()) === 0) return false;
+    // Dữ liệu đã nạp khi tiêu đề trang có "Mã đơn: <số>". Không đòi hết mọi vòng xoay: khung xem PDF có thể quay mãi/báo "Không thể tải file".
+    return ctx.page.evaluate(() => /Mã đơn:\s*\S+/.test(document.body?.innerText || '')).catch(() => false);
   });
   // Đang ở trang sửa/chi tiết của đơn KHÁC (item trước bị bỏ qua giữa chừng): quay về danh sách trước.
   const here = new URL(ctx.page.url()).pathname;
