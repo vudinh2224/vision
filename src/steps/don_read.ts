@@ -35,6 +35,7 @@ export function parseDon(raw: RawPage): { outcome: 'ok' | 'unsupported_form'; fo
   const radio = (name: string) => { const list = raw.radiosByName[name] ?? get(name)?.radios ?? null; if (!list) return null; const on = list.find((r) => r.checked); return { value: on?.value ?? null, label: on?.label ?? null, heThongGoiYRaw: list.find((r) => r.labelChecked && !r.checked)?.value ?? null }; };
 
   let loaiForm: LoaiForm | null = null;
+  if (!loaiHinhDon) { if (get('thongTinBanAn_loaiDonKNTC')) loaiForm = 'khieu_nai_to_cao'; else if (get('thongTinBanAn_capXetXu')) loaiForm = 'gdt_tt'; } // trang Chi tiết không có tiêu đề "Chỉnh sửa …": nhận dạng theo trường
   if (loaiHinhDon) { const k = fold(loaiHinhDon); if (/gdt/.test(k)) loaiForm = 'gdt_tt'; else if (/khieu nai/.test(k) && /to cao/.test(k)) loaiForm = 'khieu_nai_to_cao'; }
   if (!loaiForm) return { outcome: 'unsupported_form', formName: loaiHinhDon ?? '(không đọc được tiêu đề)', soTruong: 0 };
 
@@ -125,6 +126,7 @@ export const read_don: StepFn = async (ctx: RunContext) => {
     return { outcome: 'unsupported_form', message: `Loại đơn chưa hỗ trợ: ${r.formName}` };
   }
   const don = r.don; don.urlDonId = urlDonId(ctx.page);
+  if (!don.tieuDe.maDon) don.tieuDe.maDon = (ctx.vars.item as any)?.maDon ?? null; // trang Chi tiết không có tiêu đề: lấy mã đơn từ hàng danh sách
   for (const w of don.canhBao) ctx.log.warn(`Đơn ${don.tieuDe.maDon}: ${w}`, undefined, 'work');
   ctx.vars.don = don;
   ctx.log.info(`Đã đọc đơn ${don.tieuDe.maDon} (${don.loaiForm}): ${r.soTruong} trường, ${don.canhBao.length} cảnh báo.`);
