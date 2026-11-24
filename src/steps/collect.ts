@@ -116,6 +116,7 @@ export const collect_rows: StepFn = async (ctx, params) => {
         }
       }
       ctx.log.info(`Trang ${page}: ${rows.length} hàng (mới ${added}).`);
+      if (params.soHieuPrefix && params.stopAfterKept && all.filter((x) => x.soHieu.startsWith(String(params.soHieuPrefix))).length >= Number(params.stopAfterKept)) { ctx.vars.truncated = true; break; }
       if (rows.length > 0 && added === 0) {
         ctx.log.warn(`Trang ${page} không có hàng mới – dừng để tránh lặp.`, undefined, 'work');
         break;
@@ -161,6 +162,13 @@ export const collect_rows: StepFn = async (ctx, params) => {
     throw new WorkError('list_count_mismatch', `Nhãn tab báo ${expected} đơn nhưng chỉ đọc được ${all.length} dòng.`, { expected, actual: all.length }, 'error');
   }
   if (expected !== null && all.length > expected) ctx.log.warn(`Đọc được ${all.length} dòng, lớn hơn bộ đếm tab (${expected}); cần kiểm tra lại giao diện.`, undefined, 'work');
+
+  // Chỉ giữ đơn của nền tảng mới (số hiệu dạng "TN-…", có bản scan); đơn chuyển từ hệ thống cũ có số hiệu khác.
+  if (params.soHieuPrefix) {
+    const pre = String(params.soHieuPrefix); const kept = all.filter((x) => x.soHieu.startsWith(pre));
+    ctx.log.info(`Giữ lại ${kept.length}/${all.length} đơn có số hiệu bắt đầu bằng "${pre}".`);
+    all.length = 0; all.push(...kept); ctx.vars.rows = all; ctx.vars.rowCount = all.length;
+  }
 
   // lưu kết quả của lần chạy
   const runDir = path.join(dirs.runs, ctx.runId);

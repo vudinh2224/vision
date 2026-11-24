@@ -1,8 +1,8 @@
 {
   "id": "m2a-da-xu-ly",
-  "version": 2,
+  "version": 3,
   "name": "M2a · Đọc mẫu đơn ĐÃ XỬ LÝ (chỉ đọc, để xem dữ liệu đầy đủ)",
-  "description": "Tab Đã xử lý: chỉ đọc trang Chi tiết (nút Xem, không bấm Sửa) của tối đa 10 đơn đầu trang 1 (30 đơn). KHÔNG đọc cả 4000+ đơn.",
+  "description": "Tab Đã xử lý: chỉ giữ đơn của nền tảng mới (số hiệu TN-…, có bản scan), tối đa 10 đơn; đọc trang Chi tiết bằng nút Xem (không bấm Sửa).",
   "steps": [
     {
       "id": "dang_nhap",
@@ -48,7 +48,9 @@
         "ok": "moi_don"
       },
       "params": {
-        "maxPages": 1
+        "maxPages": 10,
+        "soHieuPrefix": "TN-",
+        "stopAfterKept": 30
       }
     },
     {
