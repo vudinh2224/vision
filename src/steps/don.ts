@@ -48,8 +48,21 @@ export const open_don: StepFn = async (ctx, params) => {
     if (await row.count()) {
       const tab = await sc.locator('.ant-tabs-tab-active').getAttribute('data-node-key') || 'cho-xu-ly';
       ctx.vars.openedDon = { rowKey: wanted, tab, page: await pageNumber(ctx), index: params.index ?? rows.findIndex((x: any) => x.rowKey === wanted) };
-      const edit = view ? row.getByRole('button', { name: 'Xem', exact: true }) : row.locator('button[aria-label="Sửa đơn"]');
-      if (!(await edit.count())) return { outcome: 'not_found', message: view ? 'Không thấy nút Xem.' : 'Không thấy nút Sửa đơn.' };
+      let edit: ReturnType<typeof row.locator>;
+      if (view) {
+        // Nút "Xem" nằm trong menu ẩn (biểu tượng ba chấm ở cuối hàng), chỉ hiện khi rê chuột vào. Menu còn có "Xóa", "Chuyển cho cán bộ"…: chỉ bấm đúng mục "Xem".
+        const more = row.locator('[data-icon="more"]').first();
+        if (!(await more.count())) return { outcome: 'not_found', message: 'Không thấy biểu tượng menu (ba chấm) ở cuối hàng.' };
+        const menu = ctx.page.locator('.ant-dropdown:not(.ant-dropdown-hidden)');
+        await more.hover();
+        const opened = await pollUntil(ctx, 'menu của hàng đơn hiện ra', 3000, async () => (await menu.getByText('Xem', { exact: true }).count()) > 0, { intervalMs: 150 }).then(() => true).catch((e) => { if (e instanceof WorkError && e.code === 'timeout') return false; throw e; });
+        if (!opened) { ctx.log.info('Rê chuột chưa mở menu hàng đơn; thử bấm vào biểu tượng ba chấm (chỉ mở menu).'); await safeClick(ctx, more, { allow: ['.anticon-more', '.ant-dropdown-trigger'] }); }
+        edit = menu.getByText('Xem', { exact: true });
+        await pollUntil(ctx, 'mục "Xem" trong menu hàng đơn', ctx.settings.stepTimeoutMs, async () => (await edit.count()) > 0, { intervalMs: 150 });
+      } else {
+        edit = row.locator('button[aria-label="Sửa đơn"]');
+        if (!(await edit.count())) return { outcome: 'not_found', message: 'Không thấy nút Sửa đơn.' };
+      }
       await safeClick(ctx, edit.first(), { allow: [view ? 'Xem' : 'Sửa đơn'] });
       await waitEditForm();
       return { message: `Đã mở đơn ${wanted}.` };
