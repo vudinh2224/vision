@@ -6,9 +6,38 @@ import { open_menu, select_tab } from './navigation';
 const pageNumber = async (ctx: Parameters<StepFn>[0]) => Number(await (await scope(ctx)).locator('.ant-pagination-item-active').innerText().catch(() => '1')) || 1;
 
 export const open_don: StepFn = async (ctx, params) => {
+  if (!ctx.settings.readOnlyGuard) throw new WorkError('guard_off', 'Bộ chặn chỉ-đọc (readOnlyGuard) đang tắt; quy trình đọc đơn từ chối chạy.', undefined, 'error');
   const rows = Array.isArray(ctx.vars.rows) ? ctx.vars.rows : [];
-  const wanted = params.rowKey ? String(params.rowKey) : params.index !== undefined ? rows[Number(params.index)]?.rowKey : rows.find((x: any) => x.maDon === String(params.maDon))?.rowKey;
+  const wanted = params.rowKey ? String(params.rowKey) : params.index !== undefined ? rows[Number(params.index)]?.rowKey : params.maDon !== undefined ? rows.find((x: any) => x.maDon === String(params.maDon))?.rowKey : ctx.vars.item?.rowKey;
   if (!wanted) return { outcome: 'not_found', message: 'Không xác định được đơn cần mở.' };
+  const waitEditForm = async () => pollUntil(ctx, 'trang chỉnh sửa đơn tải xong', ctx.settings.stepTimeoutMs, async () => {
+    await assertNotices(ctx); await assertSession(ctx);
+    const okUrl = new URL(ctx.page.url()).pathname.endsWith(`/qla/quan-ly-don/them-moi/${wanted}`);
+    return okUrl && (await ctx.page.locator('[id="thongTinChiTietDon_nguoiGuiDon"], [id="thongTinChiTietDon_soHieuDon"]').count()) > 0 && (await ctx.page.locator('.ant-spin-spinning:visible').count()) === 0;
+  });
+  // Đang ở trang sửa/chi tiết của đơn KHÁC (item trước bị bỏ qua giữa chừng): quay về danh sách trước.
+  const here = new URL(ctx.page.url()).pathname;
+  if (/\/qla\/quan-ly-don\/(?:them-moi|chi-tiet)\//.test(here) && !here.endsWith(`/${wanted}`) && ctx.vars.openedDon) {
+    ctx.log.info('Đang ở trang đơn khác; quay về danh sách trước khi mở đơn mới.');
+    await back_to_list(ctx, {}, { id: 'open_don_back', action: 'back_to_list' });
+  }
+  // Được thử lại khi đang ở đúng trang sửa của đơn này (vd trang tải lỗi tạm thời): tải lại trang, không tìm lại hàng trong danh sách.
+  if (new URL(ctx.page.url()).pathname.endsWith(`/qla/quan-ly-don/them-moi/${wanted}`)) {
+    ctx.log.info('Đang ở trang sửa của đơn này; tải lại trang để mở lại.');
+    await ctx.page.reload({ waitUntil: 'domcontentloaded' });
+    await waitEditForm();
+    return { message: `Đã mở đơn ${wanted}.` };
+  }
+  // collect_rows để danh sách ở trang cuối; muốn tìm đơn ở trang trước phải quay về trang 1 rồi lật tới.
+  if (!(await (await scope(ctx)).locator(`tr.ant-table-row[data-row-key="${wanted}"]:visible`).count())) {
+    for (let i = 0; i < ctx.settings.maxPages; i++) {
+      const sc = await scope(ctx); const prev = sc.locator('li.ant-pagination-prev:not(.ant-pagination-disabled) button').first();
+      if (!(await prev.count())) break;
+      const before = await pageNumber(ctx);
+      await safeClick(ctx, prev, { allow: ['.ant-pagination-prev'] });
+      await pollUntil(ctx, 'quay về trang trước của danh sách', ctx.settings.stepTimeoutMs, async () => { await assertSession(ctx); return (await pageNumber(ctx)) !== before && (await (await scope(ctx)).locator('.ant-spin-spinning:visible').count()) === 0; });
+    }
+  }
   for (let i = 0; i < ctx.settings.maxPages; i++) {
     const sc = await scope(ctx); const row = sc.locator(`tr.ant-table-row[data-row-key="${wanted}"]:visible`).first();
     if (await row.count()) {
@@ -16,15 +45,13 @@ export const open_don: StepFn = async (ctx, params) => {
       ctx.vars.openedDon = { rowKey: wanted, tab, page: await pageNumber(ctx), index: params.index ?? rows.findIndex((x: any) => x.rowKey === wanted) };
       const edit = row.locator('button[aria-label="Sửa đơn"]'); if (!(await edit.count())) return { outcome: 'not_found', message: 'Không thấy nút Sửa đơn.' };
       await safeClick(ctx, edit, { allow: ['Sửa đơn'] });
-      await pollUntil(ctx, 'trang chỉnh sửa đơn tải xong', ctx.settings.stepTimeoutMs, async () => {
-        await assertNotices(ctx); await assertSession(ctx);
-        const okUrl = new RegExp(`/qla/quan-ly-don/them-moi/${wanted.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`).test(new URL(ctx.page.url()).pathname);
-        return okUrl && (await ctx.page.locator('[id="thongTinChiTietDon_nguoiGuiDon"], [id="thongTinChiTietDon_soHieuDon"]').count()) > 0 && (await ctx.page.locator('.ant-spin-spinning:visible').count()) === 0;
-      });
+      await waitEditForm();
       return { message: `Đã mở đơn ${wanted}.` };
     }
     const next = sc.locator('li.ant-pagination-next:not(.ant-pagination-disabled) button').first(); if (!(await next.count())) break;
+    const beforePage = await pageNumber(ctx);
     await safeClick(ctx, next, { allow: ['.ant-pagination-next'] });
+    await pollUntil(ctx, 'chuyển sang trang sau của danh sách', ctx.settings.stepTimeoutMs, async () => { await assertSession(ctx); return (await pageNumber(ctx)) !== beforePage && (await (await scope(ctx)).locator('.ant-spin-spinning:visible').count()) === 0; });
   }
   return { outcome: 'not_found', message: `Không thấy đơn ${wanted} trong danh sách.` };
 };
@@ -36,7 +63,9 @@ export const back_to_list: StepFn = async (ctx) => {
     await assertSession(ctx); const sc = await scope(ctx);
     return new URL(ctx.page.url()).pathname.endsWith('/quan-ly-don/danh-sach-don') && (await sc.locator(`.ant-tabs-tab-active[data-node-key="${opened.tab}"]`).count()) > 0 && (await sc.locator(`tr.ant-table-row[data-row-key="${opened.rowKey}"]:visible`).count()) > 0;
   };
-  const shortWait = async () => pollUntil(ctx, 'quay lại danh sách', Math.min(2500, ctx.settings.stepTimeoutMs), arrived, { intervalMs: 100 }).then(() => true).catch(() => false);
+  const noModal = async () => { if ((await ctx.page.locator('.ant-modal:visible').count()) > 0) throw new WorkError('unexpected_modal', 'Xuất hiện hộp thoại xác nhận khi rời trang; không bấm gì trong hộp thoại.', undefined, 'error'); };
+  const shortWait = async () => pollUntil(ctx, 'quay lại danh sách', Math.min(2500, ctx.settings.stepTimeoutMs), async () => { await noModal(); return arrived(); }, { intervalMs: 100 })
+    .then(() => true).catch((e) => { if (e instanceof WorkError && e.code === 'timeout') return false; throw e; });
   const back = ctx.page.locator('button[aria-label="Quay lại"]:visible').first();
   if (await back.count()) { ctx.log.info('Quay lại danh sách: dùng nút Quay lại.'); await safeClick(ctx, back, { allow: ['Quay lại'] }); if (await shortWait()) return { message: 'Đã quay lại danh sách.' }; }
   ctx.log.warn('Quay lại danh sách: nút Quay lại không thành công, dùng lịch sử trình duyệt.', undefined, 'work');

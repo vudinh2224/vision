@@ -138,6 +138,7 @@
     <div id="resmeta" class="hint" style="margin:8px 0"></div>
     <div class="row" style="margin:8px 0"><button class="btn" id="btnopenruns">Mở thư mục lượt chạy</button><span id="itemsmeta" class="hint"></span></div>
     <div id="itemsbox" class="hint"></div>
+    <div id="donbox" style="margin-top:10px"></div>
     <div class="tablewrap"><table id="restable"><thead></thead><tbody></tbody></table></div>
   </div>
   <div class="card">
@@ -336,6 +337,8 @@
     body.innerHTML = r.rows.map((row) => '<tr>' + cols.map(([k]) => `<td>${k === 'hanKhangNghi' && row.quaHanGiaiQuyet ? '<span class="chip red">quá hạn GQ</span> ' : ''}${esc(row[k])}</td>`).join('') + '</tr>').join('');
     const items = Array.isArray(r.items) ? r.items : []; const counts = Object.fromEntries(['ok','skipped','skipped_error','not_run'].map((s) => [s, items.filter((x) => x.status === s).length]));
     $('itemsmeta').textContent = items.length ? `Item: ${counts.ok} xong · ${(counts.skipped || 0) + (counts.skipped_error || 0)} bỏ qua · ${counts.not_run} chưa chạy` : '';
+    const ds = Array.isArray(r.donSummary) ? r.donSummary : [];
+    $('donbox').innerHTML = ds.length ? '<table><thead><tr><th>Mã đơn</th><th>Loại form</th><th>Số người đứng đơn</th><th>Đơn liên quan</th><th>Bản án</th><th>Kết quả GQ</th><th>Cảnh báo</th></tr></thead><tbody>' + ds.map((x) => `<tr><td>${esc(x.maDon)}</td><td>${esc(x.loaiForm)}</td><td>${x.soNguoiDungDon}</td><td>${x.soDonLienQuan}</td><td>${x.soBanAnLienQuan}</td><td>${x.soKetQuaGiaiQuyet}</td><td>${x.soCanhBao}</td></tr>`).join('') + '</tbody></table><div class="hint">Hồ sơ chi tiết nằm trong thư mục lượt chạy (bấm "Mở thư mục lượt chạy"); bảng này không hiển thị họ tên/địa chỉ.</div>' : '';
     $('itemsbox').innerHTML = items.filter((x) => x.status !== 'ok').map((x) => `<div>Item ${x.index + 1}${x.key ? ` · ${esc(x.key)}` : ''}: ${esc(x.status)}${x.reason ? ` — ${esc(x.reason)}` : ''}</div>`).join('');
   }
   $('btnreload').addEventListener('click', loadResult);
