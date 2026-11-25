@@ -109,6 +109,7 @@ document.addEventListener('click',(e)=>{
   const x=e.target.closest('button,a');
   if(x){ fetch('/__clicks',{method:'POST',body:JSON.stringify({text:(x.innerText||'').trim(),aria:x.getAttribute('aria-label')||'',at:Date.now(),modal:!!x.closest('.ant-modal')})}).catch(()=>{}); }
 },true);
+window.__leaveNow=()=>{ if(window.__fromList) history.back(); else { history.pushState({},'','/qla/quan-ly-don/danh-sach-don'); render(); } };
 document.addEventListener('click',async(e)=>{
   const eb=e.target.closest('button[aria-label="Sửa đơn"]');
   if(eb){ const tr=eb.closest('tr[data-row-key]'); if(tr&&tr.closest('.keepalive-cache-div.active')){ window.__fromList=true; history.pushState({},'','/qla/quan-ly-don/them-moi/'+tr.dataset.rowKey); render(); return; } }
@@ -116,7 +117,7 @@ document.addEventListener('click',async(e)=>{
   if(bk&&bk.closest('.edit-page')){
     const flags=await (await fetch('/__edit_flags')).json();
     if(flags.errPopup){ document.body.insertAdjacentHTML('beforeend','<div class="ant-modal"><div class="ant-modal-content">Hệ thống vừa gặp lỗi Không kết nối được máy chủ. Bạn có muốn gửi lỗi về hệ thống để bộ phận kỹ thuật xử lý không?<button type="button" onclick="this.parentNode.parentNode.remove()">Gửi lỗi</button><button type="button" onclick="this.parentNode.parentNode.remove()">Bỏ qua</button></div></div>'); }
-    if(flags.leaveModal){ document.body.insertAdjacentHTML('beforeend','<div class="ant-modal"><div class="ant-modal-content">Bạn có thay đổi chưa lưu. Rời trang?<button type="button">Ở lại</button><button type="button">Rời đi</button></div></div>'); return; }
+    if(flags.leaveModal){ document.body.insertAdjacentHTML('beforeend','<div class="ant-modal"><div class="ant-modal-content">Bạn có thay đổi chưa lưu. Rời trang?<button type="button" onclick="this.parentNode.parentNode.remove()">Ở lại</button><button type="button" onclick="this.parentNode.parentNode.remove();window.__leaveNow()">Rời đi</button></div></div>'); return; }
     if(window.__fromList) history.back(); else { history.pushState({},'','/qla/quan-ly-don/danh-sach-don'); render(); }
   }
 });

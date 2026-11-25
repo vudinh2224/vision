@@ -828,11 +828,15 @@ if (include('telegram')) {
   const MY_CHAT = '99887766';
   const BAD_CHAT = '11111111';
   const tgUpdates: Array<{ update_id: number; message: { message_id: number; text: string; chat: { id: string } } }> = [];
-  const tgSent: Array<{ method: string; chatId: string; text?: string; caption?: string; photoBytes?: number }> = [];
+  const tgSent: Array<{ method: string; chatId: string; text?: string; caption?: string; photoBytes?: number; markup?: any }> = [];
   let nextUpd = 1;
   const pushMsg = (text: string, chatId = MY_CHAT) => {
     const id = nextUpd++;
     tgUpdates.push({ update_id: id, message: { message_id: id, text, chat: { id: chatId } } });
+  };
+  const pushCallback = (data: string, chatId = MY_CHAT) => {
+    const id = nextUpd++;
+    (tgUpdates as any[]).push({ update_id: id, callback_query: { id: 'cb' + id, data, message: { message_id: 1, chat: { id: chatId } } } });
   };
   const tgServer = http.createServer(async (req, res) => {
     const url = new URL(req.url ?? '/', 'http://127.0.0.1');
@@ -866,9 +870,16 @@ if (include('telegram')) {
       const capM = /name="caption"\r\n\r\n([\s\S]*?)\r\n--/.exec(s);
       const caption = capM ? Buffer.from(capM[1], 'latin1').toString('utf8') : '';
       const pngIdx = raw.indexOf(Buffer.from([0x89, 0x50, 0x4e, 0x47]));
-      tgSent.push({ method, chatId: chatM?.[1] ?? '', caption, photoBytes: pngIdx >= 0 ? raw.length - pngIdx : 0 });
+      const mkM = /name="reply_markup"\r\n\r\n([\s\S]*?)\r\n--/.exec(s);
+      const markup = mkM ? JSON.parse(Buffer.from(mkM[1], 'latin1').toString('utf8')) : undefined;
+      tgSent.push({ method, chatId: chatM?.[1] ?? '', caption, photoBytes: pngIdx >= 0 ? raw.length - pngIdx : 0, markup });
       res.writeHead(200, { 'content-type': 'application/json' });
       res.end(JSON.stringify({ ok: true, result: { message_id: Date.now() } }));
+      return;
+    }
+    if (method === 'answerCallbackQuery') {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ ok: true, result: true }));
       return;
     }
     if (method === 'sendChatAction') {
@@ -966,6 +977,27 @@ if (include('telegram')) {
       );
       assert.ok(tgSent.some((x) => x.method === 'sendMessage' && /xếp hàng/.test(x.text ?? '')), 'phải báo đã xếp hàng');
       ok('telegram e: tự xếp hàng và chạy nối tiếp khi máy đang bận');
+
+      // 6. Hộp thoại lạ: gửi ảnh + nút về Telegram, bấm theo lựa chọn, nhớ cho lần sau
+      tgSent.length = 0;
+      mock.resetListScenario(); resetBadLogins(); await resetMockEdit(); await ctl('__leave_modal?value=1');
+      try { fs.rmSync(files.modalsUser, { force: true }); } catch { /* không có */ }
+      process.env.QLTA_MODAL_ASK_MS = '60000';
+      const done6 = runFlow(donFlow('tg-modal', { index: 2 }, true));
+      await waitFor(() => tgSent.some((x) => x.method === 'sendPhoto' && x.markup), 'ảnh hộp thoại lạ kèm nút', 60000);
+      const ask = tgSent.find((x) => x.method === 'sendPhoto' && x.markup)!;
+      const labels = ask.markup.inline_keyboard.map((r: any) => r[0].text);
+      assert.deepEqual(labels, ['Ở lại', 'Rời đi', 'Dừng, không bấm gì']);
+      assert.ok((ask.photoBytes ?? 0) > 100);
+      pushCallback(ask.markup.inline_keyboard[1][0].callback_data, BAD_CHAT);
+      await new Promise((r) => setTimeout(r, 1500));
+      pushCallback(ask.markup.inline_keyboard[1][0].callback_data);
+      const st6 = await done6;
+      await ctl('__leave_modal?value=0');
+      assert.equal(st6.last?.status, 'ok', JSON.stringify(st6.last));
+      const learned = JSON.parse(fs.readFileSync(files.modalsUser, 'utf8'));
+      assert.equal(learned.length, 1); assert.equal(learned[0].button, 'Rời đi');
+      ok('telegram f: hộp thoại lạ → ảnh + nút Telegram, chat lạ bị bỏ qua, bấm đúng nút đã chọn và lưu quy tắc học được');
     } finally {
       await telegramBot.stop();
       telegramBot.resetForTest();

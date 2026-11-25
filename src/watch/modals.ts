@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { RunContext } from '../engine/types';
 import { files, ROOT } from '../paths';
+import { telegramBot } from '../telegram';
 
 export interface ModalRule { id: string; match: { regex: string; flags?: string }; button: string; note?: string; }
 const fold = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
@@ -26,7 +27,12 @@ export async function dismissKnownModals(ctx: RunContext): Promise<'none' | 'dis
     if (!(await modal.count())) return result;
     const info = await modal.evaluate((el) => ({ text: (el.textContent || '').replace(/\s+/g, ' ').trim(), buttons: Array.from(el.querySelectorAll('button')).map((b) => (b.textContent || '').replace(/\s+/g, ' ').trim()).filter(Boolean) }));
     const rule = rules.find((r) => { try { return new RegExp(r.match.regex, r.match.flags).test(info.text); } catch { return false; } });
-    if (!rule) { record(ctx, info, 'chưa có trong danh mục'); return 'unknown'; }
+    if (!rule) {
+      record(ctx, info, 'chưa có trong danh mục');
+      const learned = await askAndLearn(ctx, modal, info);
+      if (learned === 'dismissed') { result = 'dismissed'; continue; }
+      return 'unknown';
+    }
     const btn = modal.locator('button').filter({ hasText: rule.button }).first();
     const labels = info.buttons.filter((b) => fold(b) === fold(rule.button));
     if (labels.length !== 1 || !(await btn.count())) { record(ctx, info, `không tìm thấy đúng một nút "${rule.button}"`); return 'unknown'; }
@@ -43,3 +49,30 @@ function record(ctx: RunContext, info: { text: string; buttons: string[] }, acti
   try { fs.appendFileSync(files.modalsSeen, JSON.stringify({ t: new Date().toISOString(), text: info.text.slice(0, 500), buttons: info.buttons, action }) + '\n'); }
   catch (e) { ctx.log.warn(`Không ghi được modals-seen.jsonl: ${(e as Error).message}`, undefined, 'system'); }
 }
+
+const TG_WAIT_MS = Number(process.env.QLTA_MODAL_ASK_MS ?? 30 * 60 * 1000);
+const escapeRe = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/** Hộp thoại lạ: chụp ảnh gửi Telegram kèm nút theo các nút của hộp thoại; người dùng chọn thì bấm đúng nút đó và nhớ cho lần sau. */
+async function askAndLearn(ctx: RunContext, modal: ReturnType<RunContext['page']['locator']>, info: { text: string; buttons: string[] }): Promise<'dismissed' | 'unknown'> {
+  if (!telegramBot.isConfigured() || info.buttons.length === 0) return 'unknown';
+  const shot = await ctx.page.screenshot({ timeout: 10000 }).catch(() => null);
+  const options = [...info.buttons, 'Dừng, không bấm gì'];
+  ctx.log.warn('Hộp thoại lạ: đã gửi ảnh về Telegram và đang chờ bạn chọn nút cần bấm.', undefined, 'work');
+  const idx = await telegramBot.askChoice(shot, `Hộp thoại chưa biết: "${info.text.slice(0, 300)}"\nBấm nút nào? (Vision sẽ nhớ lựa chọn này cho lần sau)`, options, TG_WAIT_MS, () => ctx.checkCancel());
+  if (idx === null) { ctx.log.warn('Không nhận được lựa chọn từ Telegram (hết hạn).', undefined, 'work'); return 'unknown'; }
+  if (idx >= info.buttons.length) { ctx.log.warn('Bạn chọn dừng: không bấm gì trong hộp thoại.', undefined, 'work'); return 'unknown'; }
+  const label = info.buttons[idx];
+  if (info.buttons.filter((b) => fold(b) === fold(label)).length !== 1) { ctx.log.warn(`Có nhiều nút trùng nhãn "${label}"; không tự bấm.`, undefined, 'work'); return 'unknown'; }
+  const rule: ModalRule = { id: `hoc_${Math.abs(hash(info.text)).toString(36)}`, match: { regex: escapeRe(info.text.slice(0, 80)).replace(/\d+/g, '\\d+') }, button: label, note: 'Học từ lựa chọn của người dùng qua Telegram.' };
+  try {
+    let cur: ModalRule[] = []; try { const x = JSON.parse(fs.readFileSync(files.modalsUser, 'utf8')); if (Array.isArray(x)) cur = x; } catch { /* chưa có file */ }
+    fs.writeFileSync(files.modalsUser, JSON.stringify([...cur.filter((x) => x.id !== rule.id), rule], null, 2));
+  } catch (e) { ctx.log.warn(`Không lưu được lựa chọn vào modals.user.json: ${(e as Error).message}`, undefined, 'system'); }
+  record(ctx, info, `người dùng chọn "${label}" qua Telegram, đã học (${rule.id})`);
+  ctx.log.warn(`Theo lựa chọn của bạn: bấm "${label}" và nhớ cho lần sau (${rule.id}).`, undefined, 'work');
+  await modal.locator('button').filter({ hasText: label }).first().click();
+  await modal.waitFor({ state: 'hidden', timeout: 3000 }).catch(() => undefined);
+  return 'dismissed';
+}
+const hash = (s: string) => { let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) | 0; return h; };
