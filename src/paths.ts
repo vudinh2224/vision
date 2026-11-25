@@ -24,6 +24,8 @@ export const files = {
   devKey: path.join(DATA, '.devkey'),
   noticesUser: path.join(DATA, 'notices.user.json'),
   noticesSeen: path.join(DATA, 'notices-seen.jsonl'),
+  modalsUser: path.join(DATA, 'modals.user.json'),
+  modalsSeen: path.join(DATA, 'modals-seen.jsonl'),
   navMemory: path.join(DATA, 'nav-memory.json'),
 };
 

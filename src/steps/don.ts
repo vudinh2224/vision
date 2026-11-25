@@ -2,6 +2,12 @@ import { WorkError, type StepFn } from '../engine/types';
 import { assertNotices, assertSession, pollUntil, scope } from './util';
 import { safeClick } from './guard';
 import { open_menu, select_tab } from './navigation';
+import { dismissKnownModals } from '../watch/modals';
+
+// Hộp thoại đã có trong danh mục thì bấm đúng nút khai báo; hộp thoại lạ thì dừng, KHÔNG bấm gì.
+const clearModals = async (ctx: Parameters<StepFn>[0], msg = 'Xuất hiện hộp thoại lạ; không bấm gì trong hộp thoại.') => {
+  if ((await dismissKnownModals(ctx)) === 'unknown') throw new WorkError('unexpected_modal', msg, undefined, 'error');
+};
 
 const pageNumber = async (ctx: Parameters<StepFn>[0]) => Number(await (await scope(ctx)).locator('.ant-pagination-item-active').innerText().catch(() => '1')) || 1;
 
@@ -10,11 +16,12 @@ export const open_don: StepFn = async (ctx, params) => {
   const rows = Array.isArray(ctx.vars.rows) ? ctx.vars.rows : [];
   const wanted = params.rowKey ? String(params.rowKey) : params.index !== undefined ? rows[Number(params.index)]?.rowKey : params.maDon !== undefined ? rows.find((x: any) => x.maDon === String(params.maDon))?.rowKey : ctx.vars.item?.rowKey;
   if (!wanted) return { outcome: 'not_found', message: 'Không xác định được đơn cần mở.' };
+  await clearModals(ctx);
   // mode=view: mở trang CHI TIẾT (nút "Xem"), dùng cho đơn đã hoàn thành để không đụng vào nút Sửa.
   const view = params.mode === 'view'; const pageKind = view ? 'chi-tiet' : 'them-moi';
   let viewSince: number | undefined;
   const waitEditForm = async () => pollUntil(ctx, 'trang chỉnh sửa đơn tải xong', ctx.settings.stepTimeoutMs, async () => {
-    await assertNotices(ctx); await assertSession(ctx);
+    await clearModals(ctx); await assertNotices(ctx); await assertSession(ctx);
     const okUrl = new URL(ctx.page.url()).pathname.endsWith(`/qla/quan-ly-don/${pageKind}/${wanted}`);
     if (!okUrl || (await ctx.page.locator('[id="thongTinChiTietDon_nguoiGuiDon"], [id="thongTinChiTietDon_soHieuDon"]').count()) === 0) return false;
     if (view) {
@@ -85,12 +92,12 @@ export const open_don: StepFn = async (ctx, params) => {
 
 export const back_to_list: StepFn = async (ctx) => {
   const opened = ctx.vars.openedDon; if (!opened) throw new WorkError('bad_state', 'Chưa có thông tin đơn đang mở.', undefined, 'error');
-  if ((await ctx.page.locator('.ant-modal:visible').count()) > 0) throw new WorkError('unexpected_modal', 'Xuất hiện hộp thoại xác nhận khi rời trang.', undefined, 'error');
+  await clearModals(ctx, 'Xuất hiện hộp thoại xác nhận khi rời trang.');
   const arrived = async () => {
     await assertSession(ctx); const sc = await scope(ctx);
     return new URL(ctx.page.url()).pathname.endsWith('/quan-ly-don/danh-sach-don') && (await sc.locator(`.ant-tabs-tab-active[data-node-key="${opened.tab}"]`).count()) > 0 && (await sc.locator(`tr.ant-table-row[data-row-key="${opened.rowKey}"]:visible`).count()) > 0;
   };
-  const noModal = async () => { if ((await ctx.page.locator('.ant-modal:visible').count()) > 0) throw new WorkError('unexpected_modal', 'Xuất hiện hộp thoại xác nhận khi rời trang; không bấm gì trong hộp thoại.', undefined, 'error'); };
+  const noModal = async () => clearModals(ctx, 'Xuất hiện hộp thoại xác nhận khi rời trang; không bấm gì trong hộp thoại.');
   const shortWait = async () => pollUntil(ctx, 'quay lại danh sách', Math.min(2500, ctx.settings.stepTimeoutMs), async () => { await noModal(); return arrived(); }, { intervalMs: 100 })
     .then(() => true).catch((e) => { if (e instanceof WorkError && e.code === 'timeout') return false; throw e; });
   const back = ctx.page.locator('button[aria-label="Quay lại"]:visible').first();

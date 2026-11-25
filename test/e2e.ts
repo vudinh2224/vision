@@ -432,7 +432,7 @@ const ROOT = mock.base.replace(/qla\/$/, '');
 const ctl = async (route: string) => { await fetch(ROOT + route.replace(/^\//, '')); };
 const clicksNow = async (): Promise<Array<{ text: string; aria: string; modal: boolean }>> => (await fetch(ROOT + '__clicks')).json();
 const resetMockEdit = async () => {
-  for (const r of ['__clicks_reset', '__leave_modal?value=0', '__no_back_button?value=0', '__no_history?value=0', '__edit_fixture?value=trung', '__edit_expire?value=0', '__edit_fail?n=0', '__edit_toast?text=', '__blank_after_edit?value=0']) await ctl(r);
+  for (const r of ['__clicks_reset', '__leave_modal?value=0', '__err_popup?value=0', '__no_back_button?value=0', '__no_history?value=0', '__edit_fixture?value=trung', '__edit_expire?value=0', '__edit_fail?n=0', '__edit_toast?text=', '__blank_after_edit?value=0']) await ctl(r);
   mock.setHideMenu('none'); mock.resetListScenario();
 };
 const DON_PRE = [
@@ -625,6 +625,18 @@ if (include('don_open')) {
     const c = await clicksNow(); assert.ok(!c.some((x) => x.modal), 'không được bấm gì trong hộp thoại');
     assert.ok(since(m).some((e) => /chẩn đoán/.test(e.msg)), 'phải có chẩn đoán/ảnh chụp');
     ok('don_open g: modal rời trang → unexpected_modal, không bấm trong modal, có chẩn đoán');
+  }
+  // g2. popup lỗi hệ thống đã có trong danh mục → chỉ bấm "Bỏ qua"
+  {
+    await resetMockEdit(); await ctl('__err_popup?value=1'); await ctl('__clicks_reset');
+    const m = mark(); const st = await runFlow(donFlow('don-g2', { index: 2 }, true));
+    await ctl('__err_popup?value=0');
+    assert.equal(st.last?.status, 'ok', JSON.stringify(st.last));
+    const c = await clicksNow(); assert.ok(c.some((x) => x.modal && x.text === 'Bỏ qua'), 'phải bấm Bỏ qua');
+    assert.ok(!c.some((x) => x.text === 'Gửi lỗi'), 'không được bấm Gửi lỗi');
+    assert.ok(has(m, (e) => /Hộp thoại của hệ thống/.test(e.msg)));
+    assert.ok(fs.readFileSync(files.modalsSeen, 'utf8').includes('Hệ thống vừa gặp lỗi'));
+    ok('don_open g2: popup "Hệ thống vừa gặp lỗi" → chỉ bấm Bỏ qua, ghi modals-seen');
   }
   // h. toast
   {

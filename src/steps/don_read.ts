@@ -53,14 +53,19 @@ export function parseDon(raw: RawPage): { outcome: 'ok' | 'unsupported_form'; fo
 
   // người đứng đơn: nhóm nguoiLienQuan_dsNguoiDungDon_<i>_*
   const nguoiDungDon: any[] = [];
-  for (let i = 0; get(`nguoiLienQuan_dsNguoiDungDon_${i}_tenDoiTuongLienQuan`) || get(`nguoiLienQuan_dsNguoiDungDon_${i}_phapNhan_tenFullVi`); i++) {
+  for (let i = 0; Object.keys(f).some((k) => k.startsWith(`nguoiLienQuan_dsNguoiDungDon_${i}_`) && (f[k].value ?? '').trim()); i++) {
     const p = `nguoiLienQuan_dsNguoiDungDon_${i}_`;
-    const pieces = String(val(`${p}tenDoiTuongLienQuan`) ?? val(`${p}phapNhan_tenFullVi`) ?? '').split(/\s*[,;]\s*/).filter(Boolean);
+    // Người đứng đơn là cơ quan/tổ chức: tên nằm ở ô "Cơ quan" (mã ô chưa xác minh) → tìm theo mã chứa "coQuan"; ghi lại mã các ô có giá trị (không ghi nội dung) để xác minh.
+    const idsCoGiaTri = Object.keys(f).filter((k) => k.startsWith(p) && (f[k].value ?? '').trim()).map((k) => k.slice(p.length));
+    const coQuanKey = idsCoGiaTri.find((k) => /co_?quan/i.test(k));
+    const tenCoQuan = coQuanKey ? val(`${p}${coQuanKey}`) : null;
+    if (!val(`${p}tenDoiTuongLienQuan`) && !tenCoQuan) canhBao.push(`người đứng đơn #${i + 1}: không thấy tên ở ô quen thuộc; các ô có giá trị: ${idsCoGiaTri.join(', ') || 'không'}.`);
+    const pieces = String(val(`${p}tenDoiTuongLienQuan`) ?? val(`${p}phapNhan_tenFullVi`) ?? tenCoQuan ?? '').split(/\s*[,;]\s*/).filter(Boolean);
     if (pieces.length > 1) canhBao.push(`người đứng đơn #${i + 1}: ô tên chứa ${pieces.length} người (cách nhau bằng dấu phẩy), đã tách riêng.`);
     for (const piece of pieces.length ? pieces : ['']) {
     const t = chuanHoaTen(piece);
     canhBao.push(...t.canhBao.map((c) => `người đứng đơn #${i + 1}: ${c}`));
-    nguoiDungDon.push({ tuCach: text(`${p}loaiConNguoi`), loaiDoiTuong: radio(`${p}loaiDoiTuong`)?.label ?? null, hoTenGoc: t.hoTenGoc, hoTenChuanHoa: t.hoTenChuanHoa, khoaSoSanh: t.khoaSoSanh, daiDienUyQuyenCho: t.daiDienUyQuyenCho, chuThich: t.chuThich, namSinhTrongTen: t.namSinh, gioiTinh: text(`${p}gioiTinh`), coNamSinh: !!val(`${p}ngaySinh`), coCccd: !!val(`${p}soCccd`), coSoDienThoai: !!val(`${p}sdt`) });
+    nguoiDungDon.push({ coQuan: tenCoQuan, cacOCoGiaTri: idsCoGiaTri, tuCach: text(`${p}loaiConNguoi`), loaiDoiTuong: radio(`${p}loaiDoiTuong`)?.label ?? null, hoTenGoc: t.hoTenGoc, hoTenChuanHoa: t.hoTenChuanHoa, khoaSoSanh: t.khoaSoSanh, daiDienUyQuyenCho: t.daiDienUyQuyenCho, chuThich: t.chuThich, namSinhTrongTen: t.namSinh, gioiTinh: text(`${p}gioiTinh`), coNamSinh: !!val(`${p}ngaySinh`), coCccd: !!val(`${p}soCccd`), coSoDienThoai: !!val(`${p}sdt`) });
     truong++;
     }
   }

@@ -1,0 +1,8 @@
+[
+  {
+    "id": "he_thong_gap_loi",
+    "match": { "regex": "H[eệ] th[oố]ng v[uừ]a g[aặ]p l[oỗ]i" },
+    "button": "Bỏ qua",
+    "note": "Popup lỗi máy chủ của e-QLTA. Chỉ bấm 'Bỏ qua'; KHÔNG bấm 'Gửi lỗi'."
+  }
+]

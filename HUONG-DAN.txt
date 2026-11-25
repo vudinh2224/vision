@@ -145,3 +145,8 @@ MỤC: ĐỌC ĐƠN VÀ LƯU HỒ SƠ (flow "M2a · Đọc từng đơn Chờ x�
 - Thông báo dạng toast (tự biến mất) chỉ được GHI vào nhật ký và data/notices-seen.jsonl; Vision không dừng, không thử lại, không bỏ qua đơn vì toast. Chỉ hết phiên đăng nhập, lỗi nghiêm trọng, hoặc hộp thoại cần bấm mới được xử lý.
 - Nếu không đơn nào xử lý được, lượt chạy báo "CẦN CAN THIỆP" thay vì "HOÀN THÀNH".
 - Nếu hồ sơ trình duyệt của Vision đang mở ở một cửa sổ Edge khác, Vision báo lỗi tiếng Việt: hãy đóng cửa sổ đó rồi chạy lại. (Nếu bật "giữ trình duyệt mở sau khi chạy" trong Cài đặt, các lượt sau dùng lại chính cửa sổ đó.)
+
+HỘP THOẠI (POPUP) BẤT NGỜ CỦA HỆ THỐNG
+- Popup "Hệ thống vừa gặp lỗi ... Gửi lỗi / Bỏ qua": Vision tự bấm "Bỏ qua" (KHÔNG BAO GIỜ bấm "Gửi lỗi") rồi chạy tiếp. Việc này ghi trong nhật ký.
+- Popup lạ chưa có trong danh mục: Vision không bấm gì, dừng đơn đó (unexpected_modal) và ghi chữ + tên các nút vào data\modals-seen.jsonl. Hãy gửi file này cho tôi để bổ sung danh mục (catalog\modals.default.json hoặc data\modals.user.json).
+- Người đứng đơn là cơ quan/tổ chức: Vision đọc tên ở ô "Cơ quan". Nếu không thấy tên, nhật ký sẽ liệt kê mã các ô có giá trị để bổ sung.
