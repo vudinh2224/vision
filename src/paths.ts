@@ -11,6 +11,7 @@ export const dirs = {
   runs: path.join(DATA, 'runs'),
   diag: path.join(DATA, 'diagnostics'),
   snapshots: path.join(DATA, 'snapshots'),
+  cases: path.join(DATA, 'cases'),
   profile: path.join(DATA, 'browser-profile'),
   defaultFlows: path.join(ROOT, 'flows'),
   ui: path.join(ROOT, 'src', 'ui'),
@@ -27,7 +28,7 @@ export const files = {
 };
 
 export function ensureDirs(): void {
-  for (const d of [dirs.data, dirs.logs, dirs.flows, dirs.runs, dirs.diag, dirs.snapshots, dirs.profile]) {
+  for (const d of [dirs.data, dirs.logs, dirs.flows, dirs.runs, dirs.diag, dirs.snapshots, dirs.cases, dirs.profile]) {
     fs.mkdirSync(d, { recursive: true });
   }
 }

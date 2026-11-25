@@ -101,7 +101,16 @@ async function docNhieuTrang(ctx: RunContext, raw: Awaited<ReturnType<typeof dum
 export const read_related: StepFn = async (ctx) => {
   const raw = await dumpPage(ctx.page);
   const { tables, truncated } = await docNhieuTrang(ctx, raw);
-  const r = parseRelated(tables);
+  let r = parseRelated(tables);
+  // Đơn đã chọn "đơn trùng" thì đơn đó phải có trong bảng liên quan; bảng có thể còn đang tải (hiện trống giả) → đọc lại vài lần.
+  const idTrung = ctx.vars.don?.banAn?.idDonTrung ?? ctx.vars.don?.khieuNai?.idDonTrung ?? null;
+  if (idTrung && !r.don.some((d) => d.rowKey === idTrung)) {
+    for (let i = 0; i < 8 && !r.don.some((d) => d.rowKey === idTrung); i++) {
+      await ctx.sleep(1000); ctx.checkCancel();
+      r = parseRelated((await docNhieuTrang(ctx, await dumpPage(ctx.page))).tables);
+    }
+    if (!r.don.some((d) => d.rowKey === idTrung)) ctx.log.warn(`Đơn ${ctx.vars.don?.tieuDe?.maDon ?? '?'}: đơn trùng đã chọn không thấy trong bảng đơn liên quan (đã chờ 8 giây).`, undefined, 'work');
+  }
   const canhBao: string[] = [];
   if (r.thieuBang.length === 3) canhBao.push('không thấy bảng liên quan nào (có thể không phải trang sửa đơn đầy đủ)');
   if (truncated) canhBao.push('bảng đơn liên quan chưa đọc hết (đạt giới hạn số trang)');

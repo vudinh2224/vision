@@ -4,6 +4,9 @@ export interface TenChuanHoa {
   hoTenChuanHoa: string;
   khoaSoSanh: string;
   daiDienUyQuyenCho: string | null;
+  /** Phần chú thích đi kèm tên, vd "(Bố đẻ của bị cáo …)" hoặc " - chị gái của …"; KHÔNG dùng để so tên. */
+  chuThich: string | null;
+  namSinh: string | null;
   canhBao: string[];
 }
 
@@ -36,7 +39,21 @@ export function chuanHoaTen(raw: string | null | undefined): TenChuanHoa {
     if (!daiDien) daiDien = gon(m[1]);
   }
   work = boDanhXung(work);
+  // Chú thích kèm tên (không phải ủy quyền): "Tên (1960) - chị gái của …", "Tên (Bố đẻ của bị cáo …)". Chỉ giữ phần tên để so sánh.
+  let chuThich: string | null = null; let namSinh: string | null = null;
+  const notes: string[] = [];
+  const dash = /\s+[-–]\s+/.exec(work);
+  if (dash && dash.index > 0) { notes.push(work.slice(dash.index + dash[0].length)); work = work.slice(0, dash.index); }
+  for (let g = 0; g < 3; g++) {
+    const par = /\s*\(([^()]*)\)\s*$/.exec(work);
+    if (!par || par.index === 0) break;
+    const inner = par[1].trim();
+    if (/^\d{4}$/.test(inner)) namSinh = inner; else notes.push(inner);
+    work = work.slice(0, par.index);
+  }
+  work = gon(work);
+  if (notes.length) chuThich = notes.join(' | ');
   if (!work) canhBao.push('Họ tên rỗng hoặc chỉ có danh xưng.');
   if (daiDien) canhBao.push('Có "đại diện theo ủy quyền": chưa chốt so tên theo người đại diện hay người được đại diện (AGENTS.md 6g).');
-  return { hoTenGoc, hoTenChuanHoa: work, khoaSoSanh: work.toLowerCase().normalize('NFC').replace(/[.,;:]+/g, ' ').replace(/\s+/g, ' ').trim(), daiDienUyQuyenCho: daiDien, canhBao };
+  return { hoTenGoc, hoTenChuanHoa: work, khoaSoSanh: work.toLowerCase().normalize('NFC').replace(/[.,;:]+/g, ' ').replace(/\s+/g, ' ').trim(), daiDienUyQuyenCho: daiDien, chuThich, namSinh, canhBao };
 }

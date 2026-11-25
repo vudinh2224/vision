@@ -28,4 +28,7 @@ eq('Thi hành án dân sự tỉnh Tỉnh Mẫu', 'Thi hành án dân sự tỉn
 { const r = chuanHoaTen(null); assert.equal(r.hoTenGoc, ''); }
 assert.equal(c('Nguyễn Văn Á').khoaSoSanh, 'nguyễn văn á'); // giữ dấu
 assert.notEqual(c('Nguyễn Văn Ba').khoaSoSanh, c('Nguyễn Văn Bá').khoaSoSanh);
-console.log('[UNIT] chuanHoaTen: 23 ca đạt.');
+{ const r = c('Trần Tông (Bố đẻ của bị cáo Trần Minh Bảo)'); assert.equal(r.hoTenChuanHoa, 'Trần Tông'); assert.equal(r.khoaSoSanh, 'trần tông'); assert.match(r.chuThich ?? '', /Bố đẻ/); }
+{ const r = c('Nguyễn Thị Huệ (1960) - chị gái của phạm nhân Nguyễn Quang Mạnh'); assert.equal(r.hoTenChuanHoa, 'Nguyễn Thị Huệ'); assert.equal(r.namSinh, '1960'); assert.match(r.chuThich ?? '', /chị gái/); }
+{ const r = c('Nguyễn Quang Viên - cha của phạm nhân Nguyễn Quang Mạnh (đơn do bà Nguyễn Thị Hảo chuyển)'); assert.equal(r.hoTenChuanHoa, 'Nguyễn Quang Viên'); }
+console.log('[UNIT] chuanHoaTen: 26 ca đạt.');

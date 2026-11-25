@@ -86,8 +86,10 @@ export const back_to_list: StepFn = async (ctx) => {
   const shortWait = async () => pollUntil(ctx, 'quay lại danh sách', Math.min(2500, ctx.settings.stepTimeoutMs), async () => { await noModal(); return arrived(); }, { intervalMs: 100 })
     .then(() => true).catch((e) => { if (e instanceof WorkError && e.code === 'timeout') return false; throw e; });
   const back = ctx.page.locator('button[aria-label="Quay lại"]:visible').first();
-  if (await back.count()) { ctx.log.info('Quay lại danh sách: dùng nút Quay lại.'); await safeClick(ctx, back, { allow: ['Quay lại'] }); if (await shortWait()) return { message: 'Đã quay lại danh sách.' }; }
-  ctx.log.warn('Quay lại danh sách: nút Quay lại không thành công, dùng lịch sử trình duyệt.', undefined, 'work');
+  const onView = /\/qla\/quan-ly-don\/chi-tiet\//.test(new URL(ctx.page.url()).pathname);
+  if (onView) ctx.log.info('Quay lại danh sách: trang Chi tiết, dùng lịch sử trình duyệt.');
+  if (!onView && (await back.count())) { ctx.log.info('Quay lại danh sách: dùng nút Quay lại.'); await safeClick(ctx, back, { allow: ['Quay lại'] }); if (await shortWait()) return { message: 'Đã quay lại danh sách.' }; }
+  if (!onView) ctx.log.warn('Quay lại danh sách: nút Quay lại không thành công, dùng lịch sử trình duyệt.', undefined, 'work');
   await ctx.page.goBack().catch(() => null); if (await shortWait()) return { message: 'Đã quay lại danh sách.' };
   ctx.log.warn('Quay lại danh sách: lịch sử không thành công, mở lại danh sách.', undefined, 'work');
   await open_menu(ctx, { route: 'quan-ly-don/danh-sach-don', wait: 'none' }, { id: 'back_open_menu', action: 'open_menu' });
