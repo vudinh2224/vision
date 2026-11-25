@@ -12,11 +12,19 @@ export const open_don: StepFn = async (ctx, params) => {
   if (!wanted) return { outcome: 'not_found', message: 'Không xác định được đơn cần mở.' };
   // mode=view: mở trang CHI TIẾT (nút "Xem"), dùng cho đơn đã hoàn thành để không đụng vào nút Sửa.
   const view = params.mode === 'view'; const pageKind = view ? 'chi-tiet' : 'them-moi';
+  let viewSince: number | undefined;
   const waitEditForm = async () => pollUntil(ctx, 'trang chỉnh sửa đơn tải xong', ctx.settings.stepTimeoutMs, async () => {
     await assertNotices(ctx); await assertSession(ctx);
     const okUrl = new URL(ctx.page.url()).pathname.endsWith(`/qla/quan-ly-don/${pageKind}/${wanted}`);
     if (!okUrl || (await ctx.page.locator('[id="thongTinChiTietDon_nguoiGuiDon"], [id="thongTinChiTietDon_soHieuDon"]').count()) === 0) return false;
-    if (view) return ctx.page.evaluate(() => (document.querySelector('.htd-buoc__phu')?.textContent || '').trim().length > 0).catch(() => false); // trang xem: thanh tiến trình có dòng tóm tắt
+    if (view) {
+      // Trang xem: thanh tiến trình có dòng tóm tắt VÀ ô "Số hiệu" đã có giá trị (dữ liệu đã nạp); quá 8 giây vẫn rỗng thì cho qua (đơn có thể thật sự trống).
+      const st = await ctx.page.evaluate(() => ({ phu: (document.querySelector('.htd-buoc__phu')?.textContent || '').trim().length > 0, so: ((document.getElementById('thongTinChiTietDon_soHieuDon') as HTMLInputElement | null)?.value || '').length > 0 })).catch(() => ({ phu: false, so: false }));
+      if (!st.phu) return false;
+      if (st.so) return true;
+      viewSince ??= Date.now();
+      return Date.now() - viewSince > 8000;
+    }
     // Dữ liệu đã nạp khi tiêu đề trang có "Mã đơn: <số>". Không đòi hết mọi vòng xoay: khung xem PDF có thể quay mãi/báo "Không thể tải file".
     return ctx.page.evaluate(() => /Mã đơn:\s*\S+/.test(document.body?.innerText || '')).catch(() => false);
   });
