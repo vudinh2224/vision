@@ -1,0 +1,68 @@
+{
+  "id": "tg-bao-cao-tong-hop",
+  "version": 1,
+  "name": "Telegram · Đăng nhập và báo cáo Chờ xử lý + Chờ ký",
+  "description": "Đăng nhập → báo cáo đơn Chờ xử lý kèm ảnh → mở Danh sách văn bản (Chờ ký) → báo cáo văn bản Chờ ký kèm ảnh (chỉ đọc).",
+  "steps": [
+    { "id": "dang_nhap", "action": "login", "label": "Đăng nhập" },
+    {
+      "id": "mo_danh_sach_don",
+      "action": "open_menu",
+      "label": "Mở Đơn đề nghị GĐT/TT",
+      "params": {
+        "route": "quan-ly-don/danh-sach-don",
+        "path": ["Đơn - HCTP", "Tiếp nhận & thụ lý", "Quản lý đơn", "Đơn đề nghị GĐT/TT"],
+        "expectedTab": "cho-xu-ly",
+        "expectedLabel": "Chờ xử lý"
+      }
+    },
+    {
+      "id": "chon_tab_cho_xu_ly",
+      "action": "select_tab",
+      "label": "Chọn tab Chờ xử lý",
+      "params": { "tab": "cho-xu-ly", "label": "Chờ xử lý" }
+    },
+    {
+      "id": "dem_don",
+      "action": "read_tab_count",
+      "label": "Đọc số đơn chờ xử lý",
+      "params": { "tab": "cho-xu-ly", "label": "Chờ xử lý", "varName": "choXuLyCount" }
+    },
+    {
+      "id": "gui_tg_don",
+      "action": "telegram_report",
+      "label": "Gửi báo cáo đơn chờ xử lý về Telegram",
+      "params": { "title": "Đơn chờ xử lý", "unit": "đơn", "countVar": "choXuLyCount", "label": "cho-xu-ly" }
+    },
+    {
+      "id": "mo_danh_sach_vb",
+      "action": "open_menu",
+      "label": "Mở Danh sách văn bản",
+      "params": {
+        "route": "quan-ly-don/danh-sach-van-ban",
+        "query": "?tab=cho-ky",
+        "path": ["Đơn - HCTP", "Tiếp nhận & thụ lý", "Quản lý đơn", "Danh sách văn bản"],
+        "expectedTab": "cho-ky",
+        "expectedLabel": "Chờ ký"
+      }
+    },
+    {
+      "id": "chon_tab_cho_ky",
+      "action": "select_tab",
+      "label": "Chọn tab Chờ ký",
+      "params": { "tab": "cho-ky", "label": "Chờ ký" }
+    },
+    {
+      "id": "dem_van_ban",
+      "action": "read_tab_count",
+      "label": "Đọc số văn bản chờ ký",
+      "params": { "tab": "cho-ky", "label": "Chờ ký", "varName": "choKyCount" }
+    },
+    {
+      "id": "gui_tg_vb",
+      "action": "telegram_report",
+      "label": "Gửi báo cáo văn bản chờ ký về Telegram",
+      "params": { "title": "Văn bản chờ ký", "unit": "văn bản", "countVar": "choKyCount", "label": "cho-ky" }
+    }
+  ]
+}

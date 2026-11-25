@@ -1,0 +1,39 @@
+{
+  "id": "tg-kiem-tra-cho-ky",
+  "version": 1,
+  "name": "Telegram · Kiểm tra văn bản Chờ ký",
+  "description": "Đăng nhập → Đơn - HCTP → Danh sách văn bản → tab Chờ ký → chụp ảnh và gửi số lượng về Telegram (chỉ đọc).",
+  "steps": [
+    { "id": "dang_nhap", "action": "login", "label": "Đăng nhập" },
+    {
+      "id": "mo_danh_sach_vb",
+      "action": "open_menu",
+      "label": "Mở Danh sách văn bản",
+      "params": {
+        "route": "quan-ly-don/danh-sach-van-ban",
+        "query": "?tab=cho-ky",
+        "path": ["Đơn - HCTP", "Tiếp nhận & thụ lý", "Quản lý đơn", "Danh sách văn bản"],
+        "expectedTab": "cho-ky",
+        "expectedLabel": "Chờ ký"
+      }
+    },
+    {
+      "id": "chon_tab_cho_ky",
+      "action": "select_tab",
+      "label": "Chọn tab Chờ ký",
+      "params": { "tab": "cho-ky", "label": "Chờ ký" }
+    },
+    {
+      "id": "dem_van_ban",
+      "action": "read_tab_count",
+      "label": "Đọc số văn bản chờ ký",
+      "params": { "tab": "cho-ky", "label": "Chờ ký", "varName": "choKyCount" }
+    },
+    {
+      "id": "gui_telegram",
+      "action": "telegram_report",
+      "label": "Gửi số văn bản chờ ký kèm ảnh về Telegram",
+      "params": { "title": "Văn bản chờ ký", "unit": "văn bản", "countVar": "choKyCount", "label": "cho-ky" }
+    }
+  ]
+}

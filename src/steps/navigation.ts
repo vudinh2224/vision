@@ -3,7 +3,7 @@ import { WorkError, type StepFn } from '../engine/types';
 import type { Locator } from 'playwright';
 import fs from 'node:fs';
 import { files } from '../paths';
-import { assertSession, pollUntil, readTabCounters, safeUrl, scope, waitTableReady } from './util';
+import { assertSession, pollUntil, readTabCounters, safeUrl, scope, TAB_LABELS, waitTableReady } from './util';
 
 /** Mở trang danh sách đơn. Nếu bị chuyển sang SSO → SessionExpired → engine tự đăng nhập lại rồi thử lại. */
 export const goto_list: StepFn = async (ctx, params) => {
@@ -28,24 +28,37 @@ export const goto_list: StepFn = async (ctx, params) => {
  */
 export const select_tab: StepFn = async (ctx, params) => {
   const tab = params.tab !== undefined ? String(params.tab) : params.value === undefined ? 'cho-xu-ly' : '';
+  const tabLabel = params.label ? String(params.label) : (tab ? TAB_LABELS[tab] : '') || '';
   const filter = params.filter !== undefined ? String(params.filter) : params.tab === undefined && params.value !== undefined ? String(params.value) : '';
   const msgs: string[] = [];
 
-  if (tab) {
+  if (tab || tabLabel) {
     const sc = await scope(ctx);
-    const t = sc.locator(`.ant-tabs-tab[data-node-key="${tab}"]`).first();
+    let t = tab ? sc.locator(`.ant-tabs-tab[data-node-key="${tab}"]`).first() : sc.locator('__none__');
+    let byNodeKey = (await t.count()) > 0;
+    if (!byNodeKey && tabLabel) {
+      const labelRe = new RegExp(`^\\s*${esc(tabLabel)}(?:\\s*\\(\\d+\\))?\\s*$`, 'i');
+      t = sc.locator('[role="tab"], .ant-tabs-tab, button, a').filter({ hasText: labelRe }).first();
+    }
     if ((await t.count()) === 0) {
       const keys = await sc.locator('.ant-tabs-tab').evaluateAll((els) => els.map((e) => e.getAttribute('data-node-key')));
-      throw new WorkError('tab_not_found', `Không thấy tab "${tab}". Các tab hiện có: ${keys.join(', ') || '(không có)'}.`, undefined, 'error');
+      throw new WorkError('tab_not_found', `Không thấy tab "${tab || tabLabel}". Các tab hiện có: ${keys.join(', ') || '(không có)'}.`, undefined, 'error');
     }
-    const active = await t.evaluate((el) => el.classList.contains('ant-tabs-tab-active'));
+    const active = await t.evaluate((el) =>
+      el.classList.contains('ant-tabs-tab-active') ||
+      el.classList.contains('active') ||
+      el.getAttribute('aria-selected') === 'true' ||
+      !!el.querySelector('[aria-selected="true"]'),
+    );
     if (!active) {
       await t.click();
-      await pollUntil(ctx, `tab "${tab}" được chọn`, ctx.settings.stepTimeoutMs, async () =>
-        (await (await scope(ctx)).locator(`.ant-tabs-tab-active[data-node-key="${tab}"]`).count()) > 0);
+      if (byNodeKey && tab) {
+        await pollUntil(ctx, `tab "${tab}" được chọn`, ctx.settings.stepTimeoutMs, async () =>
+          (await (await scope(ctx)).locator(`.ant-tabs-tab-active[data-node-key="${tab}"]`).count()) > 0);
+      }
       await ctx.sleep(300); // cho ứng dụng kịp bắt đầu tải
     }
-    msgs.push(active ? `Tab "${tab}" đã được chọn sẵn.` : `Đã chọn tab "${tab}".`);
+    msgs.push(active ? `Tab "${tab || tabLabel}" đã được chọn sẵn.` : `Đã chọn tab "${tab || tabLabel}".`);
   }
 
   if (filter) {
@@ -61,7 +74,7 @@ export const select_tab: StepFn = async (ctx, params) => {
     msgs.push(already ? `Bộ lọc "${filter}" đã chọn sẵn.` : `Đã chọn bộ lọc "${filter}".`);
   }
 
-  await waitTableReady(ctx, { tabKey: tab || undefined });
+  await waitTableReady(ctx, { tabKey: tab || undefined, tabLabel: tabLabel || undefined });
   return { message: msgs.join(' ') };
 };
 
@@ -205,19 +218,27 @@ const openMenuAntd: StepFn = async (ctx, params) => {
 
 const normalized = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 
-async function verifyNavigation(ctx: Parameters<StepFn>[0], route: string): Promise<boolean> {
-  const target = new URL(route, ctx.appBase).pathname.replace(/\/$/, '');
+async function verifyNavigation(ctx: Parameters<StepFn>[0], route: string, expectedTab = 'cho-xu-ly', expectedLabel?: string): Promise<boolean> {
+  const cleanRoute = route.split('?')[0].replace(/^\/+|\/+$/g, '');
+  const target = new URL(cleanRoute, ctx.appBase).pathname.replace(/\/$/, '');
   if (new URL(ctx.page.url()).pathname.replace(/\/$/, '') !== target) return false;
+  if (!expectedTab || expectedTab === 'none') return true;
+  const label = expectedLabel || TAB_LABELS[expectedTab];
   const sc = await scope(ctx);
-  if ((await sc.locator('.ant-tabs-tab[data-node-key="cho-xu-ly"]').count()) === 0) return false;
-  const counters = await readTabCounters(ctx);
-  return 'cho-xu-ly' in counters;
+  const byKey = (await sc.locator(`.ant-tabs-tab[data-node-key="${expectedTab}"]`).count()) > 0;
+  const byLabel = !byKey && label
+    ? (await sc.locator('[role="tab"], .ant-tabs-tab, button, a').filter({ hasText: new RegExp(`^\\s*${esc(label)}(?:\\s*\\(\\d+\\))?\\s*$`, 'i') }).count()) > 0
+    : false;
+  if (!byKey && !byLabel) return false;
+  const counters = await readTabCounters(ctx, label ? { [expectedTab]: label } : undefined);
+  return expectedTab in counters;
 }
 
-async function menuV3(ctx: Parameters<StepFn>[0], route: string): Promise<boolean> {
+async function menuV3(ctx: Parameters<StepFn>[0], route: string, expectedTab: string, expectedLabel?: string): Promise<boolean> {
   const aside = ctx.page.locator('aside[aria-label="Menu chính"]:visible').first();
   if ((await aside.count()) === 0) return false;
-  const target = `/${route}`;
+  const cleanRoute = route.split('?')[0].replace(/^\/+|\/+$/g, '');
+  const target = `/${cleanRoute}`;
   const visibleTarget = () => aside.locator(`a.nav-item[data-id="${target}"]:visible`).first();
   const clickTarget = async () => { const t = visibleTarget(); if ((await t.count()) === 0) return false; await t.locator('span.sb-t').first().click().catch(() => t.click()); return true; };
   if (!(await clickTarget())) {
@@ -230,25 +251,31 @@ async function menuV3(ctx: Parameters<StepFn>[0], route: string): Promise<boolea
     if ((await visibleTarget().count()) === 0) { await aside.hover().catch(() => undefined); }
     if (!(await clickTarget())) return false;
   }
-  return pollUntil(ctx, 'menu v3 chuyển trang', ctx.settings.navStrategyTimeoutMs, () => verifyNavigation(ctx, route), { intervalMs: 100 }).then(() => true).catch(() => false);
+  return pollUntil(ctx, 'menu v3 chuyển trang', ctx.settings.navStrategyTimeoutMs, () => verifyNavigation(ctx, cleanRoute, expectedTab, expectedLabel), { intervalMs: 100 }).then(() => true).catch(() => false);
 }
 
-async function searchBox(ctx: Parameters<StepFn>[0], route: string, titles: string[]): Promise<boolean> {
+async function searchBox(ctx: Parameters<StepFn>[0], route: string, titles: string[], expectedTab: string, expectedLabel?: string): Promise<boolean> {
   const input = ctx.page.locator('input[placeholder^="Tìm trong menu"]:visible').first();
   if ((await input.count()) === 0) return false;
-  const last = titles[titles.length - 1] ?? route;
+  const cleanRoute = route.split('?')[0].replace(/^\/+|\/+$/g, '');
+  const last = titles[titles.length - 1] ?? cleanRoute;
   await input.fill(last.replace(/\/TT$/i, '').trim());
-  const routeHit = ctx.page.locator(`[data-menu-id$="/${route}"]:visible`).first();
+  const routeHit = ctx.page.locator(`[data-menu-id$="/${cleanRoute}"]:visible, a.nav-item[data-id="/${cleanRoute}"]:visible`).first();
   const textHit = ctx.page.locator('[role="option"]:visible, [role="menuitem"]:visible, button:visible, a:visible').filter({ hasText: new RegExp(esc(last), 'i') }).first();
   const hit = (await routeHit.count()) > 0 ? routeHit : textHit;
   if ((await hit.count()) === 0) return false;
   await hit.click();
-  return pollUntil(ctx, 'kết quả tìm menu chuyển trang', ctx.settings.navStrategyTimeoutMs, () => verifyNavigation(ctx, route), { intervalMs: 150 }).then(() => true).catch(() => false);
+  return pollUntil(ctx, 'kết quả tìm menu chuyển trang', ctx.settings.navStrategyTimeoutMs, () => verifyNavigation(ctx, cleanRoute, expectedTab, expectedLabel), { intervalMs: 150 }).then(() => true).catch(() => false);
 }
 
 /** Chuỗi điều hướng có kiểm chứng: không chiến lược nào được tin chỉ vì click không lỗi. */
 export const open_menu: StepFn = async (ctx, params) => {
-  const route = String(params.route ?? '').replace(/^\/+|\/+$/g, '');
+  const rawRoute = String(params.route ?? '').replace(/^\/+|\/+$/g, '');
+  const query = params.query ? (String(params.query).startsWith('?') ? String(params.query) : '?' + String(params.query)) : '';
+  const route = rawRoute.split('?')[0];
+  const directRoute = rawRoute.includes('?') ? rawRoute : rawRoute + query;
+  const expectedTab = params.expectedTab !== undefined ? String(params.expectedTab) : 'cho-xu-ly';
+  const expectedLabel = params.expectedLabel ? String(params.expectedLabel) : undefined;
   const titles = Array.isArray(params.path) ? params.path.map(String).filter(Boolean) : [];
   if (!route) throw new WorkError('bad_params', 'open_menu cần "route".');
   let memory: Record<string, { strategy: string; failures?: number }> = {};
@@ -283,16 +310,16 @@ export const open_menu: StepFn = async (ctx, params) => {
     let ok = false;
     if (strategy !== 'direct_url') attempted += 1;
     try {
-      if (strategy === 'antd_menu') { await openMenuAntd(ctx, { ...params, wait: 'none' }, {} as any); ok = await verifyNavigation(ctx, route); }
-      else if (strategy === 'menu_v3') ok = await menuV3(ctx, route);
-      else if (strategy === 'search_box') ok = await searchBox(ctx, route, titles);
+      if (strategy === 'antd_menu') { await openMenuAntd(ctx, { ...params, route, wait: 'none' }, {} as any); ok = await verifyNavigation(ctx, route, expectedTab, expectedLabel); }
+      else if (strategy === 'menu_v3') ok = await menuV3(ctx, route, expectedTab, expectedLabel);
+      else if (strategy === 'search_box') ok = await searchBox(ctx, route, titles, expectedTab, expectedLabel);
       else if (strategy === 'direct_url') {
         // direct_url đưa trình duyệt đi chỗ khác: lưu chẩn đoán ngay tại trang menu để giữ lại cây menu lúc các chiến lược trước thất bại.
         if (attempted > 0) { const where = await ctx.diagnose('menu-truoc-direct-url'); if (where) ctx.log.info(`Đã lưu chẩn đoán trang menu trước khi thử địa chỉ trực tiếp: ${where}`); }
-        await ctx.page.goto(new URL(route, ctx.appBase).toString(), { waitUntil: 'domcontentloaded' }); await assertSession(ctx); ok = await verifyNavigation(ctx, route);
+        await ctx.page.goto(new URL(directRoute, ctx.appBase).toString(), { waitUntil: 'domcontentloaded' }); await assertSession(ctx); ok = await verifyNavigation(ctx, route, expectedTab, expectedLabel);
       }
     } catch (e) { ctx.log.debug(`Chiến lược ${strategy} không thành công: ${(e as Error).message}`); }
-    if (ok) { memory[route] = { strategy, failures: 0 }; try { fs.writeFileSync(files.navMemory, JSON.stringify(memory, null, 2)); } catch { /* memory là tối ưu, không chặn điều hướng */ } ctx.vars.navStrategyUsed = strategy; if (params.wait === 'table') await waitTableReady(ctx); ctx.log.info(`Điều hướng: ${strategy} đã được kiểm chứng.`); return { message: `Đã mở trang bằng ${strategy}.` }; }
+    if (ok) { memory[route] = { strategy, failures: 0 }; try { fs.writeFileSync(files.navMemory, JSON.stringify(memory, null, 2)); } catch { /* memory là tối ưu, không chặn điều hướng */ } ctx.vars.navStrategyUsed = strategy; if (params.wait === 'table') await waitTableReady(ctx, { tabKey: expectedTab && expectedTab !== 'none' ? expectedTab : undefined, tabLabel: expectedLabel }); ctx.log.info(`Điều hướng: ${strategy} đã được kiểm chứng.`); return { message: `Đã mở trang bằng ${strategy}.` }; }
     if (strategy === remembered) { const f = (memory[route].failures ?? 0) + 1; if (f >= 2) delete memory[route]; else memory[route].failures = f; try { fs.writeFileSync(files.navMemory, JSON.stringify(memory, null, 2)); } catch { /* không chặn */ } }
     ctx.log.warn(`Điều hướng: ${strategy} không qua kiểm chứng, thử chiến lược tiếp theo.`, undefined, 'work');
   }

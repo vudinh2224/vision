@@ -4,6 +4,33 @@ import { decryptSecret, encryptSecret } from './secret';
 
 export type BrowserChannel = 'msedge' | 'chrome' | 'chromium';
 
+export interface TelegramCommandRule {
+  /** Danh sách từ khóa hoặc lệnh kích hoạt (phân cách bởi dấu phẩy trong giao diện). */
+  triggers: string[];
+  /** ID quy trình sẽ chạy khi khớp. */
+  flowId: string;
+  /** Tên hiển thị ngắn khi báo xếp hàng / trạng thái / trợ giúp. */
+  label: string;
+}
+
+export const DEFAULT_TELEGRAM_COMMANDS: TelegramCommandRule[] = [
+  {
+    triggers: ['/kiemtra', '/check', 'kiểm tra tất cả', 'báo cáo tổng hợp'],
+    flowId: 'tg-bao-cao-tong-hop',
+    label: 'Kiểm tra đơn chờ xử lý và văn bản chờ ký',
+  },
+  {
+    triggers: ['/vanban', '/choky', 'văn bản chờ ký', 'chờ ký'],
+    flowId: 'tg-kiem-tra-cho-ky',
+    label: 'Kiểm tra văn bản chờ ký',
+  },
+  {
+    triggers: ['/don', '/choxuly', 'đơn chờ xử lý', 'chờ xử lý'],
+    flowId: 'tg-kiem-tra-cho-xu-ly',
+    label: 'Kiểm tra đơn chờ xử lý',
+  },
+];
+
 export interface Settings {
   /** Địa chỉ gốc của ứng dụng (có / ở cuối). Truy cập địa chỉ này sẽ được chuyển sang SSO nếu chưa đăng nhập. */
   baseUrl: string;
@@ -37,6 +64,16 @@ export interface Settings {
   loginSelectors: { username: string; password: string; submit: string };
   /** Dấu hiệu cho biết đã vào được ứng dụng (khung giao diện chính). */
   appReadySelector: string;
+  /** Bật tích hợp Telegram Bot (nhận lệnh và gửi báo cáo). */
+  telegramEnabled: boolean;
+  /** Bot Token đã mã hóa (DPAPI trên Windows). */
+  telegramBotTokenEnc: string;
+  /** Chat ID được phép nhận báo cáo và gửi lệnh (có thể cách nhau bằng dấu phẩy). */
+  telegramChatId: string;
+  /** Địa chỉ gốc Telegram Bot API (mặc định https://api.telegram.org). */
+  telegramApiBaseUrl: string;
+  /** Bộ ánh xạ câu lệnh/từ khóa Telegram sang quy trình chạy. */
+  telegramCommands: TelegramCommandRule[];
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -67,6 +104,11 @@ export const DEFAULT_SETTINGS: Settings = {
   readOnlyGuard: true,
   loginSelectors: { username: '', password: '', submit: '' },
   appReadySelector: '[data-menu-id], .ant-menu, .ant-layout-sider',
+  telegramEnabled: false,
+  telegramBotTokenEnc: '',
+  telegramChatId: '',
+  telegramApiBaseUrl: 'https://api.telegram.org',
+  telegramCommands: DEFAULT_TELEGRAM_COMMANDS.map((c) => ({ ...c, triggers: [...c.triggers] })),
 };
 
 export function normalizeBaseUrl(u: string): string {
@@ -78,16 +120,44 @@ let cache: Settings | null = null;
 
 export function loadSettings(): Settings {
   if (cache) return cache;
-  let s: Settings = { ...DEFAULT_SETTINGS, loginSelectors: { ...DEFAULT_SETTINGS.loginSelectors } };
+  let s: Settings = {
+    ...DEFAULT_SETTINGS,
+    loginSelectors: { ...DEFAULT_SETTINGS.loginSelectors },
+    telegramCommands: DEFAULT_TELEGRAM_COMMANDS.map((c) => ({ ...c, triggers: [...c.triggers] })),
+  };
   try {
     if (fs.existsSync(files.settings)) {
       const raw = JSON.parse(fs.readFileSync(files.settings, 'utf8')) as Partial<Settings>;
-      s = { ...s, ...raw, loginSelectors: { ...s.loginSelectors, ...(raw.loginSelectors ?? {}) } };
+      s = {
+        ...s,
+        ...raw,
+        loginSelectors: { ...s.loginSelectors, ...(raw.loginSelectors ?? {}) },
+        telegramCommands: sanitizeCommands(raw.telegramCommands) ?? s.telegramCommands,
+      };
     }
   } catch { /* file hỏng: dùng mặc định */ }
   s.baseUrl = normalizeBaseUrl(s.baseUrl);
   cache = s;
   return s;
+}
+
+function sanitizeCommands(raw: unknown): TelegramCommandRule[] | undefined {
+  if (!Array.isArray(raw)) return undefined;
+  const out: TelegramCommandRule[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const flowId = String((item as any).flowId ?? '').trim();
+    const label = String((item as any).label ?? '').trim();
+    const rawTriggers = (item as any).triggers;
+    const triggers = Array.isArray(rawTriggers)
+      ? rawTriggers.map((t) => String(t).trim()).filter(Boolean)
+      : typeof rawTriggers === 'string'
+        ? rawTriggers.split(/[,\n;]+/).map((t) => t.trim()).filter(Boolean)
+        : [];
+    if (!flowId || triggers.length === 0) continue;
+    out.push({ triggers, flowId, label: label || flowId });
+  }
+  return out;
 }
 
 export function saveSettings(s: Settings): void {
@@ -96,10 +166,10 @@ export function saveSettings(s: Settings): void {
   cache = s;
 }
 
-/** Bản dành cho giao diện: không bao giờ trả mật khẩu. */
-export function publicSettings(s: Settings): Omit<Settings, 'passwordEnc'> & { hasPassword: boolean } {
-  const { passwordEnc, ...rest } = s;
-  return { ...rest, hasPassword: !!passwordEnc };
+/** Bản dành cho giao diện: không bao giờ trả mật khẩu hay Bot Token. */
+export function publicSettings(s: Settings): Omit<Settings, 'passwordEnc' | 'telegramBotTokenEnc'> & { hasPassword: boolean; hasTelegramToken: boolean } {
+  const { passwordEnc, telegramBotTokenEnc, ...rest } = s;
+  return { ...rest, hasPassword: !!passwordEnc, hasTelegramToken: !!telegramBotTokenEnc };
 }
 
 const num = (v: unknown, d: number, min: number, max: number) => {
@@ -107,16 +177,17 @@ const num = (v: unknown, d: number, min: number, max: number) => {
   return Number.isFinite(n) ? Math.min(max, Math.max(min, Math.round(n))) : d;
 };
 
-/** Cập nhật từ giao diện. password: undefined/'' = giữ nguyên; chuỗi khác = đặt mật khẩu mới. */
-export function updateSettings(input: Record<string, any>): { credentialsChanged: boolean } {
+/** Cập nhật từ giao diện. password/telegramBotToken: undefined/'' = giữ nguyên; chuỗi khác = đặt mới. */
+export function updateSettings(input: Record<string, any>): { credentialsChanged: boolean; telegramChanged: boolean } {
   const cur = loadSettings();
   const next: Settings = { ...cur, loginSelectors: { ...cur.loginSelectors } };
   const str = (k: keyof Settings) => {
     if (typeof input[k] === 'string') (next as any)[k] = input[k].trim();
   };
-  str('baseUrl'); str('listPath'); str('username'); str('appReadySelector');
+  str('baseUrl'); str('listPath'); str('username'); str('appReadySelector'); str('telegramChatId'); str('telegramApiBaseUrl');
+  if (!next.telegramApiBaseUrl) next.telegramApiBaseUrl = DEFAULT_SETTINGS.telegramApiBaseUrl;
   if (['msedge', 'chrome', 'chromium'].includes(input.browserChannel)) next.browserChannel = input.browserChannel;
-  for (const k of ['headless', 'keepBrowserOpenAfterRun', 'screenshotOnError', 'snapshotsEnabled'] as const) {
+  for (const k of ['headless', 'keepBrowserOpenAfterRun', 'screenshotOnError', 'snapshotsEnabled', 'telegramEnabled'] as const) {
     if (typeof input[k] === 'boolean') next[k] = input[k];
   }
   next.slowMoMs = num(input.slowMoMs, cur.slowMoMs, 0, 5000);
@@ -150,11 +221,29 @@ export function updateSettings(input: Record<string, any>): { credentialsChanged
     next.passwordEnc = encryptSecret(input.password);
     credentialsChanged = true;
   }
+  let telegramChanged =
+    next.telegramEnabled !== cur.telegramEnabled ||
+    next.telegramChatId !== cur.telegramChatId ||
+    next.telegramApiBaseUrl !== cur.telegramApiBaseUrl;
+  const parsedCmds = sanitizeCommands(input.telegramCommands);
+  if (parsedCmds !== undefined) {
+    next.telegramCommands = parsedCmds;
+    telegramChanged = true;
+  }
+  if (typeof input.telegramBotToken === 'string' && input.telegramBotToken !== '') {
+    next.telegramBotTokenEnc = encryptSecret(input.telegramBotToken.trim());
+    telegramChanged = true;
+  }
   saveSettings(next);
-  return { credentialsChanged };
+  return { credentialsChanged, telegramChanged };
 }
 
 export function getPassword(): string {
   const s = loadSettings();
   return s.passwordEnc ? decryptSecret(s.passwordEnc) : '';
+}
+
+export function getTelegramBotToken(): string {
+  const s = loadSettings();
+  return s.telegramBotTokenEnc ? decryptSecret(s.telegramBotTokenEnc) : '';
 }

@@ -12,6 +12,7 @@ import { loadSettings, publicSettings, updateSettings } from './settings';
 import { isLoginLocked, loadState, MAX_BAD_LOGINS, resetBadLogins } from './state';
 import { actionDocs } from './steps';
 import { runner } from './runner';
+import { telegramBot } from './telegram';
 import { validateCatalog } from './watch/catalog';
 
 export const TOKEN = process.env.QLTA_TOKEN || crypto.randomBytes(16).toString('hex');
@@ -83,7 +84,7 @@ export function startServer(preferredPort = 4747): Promise<{ port: number; url: 
         return;
       }
       if (p === '/api/status' && req.method === 'GET') {
-        return json(res, 200, { run: runner.getStatus(), login: { locked: isLoginLocked(), bad: loadState().consecutiveBadLogins, max: MAX_BAD_LOGINS } });
+        return json(res, 200, { run: runner.getStatus(), login: { locked: isLoginLocked(), bad: loadState().consecutiveBadLogins, max: MAX_BAD_LOGINS }, telegram: telegramBot.getStatus() });
       }
       if (p === '/api/logs' && req.method === 'GET') {
         return json(res, 200, hub.since(Number(url.searchParams.get('after') ?? 0), Number(url.searchParams.get('limit') ?? 1000)));
@@ -91,11 +92,12 @@ export function startServer(preferredPort = 4747): Promise<{ port: number; url: 
       if (p === '/api/settings' && req.method === 'GET') return json(res, 200, publicSettings(loadSettings()));
       if (p === '/api/settings' && req.method === 'PUT') {
         const body = JSON.parse(await readBody(req));
-        const { credentialsChanged } = updateSettings(body);
+        const { credentialsChanged, telegramChanged } = updateSettings(body);
         if (credentialsChanged) {
           resetBadLogins();
           log.info('Đã lưu cài đặt (thông tin đăng nhập thay đổi → mở khóa đăng nhập).');
         } else log.info('Đã lưu cài đặt.');
+        if (telegramChanged) await telegramBot.syncConfig();
         return json(res, 200, publicSettings(loadSettings()));
       }
       if (p === '/api/notices-user' && req.method === 'GET') {

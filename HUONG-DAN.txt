@@ -150,3 +150,14 @@ HỘP THOẠI (POPUP) BẤT NGỜ CỦA HỆ THỐNG
 - Popup "Hệ thống vừa gặp lỗi ... Gửi lỗi / Bỏ qua": Vision tự bấm "Bỏ qua" (KHÔNG BAO GIỜ bấm "Gửi lỗi") rồi chạy tiếp. Việc này ghi trong nhật ký.
 - Popup lạ chưa có trong danh mục: Vision không bấm gì, dừng đơn đó (unexpected_modal) và ghi chữ + tên các nút vào data\modals-seen.jsonl. Hãy gửi file này cho tôi để bổ sung danh mục (catalog\modals.default.json hoặc data\modals.user.json).
 - Người đứng đơn là cơ quan/tổ chức: Vision đọc tên ở ô "Cơ quan". Nếu không thấy tên, nhật ký sẽ liệt kê mã các ô có giá trị để bổ sung.
+
+MỤC: TELEGRAM BOT (BÁO CÁO CHỜ XỬ LÝ & VĂN BẢN CHỜ KÝ)
+- Cấu hình ở Cài đặt → Telegram Bot: tích "Bật điều khiển và báo cáo qua Telegram", nhập Bot Token (được mã hóa DPAPI, không hiển thị lại) và Chat ID của bạn, rồi bấm "Lưu cài đặt".
+- Có thể thêm/sửa/xóa các câu lệnh ở mục "Bộ câu lệnh Telegram → Quy trình" (mỗi dòng ánh xạ từ khóa/lệnh sang bất kỳ quy trình nào). Lệnh mặc định:
+  + "kiểm tra tôi có bao nhiêu văn bản chờ ký" (hoặc /vanban): mở Danh sách văn bản → Chờ ký → chụp ảnh và báo số lượng.
+  + "kiểm tra đơn chờ xử lý" (hoặc /don): mở Đơn đề nghị GĐT/TT → Chờ xử lý → chụp ảnh và báo số lượng.
+  + "kiểm tra tất cả" (hoặc /kiemtra): báo cáo cả đơn chờ xử lý và văn bản chờ ký.
+  + /trangthai, /dung, /help: xem trạng thái, dừng lượt đang chạy, hoặc xem danh sách lệnh hiện có.
+- Nếu Vision đang chạy quy trình khác, yêu cầu gửi từ Telegram sẽ tự xếp hàng và chạy nối tiếp sau khi lượt hiện tại kết thúc.
+- Có thể chạy thủ công từ tab Điều khiển với quy trình "Telegram · Đăng nhập và báo cáo Chờ xử lý + Chờ ký".
+- Kiểm thử nhóm Telegram: npm run test:e2e:group -- telegram

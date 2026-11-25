@@ -217,6 +217,29 @@
       <div><label class="f" for="s_lss">Nút đăng nhập</label><input type="text" id="s_lss"></div>
     </div>
   </div>
+  <div class="card">
+    <h2>Telegram Bot</h2>
+    <div class="row" style="margin-bottom:10px">
+      <label class="row" style="gap:6px"><input type="checkbox" id="s_tg_enabled"> Bật điều khiển và báo cáo qua Telegram</label>
+    </div>
+    <div class="grid">
+      <div><label class="f" for="s_tg_token">Bot Token</label><input type="password" id="s_tg_token" autocomplete="new-password" placeholder=""><div class="hint" id="tgtokenhint"></div></div>
+      <div><label class="f" for="s_tg_chat">Chat ID được phép</label><input type="text" id="s_tg_chat" placeholder="Ví dụ: 123456789"></div>
+    </div>
+    <div class="hint">Bot Token được mã hóa bằng Windows (DPAPI) và không hiển thị lại. Chỉ nhận lệnh từ đúng Chat ID này; nếu máy đang chạy lượt khác, yêu cầu mới sẽ tự xếp hàng chạy nối tiếp.</div>
+    <h3 style="font-size:13px;margin:14px 0 6px">Bộ câu lệnh Telegram → Quy trình</h3>
+    <div class="hint" style="margin:0 0 8px">Mỗi dòng ánh xạ các từ khóa/lệnh (cách nhau dấu phẩy) sang một quy trình. Khi bạn nhắn tin trùng từ khóa ở cột trái (ưu tiên từ trên xuống), bot sẽ chạy quy trình tương ứng. Lệnh hệ thống luôn có: <code>/trangthai</code>, <code>/dung</code>, <code>/help</code>.</div>
+    <div class="tablewrap" style="max-height:280px">
+      <table id="tgcmdtable">
+        <thead><tr><th>Từ khóa / lệnh (cách nhau dấu phẩy)</th><th>Quy trình sẽ chạy</th><th>Tên hiển thị</th><th style="width:70px"></th></tr></thead>
+        <tbody id="tgcmdbody"></tbody>
+      </table>
+    </div>
+    <div class="row" style="margin-top:8px">
+      <button class="btn" type="button" id="btntgadd">+ Thêm câu lệnh</button>
+      <button class="btn" type="button" id="btntgreset">Khôi phục lệnh mặc định</button>
+    </div>
+  </div>
   <div class="row"><button class="btn primary" id="btnsave">Lưu cài đặt</button><button class="btn" id="btnopensnapshots">Mở thư mục snapshot</button><span id="savemsg" class="hint"></span></div>
 </section>
 
@@ -363,9 +386,53 @@
   });
 
   // ---- settings
-  const F = { s_user: 'username', s_base: 'baseUrl', s_list: 'listPath', s_ready: 'appReadySelector', s_chan: 'browserChannel', s_slow: 'slowMoMs', s_step: 'stepTimeoutMs', s_nav: 'navTimeoutMs', s_login: 'loginWaitMs', s_pages: 'maxPages', s_rec: 'maxRecoveries', s_spin: 'spinnerSlowMs', s_breaker: 'maxConsecutiveItemFailures' };
-  const B = { s_headless: 'headless', s_keep: 'keepBrowserOpenAfterRun', s_shot: 'screenshotOnError', s_snap: 'snapshotsEnabled' };
+  const F = { s_user: 'username', s_base: 'baseUrl', s_list: 'listPath', s_ready: 'appReadySelector', s_chan: 'browserChannel', s_slow: 'slowMoMs', s_step: 'stepTimeoutMs', s_nav: 'navTimeoutMs', s_login: 'loginWaitMs', s_pages: 'maxPages', s_rec: 'maxRecoveries', s_spin: 'spinnerSlowMs', s_breaker: 'maxConsecutiveItemFailures', s_tg_chat: 'telegramChatId' };
+  const B = { s_headless: 'headless', s_keep: 'keepBrowserOpenAfterRun', s_shot: 'screenshotOnError', s_snap: 'snapshotsEnabled', s_tg_enabled: 'telegramEnabled' };
   const LS = { s_lsu: 'username', s_lsp: 'password', s_lss: 'submit' };
+  const DEFAULT_TG_CMDS = [
+    { triggers: ['/kiemtra', '/check', 'kiểm tra tất cả', 'báo cáo tổng hợp'], flowId: 'tg-bao-cao-tong-hop', label: 'Kiểm tra đơn chờ xử lý và văn bản chờ ký' },
+    { triggers: ['/vanban', '/choky', 'văn bản chờ ký', 'chờ ký'], flowId: 'tg-kiem-tra-cho-ky', label: 'Kiểm tra văn bản chờ ký' },
+    { triggers: ['/don', '/choxuly', 'đơn chờ xử lý', 'chờ xử lý'], flowId: 'tg-kiem-tra-cho-xu-ly', label: 'Kiểm tra đơn chờ xử lý' },
+  ];
+  let tgCommands = [];
+  function renderTgCommands() {
+    const flowOpts = (sel) => {
+      const list = flows.length ? flows : [{ id: sel, name: sel }];
+      const has = list.some((f) => f.id === sel);
+      const opts = list.map((f) => `<option value="${esc(f.id)}"${f.id === sel ? ' selected' : ''}>${esc(f.name)}</option>`);
+      if (sel && !has) opts.unshift(`<option value="${esc(sel)}" selected>${esc(sel)}</option>`);
+      return opts.join('');
+    };
+    $('tgcmdbody').innerHTML = tgCommands.map((c, i) => `<tr>
+      <td><input type="text" data-tg-tr="${i}" value="${esc((c.triggers || []).join(', '))}" placeholder="vd: đọc đơn, /docdon"></td>
+      <td><select data-tg-fl="${i}">${flowOpts(c.flowId)}</select></td>
+      <td><input type="text" data-tg-lb="${i}" value="${esc(c.label || '')}" placeholder="Tên hiển thị"></td>
+      <td><button class="btn danger" type="button" data-tg-del="${i}">Xóa</button></td>
+    </tr>`).join('');
+  }
+  function syncTgCommandsFromDom() {
+    tgCommands = Array.from($('tgcmdbody').querySelectorAll('tr')).map((tr) => ({
+      triggers: tr.querySelector('[data-tg-tr]').value.split(',').map((x) => x.trim()).filter(Boolean),
+      flowId: tr.querySelector('[data-tg-fl]').value,
+      label: tr.querySelector('[data-tg-lb]').value.trim(),
+    }));
+  }
+  $('tgcmdbody').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-tg-del]');
+    if (!btn) return;
+    syncTgCommandsFromDom();
+    tgCommands.splice(Number(btn.dataset.tgDel), 1);
+    renderTgCommands();
+  });
+  $('btntgadd').addEventListener('click', () => {
+    syncTgCommandsFromDom();
+    tgCommands.push({ triggers: [], flowId: flows[0]?.id || 'tg-kiem-tra-cho-ky', label: '' });
+    renderTgCommands();
+  });
+  $('btntgreset').addEventListener('click', () => {
+    tgCommands = DEFAULT_TG_CMDS.map((c) => ({ ...c, triggers: [...c.triggers] }));
+    renderTgCommands();
+  });
   async function loadSettings() {
     const s = await api('/api/settings');
     for (const [id, k] of Object.entries(F)) $(id).value = s[k] ?? '';
@@ -373,6 +440,9 @@
     for (const [id, k] of Object.entries(B)) $(id).checked = !!s[k];
     for (const [id, k] of Object.entries(LS)) $(id).value = s.loginSelectors?.[k] ?? '';
     $('s_pass').value = ''; $('passhint').textContent = s.hasPassword ? 'Đã lưu mật khẩu. Để trống nếu không muốn đổi.' : 'Chưa có mật khẩu.';
+    $('s_tg_token').value = ''; $('tgtokenhint').textContent = s.hasTelegramToken ? 'Đã lưu Bot Token. Để trống nếu không muốn đổi.' : 'Chưa có Bot Token.';
+    tgCommands = Array.isArray(s.telegramCommands) ? s.telegramCommands : DEFAULT_TG_CMDS.map((c) => ({ ...c, triggers: [...c.triggers] }));
+    renderTgCommands();
     try { $('noticesjson').value = (await api('/api/notices-user')).text; } catch { $('noticesjson').value = '[]\n'; }
   }
   $('btnsave').addEventListener('click', async () => {
@@ -381,7 +451,10 @@
     for (const [id, k] of Object.entries(B)) body[k] = $(id).checked;
     for (const [id, k] of Object.entries(LS)) body.loginSelectors[k] = $(id).value;
     body.noticeRetryDelaysMs = $('s_retry').value.split(',').map((x) => Number(x.trim())).filter((x) => Number.isFinite(x));
+    syncTgCommandsFromDom();
+    body.telegramCommands = tgCommands.filter((c) => c.triggers.length > 0 && c.flowId);
     if ($('s_pass').value) body.password = $('s_pass').value;
+    if ($('s_tg_token').value) body.telegramBotToken = $('s_tg_token').value;
     try { await api('/api/settings', { method: 'PUT', body: JSON.stringify(body) }); $('savemsg').textContent = 'Đã lưu ✔'; setTimeout(() => $('savemsg').textContent = '', 2500); loadSettings(); loadStatus(); }
     catch (e) { $('savemsg').textContent = 'Lỗi: ' + e.message; }
   });

@@ -807,5 +807,175 @@ if (include('m2a_flow')) {
   }
 }
 
+if (include('telegram')) {
+  const { parseTelegramIntent, telegramBot } = await import('../src/telegram');
+  // 1. Phân tích ý định tiếng Việt + bộ câu lệnh tùy chỉnh
+  {
+    assert.deepEqual(parseTelegramIntent('kiểm tra tôi có bao nhiêu văn bản chờ ký').kind, 'flow');
+    assert.equal((parseTelegramIntent('kiểm tra tôi có bao nhiêu văn bản chờ ký') as any).flowId, 'tg-kiem-tra-cho-ky');
+    assert.equal((parseTelegramIntent('đơn chờ xử lý') as any).flowId, 'tg-kiem-tra-cho-xu-ly');
+    assert.equal((parseTelegramIntent('kiểm tra tất cả') as any).flowId, 'tg-bao-cao-tong-hop');
+    assert.equal(parseTelegramIntent('/trangthai').kind, 'status');
+    assert.equal(parseTelegramIntent('/dung').kind, 'stop');
+    const custom = [{ triggers: ['/docdon', 'đọc từng đơn'], flowId: 'm2a-doc-tung-don', label: 'Đọc từng đơn' }];
+    assert.equal((parseTelegramIntent('/docdon', custom) as any).flowId, 'm2a-doc-tung-don');
+    assert.equal((parseTelegramIntent('chạy đọc từng đơn giúp tôi', custom) as any).flowId, 'm2a-doc-tung-don');
+    ok('telegram a: nhận diện đúng lệnh tiếng Việt, slash command và bộ câu lệnh tùy chỉnh');
+  }
+
+  // Mock Telegram Bot API cục bộ
+  const TG_TOKEN = '123456:FAKE-TELEGRAM-TOKEN-SECRET';
+  const MY_CHAT = '99887766';
+  const BAD_CHAT = '11111111';
+  const tgUpdates: Array<{ update_id: number; message: { message_id: number; text: string; chat: { id: string } } }> = [];
+  const tgSent: Array<{ method: string; chatId: string; text?: string; caption?: string; photoBytes?: number }> = [];
+  let nextUpd = 1;
+  const pushMsg = (text: string, chatId = MY_CHAT) => {
+    const id = nextUpd++;
+    tgUpdates.push({ update_id: id, message: { message_id: id, text, chat: { id: chatId } } });
+  };
+  const tgServer = http.createServer(async (req, res) => {
+    const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+    const chunks: Buffer[] = [];
+    for await (const c of req) chunks.push(c as Buffer);
+    const raw = Buffer.concat(chunks);
+    if (!url.pathname.startsWith(`/bot${TG_TOKEN}/`)) {
+      res.writeHead(401, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ ok: false, error_code: 401, description: 'Unauthorized' }));
+      return;
+    }
+    const method = url.pathname.slice(`/bot${TG_TOKEN}/`.length);
+    if (method === 'getUpdates') {
+      const body = JSON.parse(raw.toString('utf8') || '{}');
+      const off = Number(body.offset ?? 0);
+      const list = tgUpdates.filter((u) => u.update_id >= off);
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ ok: true, result: list }));
+      return;
+    }
+    if (method === 'sendMessage') {
+      const body = JSON.parse(raw.toString('utf8') || '{}');
+      tgSent.push({ method, chatId: String(body.chat_id), text: body.text });
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ ok: true, result: { message_id: Date.now() } }));
+      return;
+    }
+    if (method === 'sendPhoto') {
+      const s = raw.toString('latin1');
+      const chatM = /name="chat_id"\r\n\r\n([^\r\n]+)/.exec(s);
+      const capM = /name="caption"\r\n\r\n([\s\S]*?)\r\n--/.exec(s);
+      const caption = capM ? Buffer.from(capM[1], 'latin1').toString('utf8') : '';
+      const pngIdx = raw.indexOf(Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+      tgSent.push({ method, chatId: chatM?.[1] ?? '', caption, photoBytes: pngIdx >= 0 ? raw.length - pngIdx : 0 });
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ ok: true, result: { message_id: Date.now() } }));
+      return;
+    }
+    if (method === 'sendChatAction') {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ ok: true, result: true }));
+      return;
+    }
+    res.writeHead(404).end();
+  });
+  await new Promise<void>((r) => tgServer.listen(0, '127.0.0.1', () => r()));
+  const tgPort = (tgServer.address() as { port: number }).port;
+  process.env.QLTA_TG_POLL_SEC = '0';
+
+  try {
+    const { startServer, TOKEN } = await import('../src/server');
+    const srv = await startServer(0);
+    const putSettings = async (body: unknown) => {
+      const r = await fetch(`http://127.0.0.1:${srv.port}/api/settings`, {
+        method: 'PUT',
+        headers: { 'x-qlta-token': TOKEN, 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      assert.equal(r.status, 200);
+      return r.json();
+    };
+
+    try {
+      // 2. Lưu cấu hình Telegram (kèm bộ câu lệnh tùy chỉnh) qua API: token không lộ ra publicSettings hay nhật ký
+      const mSet = mark();
+      const customCmds = [
+        { triggers: ['/kiemtra', 'kiểm tra tất cả'], flowId: 'tg-bao-cao-tong-hop', label: 'Kiểm tra tất cả' },
+        { triggers: ['/vanban', 'văn bản chờ ký'], flowId: 'tg-kiem-tra-cho-ky', label: 'Kiểm tra văn bản chờ ký' },
+        { triggers: ['/don', '/tonghop_don', 'đơn chờ xử lý'], flowId: 'tg-kiem-tra-cho-xu-ly', label: 'Kiểm tra đơn chờ xử lý' },
+      ];
+      const pub = await putSettings({
+        username: MOCK_USER, password: MOCK_PASS, keepBrowserOpenAfterRun: false,
+        telegramEnabled: true, telegramBotToken: TG_TOKEN, telegramChatId: MY_CHAT,
+        telegramApiBaseUrl: `http://127.0.0.1:${tgPort}`,
+        telegramCommands: customCmds,
+      });
+      assert.equal(pub.hasTelegramToken, true);
+      assert.equal(pub.telegramBotTokenEnc, undefined);
+      assert.equal(pub.telegramBotToken, undefined);
+      assert.equal(pub.telegramCommands.length, 3);
+      assert.ok(!since(mSet).some((e) => JSON.stringify(e).includes(TG_TOKEN)), 'không được ghi Bot Token vào nhật ký');
+      ok('telegram b: lưu Bot Token mã hóa và bộ câu lệnh tùy chỉnh, không lộ qua API hay nhật ký');
+
+      const waitFor = async (pred: () => boolean, msg: string, timeoutMs = 25000) => {
+        const end = Date.now() + timeoutMs;
+        while (Date.now() < end) {
+          if (pred()) return;
+          await new Promise((r) => setTimeout(r, 100));
+        }
+        assert.fail(`Hết thời gian chờ: ${msg}. tgSent=${JSON.stringify(tgSent)}`);
+      };
+
+      // 3. Tin nhắn từ Chat ID lạ bị bỏ qua; tin nhắn từ Chat ID hợp lệ chạy kiểm tra văn bản chờ ký (0 văn bản)
+      mock.resetListScenario();
+      mock.setVanBanWaitingCount(0);
+      resetBadLogins();
+      pushMsg('kiểm tra tôi có bao nhiêu văn bản chờ ký', BAD_CHAT);
+      await new Promise((r) => setTimeout(r, 350));
+      assert.equal(tgSent.length, 0, 'không được trả lời Chat ID lạ');
+
+      pushMsg('kiểm tra tôi có bao nhiêu văn bản chờ ký', MY_CHAT);
+      await waitFor(() => tgSent.some((x) => x.method === 'sendPhoto' && x.caption === 'Văn bản chờ ký: 0 văn bản') && runner.getStatus().state === 'idle', 'báo cáo 0 văn bản chờ ký');
+      const photo0 = tgSent.find((x) => x.method === 'sendPhoto' && x.caption === 'Văn bản chờ ký: 0 văn bản')!;
+      assert.ok((photo0.photoBytes ?? 0) > 100, 'phải đính kèm ảnh PNG');
+      ok('telegram c: bỏ qua Chat ID lạ, trả đúng "Văn bản chờ ký: 0 văn bản" kèm ảnh');
+
+      // 4. Quy trình tổng hợp sau khi đăng nhập: báo cả Đơn chờ xử lý (22) và Văn bản chờ ký (3) kèm ảnh + có hết phiên giữa chừng
+      tgSent.length = 0;
+      mock.setVanBanWaitingCount(3);
+      mock.expireAll();
+      const stAll = await runFlow('tg-bao-cao-tong-hop');
+      assert.equal(stAll.last?.status, 'ok', JSON.stringify(stAll.last));
+      assert.ok(tgSent.some((x) => x.method === 'sendPhoto' && x.caption === 'Đơn chờ xử lý: 22 đơn' && (x.photoBytes ?? 0) > 100));
+      assert.ok(tgSent.some((x) => x.method === 'sendPhoto' && x.caption === 'Văn bản chờ ký: 3 văn bản' && (x.photoBytes ?? 0) > 100));
+      ok('telegram d: flow tổng hợp báo đúng cả đơn chờ xử lý (22) và văn bản chờ ký (3) kèm ảnh');
+
+      // 5. Khi đang bận chạy lượt khác, yêu cầu mới từ Telegram (dùng lệnh tùy chỉnh /tonghop_don) tự xếp hàng chạy nối tiếp
+      tgSent.length = 0;
+      mock.setListDelay(600);
+      const started = runner.start('m1-duyet-danh-sach');
+      assert.ok(started.ok);
+      pushMsg('/tonghop_don', MY_CHAT);
+      pushMsg('kiểm tra tôi có bao nhiêu văn bản chờ ký', MY_CHAT);
+      await waitFor(
+        () =>
+          tgSent.some((x) => x.method === 'sendPhoto' && x.caption === 'Đơn chờ xử lý: 22 đơn') &&
+          tgSent.some((x) => x.method === 'sendPhoto' && x.caption === 'Văn bản chờ ký: 3 văn bản') &&
+          runner.getStatus().state === 'idle',
+        'xếp hàng chạy nối tiếp 2 yêu cầu Telegram',
+        85000,
+      );
+      assert.ok(tgSent.some((x) => x.method === 'sendMessage' && /xếp hàng/.test(x.text ?? '')), 'phải báo đã xếp hàng');
+      ok('telegram e: tự xếp hàng và chạy nối tiếp khi máy đang bận');
+    } finally {
+      await telegramBot.stop();
+      telegramBot.resetForTest();
+      updateSettings({ telegramEnabled: false, keepBrowserOpenAfterRun: false });
+      srv.close();
+    }
+  } finally {
+    await new Promise<void>((r) => { tgServer.closeAllConnections?.(); tgServer.close(() => r()); });
+  }
+}
+
 await mock.close();
 console.log(`\n[E2E${group ? `:${group}` : ''}] ${passed} kiểm thử đạt.\nDữ liệu tạm: ${tmp}`);

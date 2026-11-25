@@ -89,6 +89,8 @@ async function render(){
   if(cur()==='/quan-ly-don/danh-sach-don'){
     if(listEl&&listEl.isConnected){ show(listEl); return; }
     listEl=document.createElement('div'); listEl.className='keepalive-cache-div'; listEl.dataset.cacheKey='/quan-ly-don/danh-sach-don'; listEl.innerHTML=LIST; main.appendChild(listEl); show(listEl); initList(listEl);
+  } else if(cur()==='/quan-ly-don/danh-sach-van-ban'){
+    const div=document.createElement('div'); div.className='keepalive-cache-div'; div.dataset.cacheKey='/quan-ly-don/danh-sach-van-ban'; div.innerHTML=VAN_BAN_LIST; main.appendChild(div); show(div); initVanBan(div);
   } else if(em){
     // Giống hệ thật: trang sửa KHÔNG nằm trong keepalive; div keepalive đang active thì rỗng.
     const keep=document.createElement('div'); keep.className='keepalive-cache-div'; main.appendChild(keep); show(keep);
@@ -162,6 +164,31 @@ function initList(root){
   q('.ant-pagination-next button').addEventListener('click',()=>{ if(q('.ant-pagination-next').classList.contains('ant-pagination-disabled')) return; page++; load(); });
   drawTabs(); load();
 }
+const VAN_BAN_LIST=\`
+<h2>Danh sách văn bản</h2>
+<div class="ant-tabs ant-tabs-top"><div role="tablist" class="ant-tabs-nav"><div class="ant-tabs-nav-list" id="vb-tabs"></div></div></div>
+<div class="ant-spin ant-spin-spinning" id="vb-spin">Đang tải…</div>
+<table class="ant-table-container"><thead><tr><th>STT</th><th>Số / Ký hiệu</th><th>Tên văn bản</th><th>Số lượng đơn</th><th>Ngày tạo</th><th>Người xử lý</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>
+<tbody class="ant-table-tbody" id="vb-tb"></tbody></table>
+<div id="vb-empty" style="display:none">Không có văn bản nào đang chờ ký.</div>\`;
+function initVanBan(root){
+  let tab=new URLSearchParams(location.search).get('tab')||'tat-ca', counts={tatCa:1093,nhap:4,choDuyet:0,choKy:0,daKy:1086,biTraLai:1,daBanHanh:2};
+  const q=(s)=>root.querySelector(s);
+  const TABS=[['tat-ca','Tất cả','tatCa'],['nhap','Nháp','nhap'],['cho-duyet','Chờ duyệt','choDuyet'],['cho-ky','Chờ ký','choKy'],['da-ky','Đã ký','daKy'],['bi-tra-lai','Bị trả lại','biTraLai'],['da-ban-hanh','Đã ban hành','daBanHanh']];
+  const drawTabs=()=>{ q('#vb-tabs').innerHTML=TABS.map(([k,l,c])=>'<div data-node-key="'+k+'" class="ant-tabs-tab'+(k===tab?' ant-tabs-tab-active':'')+'"><div role="tab" aria-selected="'+(k===tab)+'" class="ant-tabs-tab-btn"><span>'+l+' ('+(counts[c]??0)+')</span></div></div>').join(''); };
+  async function load(){
+    q('#vb-spin').classList.add('ant-spin-spinning');
+    const r=await fetch('/qla/api/van-ban?tab='+tab);
+    if(r.status===401){ location.href='/sso/login'; return; }
+    if(!r.ok) return;
+    const j=await r.json(); counts=j.counters;
+    q('#vb-tb').innerHTML=j.rows.join(''); drawTabs();
+    q('#vb-empty').style.display=j.rows.length?'none':'block';
+    q('#vb-spin').classList.remove('ant-spin-spinning');
+  }
+  q('#vb-tabs').addEventListener('click',(e)=>{ const t=e.target.closest('.ant-tabs-tab'); if(!t||t.dataset.nodeKey===tab) return; tab=t.dataset.nodeKey; drawTabs(); load(); });
+  drawTabs(); load();
+}
 function visionToast(level,text,ms){ const host=document.querySelector('.ant-message')||Object.assign(document.createElement('div'),{className:'ant-message ant-message-top'}); if(!host.parentNode) document.body.appendChild(host); const n=document.createElement('div'); n.className='ant-message-notice ant-message-notice-'+level; n.innerHTML='<div class="ant-message-notice-content"><div class="ant-message-custom-content ant-message-'+level+'"><span></span></div></div>'; n.querySelector('span').textContent=text; host.appendChild(n); setTimeout(()=>n.remove(),ms||3000); }
 setInterval(async()=>{ try { const r=await fetch('/__toast-pop'); const x=await r.json(); (x.items||[]).forEach((n)=>visionToast(n.level,n.text,n.ms)); } catch {} },200);
 window.addEventListener('popstate',async()=>{ const f=await (await fetch('/__edit_flags')).json(); if(!f.noHistory) render(); }); render();
@@ -177,6 +204,7 @@ export interface Mock {
   setHideMenu(m: 'none' | 'toggle' | 'hard'): void;
   setListDelay(ms: number): void;
   setWaitingCount(n: number): void;
+  setVanBanWaitingCount(n: number): void;
   setEmptyButCounter(n: number): void;
   setCounterMissing(b: boolean): void;
   resetListScenario(): void;
@@ -193,7 +221,7 @@ export function startMock(port = 0): Promise<Mock> {
   let blank = false;
   let hideMenu: 'none' | 'toggle' | 'hard' = 'none';
   let apiFailures = 0; let apiFailureStatus = 503; const toasts: Array<{ level: string; text: string; ms: number }> = [];
-  let listDelayMs = 250; let emptyButCounter: number | null = null; let counterMissing = false; let waitingCount = 22;
+  let listDelayMs = 250; let emptyButCounter: number | null = null; let counterMissing = false; let waitingCount = 22; let vanBanWaitingCount = 0;
   let editBrokenN = 0; let editExpireOnce = false; let editFailN = 0; let editToastText = ''; let blankAfterEdit = false;
   let editFixture: 'trung' | 'tra-lai' = 'trung'; let leaveModal = false; let errPopup = false; let noBackButton = false; let noHistory = false;
   const clicks: Array<{ text: string; aria: string; at: number; modal: boolean }> = [];
@@ -272,6 +300,24 @@ export function startMock(port = 0): Promise<Mock> {
       return;
     }
 
+    if (p === '/qla/api/van-ban') {
+      if (!authed(req)) { res.writeHead(401, { 'content-type': 'application/json' }); res.end('{"error":"unauthorized"}'); return; }
+      stats.apiCalls++;
+      if (expireAt && stats.apiCalls >= expireAt) { sessions.clear(); stats.expiries++; expireAt = 0; res.writeHead(401, { 'content-type': 'application/json' }); res.end('{"error":"expired"}'); return; }
+      const tab = url.searchParams.get('tab') ?? 'tat-ca';
+      const n = tab === 'cho-ky' ? vanBanWaitingCount : 2;
+      const rows = Array.from({ length: n }, (_, k) =>
+        `<tr class="ant-table-row" data-row-key="vb-${tab}-${k + 1}"><td>${k + 1}</td><td>${100 + k}/CV-TANDTC</td><td>Văn bản giả ${k + 1}</td><td>1</td><td>25/11/2026</td><td>Thư ký Mẫu</td><td>Chờ ký</td><td></td></tr>`,
+      );
+      await new Promise((r) => setTimeout(r, listDelayMs));
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({
+        counters: { tatCa: 1093, nhap: 4, choDuyet: 0, choKy: vanBanWaitingCount, daKy: 1086, biTraLai: 1, daBanHanh: 2 },
+        rows,
+      }));
+      return;
+    }
+
     if (p === '/qla/api/edit-body') {
       if (!authed(req)) { res.writeHead(401, { 'content-type': 'application/json' }); res.end('{"error":"unauthorized"}'); return; }
       if (editExpireOnce) { editExpireOnce = false; sessions.clear(); stats.expiries++; res.writeHead(401, { 'content-type': 'application/json' }); res.end('{"error":"expired"}'); return; }
@@ -306,6 +352,7 @@ export function startMock(port = 0): Promise<Mock> {
         setHideMenu: (m) => { hideMenu = m; },
         setListDelay: (ms) => { listDelayMs = ms; },
         setWaitingCount: (n) => { waitingCount = Math.max(0, Math.min(22, n)); },
+        setVanBanWaitingCount: (n) => { vanBanWaitingCount = Math.max(0, Math.min(20, n)); },
         setEmptyButCounter: (n) => { emptyButCounter = n; },
         setCounterMissing: (b) => { counterMissing = b; },
         resetListScenario: () => { blank = false; emptyButCounter = null; counterMissing = false; listDelayMs = 250; waitingCount = 22; },

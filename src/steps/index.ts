@@ -7,6 +7,7 @@ import { open_don, back_to_list } from './don';
 import { read_don } from './don_read';
 import { read_related } from './don_related';
 import { luu_ho_so } from './don_save';
+import { read_tab_count, telegram_report } from './telegram';
 
 /** Danh sách hành động có thể dùng trong quy trình. Thêm hành động mới = thêm vào đây. */
 export const actions: Record<string, StepFn> = {
@@ -15,6 +16,8 @@ export const actions: Record<string, StepFn> = {
   goto_list,
   select_tab,
   collect_rows,
+  read_tab_count,
+  telegram_report,
   branch,
   log: log_message,
   set_var,
@@ -84,4 +87,6 @@ export const actionDocs: Record<string, { title: string; params: string; outcome
   read_related: { title: 'Đọc 3 bảng liên quan: bản án, kết quả giải quyết, đơn liên quan (chỉ đọc).', params: '{}', outcomes: 'ok · error' },
   luu_ho_so: { title: 'Ghi hồ sơ đã đọc vào data/runs/<lượt>/don/<mã>.json (cục bộ).', params: '{}', outcomes: 'ok · error' },
   back_to_list: { title: 'Quay lại danh sách đã mở, đúng tab và trang (chỉ đọc).', params: '{}', outcomes: 'ok · error' },
+  read_tab_count: { title: 'Đọc số lượng ở tab hiện tại (chỉ đọc).', params: '{ "tab": "cho-ky", "label": "Chờ ký", "varName": "count" }', outcomes: 'ok · error' },
+  telegram_report: { title: 'Chụp ảnh màn hình và gửi số lượng về Telegram Bot (chỉ đọc).', params: '{ "title": "Văn bản chờ ký", "unit": "văn bản", "countVar": "count", "label": "cho-ky" }', outcomes: 'ok · error' },
 };

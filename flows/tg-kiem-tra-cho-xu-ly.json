@@ -1,0 +1,38 @@
+{
+  "id": "tg-kiem-tra-cho-xu-ly",
+  "version": 1,
+  "name": "Telegram · Kiểm tra đơn Chờ xử lý",
+  "description": "Đăng nhập → mở Đơn đề nghị GĐT/TT → tab Chờ xử lý → chụp ảnh và gửi số đơn về Telegram (chỉ đọc).",
+  "steps": [
+    { "id": "dang_nhap", "action": "login", "label": "Đăng nhập" },
+    {
+      "id": "mo_danh_sach",
+      "action": "open_menu",
+      "label": "Mở Đơn đề nghị GĐT/TT",
+      "params": {
+        "route": "quan-ly-don/danh-sach-don",
+        "path": ["Đơn - HCTP", "Tiếp nhận & thụ lý", "Quản lý đơn", "Đơn đề nghị GĐT/TT"],
+        "expectedTab": "cho-xu-ly",
+        "expectedLabel": "Chờ xử lý"
+      }
+    },
+    {
+      "id": "chon_tab",
+      "action": "select_tab",
+      "label": "Chọn tab Chờ xử lý",
+      "params": { "tab": "cho-xu-ly", "label": "Chờ xử lý" }
+    },
+    {
+      "id": "dem_don",
+      "action": "read_tab_count",
+      "label": "Đọc số đơn chờ xử lý",
+      "params": { "tab": "cho-xu-ly", "label": "Chờ xử lý", "varName": "choXuLyCount" }
+    },
+    {
+      "id": "gui_telegram",
+      "action": "telegram_report",
+      "label": "Gửi số đơn chờ xử lý kèm ảnh về Telegram",
+      "params": { "title": "Đơn chờ xử lý", "unit": "đơn", "countVar": "choXuLyCount", "label": "cho-xu-ly" }
+    }
+  ]
+}

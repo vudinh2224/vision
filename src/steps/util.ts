@@ -18,7 +18,14 @@ export async function assertNotices(ctx: RunContext): Promise<void> {
  */
 export async function scope(ctx: RunContext): Promise<Locator> {
   const active = ctx.page.locator('.keepalive-cache-div.active');
-  return (await active.count().catch(() => 0)) > 0 ? active.first() : ctx.page.locator('body');
+  const n = await active.count().catch(() => 0);
+  if (n === 0) return ctx.page.locator('body');
+  if (n === 1) return active.first();
+  for (let i = n - 1; i >= 0; i--) {
+    const cand = active.nth(i);
+    if ((await cand.locator('.ant-tabs-tab, tr.ant-table-row').count().catch(() => 0)) > 0) return cand;
+  }
+  return active.first();
 }
 
 export const inApp = (ctx: RunContext, url = ctx.page.url()) => url.startsWith(ctx.appBase);
@@ -83,13 +90,61 @@ export async function pollUntil<T>(
   }
 }
 
+export const TAB_LABELS: Record<string, string> = {
+  'tong-so': 'Tổng số',
+  'tat-ca': 'Tất cả',
+  'don-cua-toi': 'Đơn của tôi',
+  'cho-xu-ly': 'Chờ xử lý',
+  'dang-xu-ly': 'Đang xử lý',
+  'da-xu-ly': 'Đã xử lý',
+  nhap: 'Nháp',
+  'cho-duyet': 'Chờ duyệt',
+  'cho-ky': 'Chờ ký',
+  'da-ky': 'Đã ký',
+  'bi-tra-lai': 'Bị trả lại',
+  'da-ban-hanh': 'Đã ban hành',
+};
+
 /** Đọc bộ đếm độc lập trên nhãn tab; null = chưa có bằng chứng số lượng. */
-export async function readTabCounters(ctx: RunContext): Promise<Record<string, number | null>> {
+export async function readTabCounters(ctx: RunContext, extraTabs?: Record<string, string>): Promise<Record<string, number | null>> {
   const sc = await scope(ctx);
-  return sc.locator('.ant-tabs-tab[data-node-key]').evaluateAll((els) => Object.fromEntries(els.map((e) => {
-    const m = /\((\d+)\)\s*$/.exec((e.textContent || '').replace(/\s+/g, ' ').trim());
+  const antd = await sc.locator('.ant-tabs-tab[data-node-key]').evaluateAll((els) => Object.fromEntries(els.map((e) => {
+    const txt = (e.textContent || '').replace(/\s+/g, ' ').trim();
+    const m = /\((\d+)\)\s*$/.exec(txt) ?? /\((\d+)\)/.exec(txt);
     return [e.getAttribute('data-node-key') || '', m ? Number(m[1]) : null];
-  }))).catch(() => ({}));
+  }))).catch((e) => {
+    ctx.log.debug(`readTabCounters(antd) lỗi: ${(e as Error).message}`);
+    return {} as Record<string, number | null>;
+  });
+
+  const labelMap: Record<string, string> = { ...TAB_LABELS, ...(extraTabs ?? {}) };
+  const missingEntries = Object.entries(labelMap).filter(([k]) => antd[k] === undefined || antd[k] === null);
+  if (missingEntries.length === 0) return antd;
+
+  const fallback = await sc.locator('[role="tab"], .ant-tabs-tab, button, a').evaluateAll((els, pairs) => {
+    const out: Record<string, number | null> = {};
+    const texts = els.map((e) => (e.textContent || '').replace(/\s+/g, ' ').trim()).filter((t) => t.length > 0 && t.length < 60);
+    for (const [key, label] of pairs as Array<[string, string]>) {
+      const esc = label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      const reWithNum = new RegExp(`^${esc}\\s*\\((\\d+)\\)$`, 'i');
+      const rePlain = new RegExp(`^${esc}$`, 'i');
+      for (const txt of texts) {
+        const m = reWithNum.exec(txt);
+        if (m) { out[key] = Number(m[1]); break; }
+        if (rePlain.test(txt) && !(key in out)) { out[key] = null; }
+      }
+    }
+    return out;
+  }, missingEntries).catch((e) => {
+    ctx.log.debug(`readTabCounters(fallback) lỗi: ${(e as Error).message}`);
+    return {} as Record<string, number | null>;
+  });
+
+  const merged: Record<string, number | null> = { ...antd };
+  for (const [k, v] of Object.entries(fallback)) {
+    if (!(k in merged) || (merged[k] === null && typeof v === 'number')) merged[k] = v;
+  }
+  return merged;
 }
 
 async function activeTab(ctx: RunContext): Promise<string> {
@@ -97,10 +152,11 @@ async function activeTab(ctx: RunContext): Promise<string> {
 }
 
 /** Rỗng chỉ được chấp nhận khi placeholder ổn định, mạng yên, và counter xác nhận 0 hoặc không có. */
-export async function waitTableReady(ctx: RunContext, opts: { tabKey?: string; reloaded?: boolean } = {}): Promise<{ keys: string[]; empty: boolean; counter: number | null }> {
+export async function waitTableReady(ctx: RunContext, opts: { tabKey?: string; tabLabel?: string; reloaded?: boolean } = {}): Promise<{ keys: string[]; empty: boolean; counter: number | null }> {
   const rowSel = 'tr.ant-table-row[data-row-key]';
   const tab = opts.tabKey;
-  if (tab) await pollUntil(ctx, `bộ đếm tab "${tab}" xuất hiện`, ctx.settings.counterWaitMs, async () => tab in await readTabCounters(ctx)).catch(() => undefined);
+  const extra = tab && opts.tabLabel ? { [tab]: opts.tabLabel } : undefined;
+  if (tab) await pollUntil(ctx, `bộ đếm tab "${tab}" xuất hiện`, ctx.settings.counterWaitMs, async () => tab in await readTabCounters(ctx, extra)).catch(() => undefined);
   else ctx.log.debug('waitTableReady: không có tabKey nên bỏ qua đối chiếu bộ đếm.');
   let emptySince = 0;
   let result: { n: number; empty: boolean; counter: number | null };
@@ -108,23 +164,24 @@ export async function waitTableReady(ctx: RunContext, opts: { tabKey?: string; r
     const sc = await scope(ctx);
     if ((await sc.locator('.ant-spin-spinning:visible').count()) > 0) return false;
     const n = await sc.locator(rowSel).count();
-    const counter = tab ? (await readTabCounters(ctx))[tab] ?? null : null;
+    const counter = tab ? (await readTabCounters(ctx, extra))[tab] ?? null : null;
     // Counter là tổng của CẢ tab, không phải số hàng mỗi trang. Trang cuối hợp lệ có thể ít hơn PAGE_SIZE.
     // Chỉ dùng counter để bác bỏ trạng thái rỗng khi nó dương; có ít nhất một hàng là bằng chứng dữ liệu đã tải.
     if (n > 0) return { n, empty: false, counter };
     const ph = await sc.locator('.ant-table-placeholder:visible, .ant-empty:visible').count();
-    if (!ph || !ctx.watcher.networkQuietFor(ctx.settings.networkQuietMs)) { emptySince = 0; return false; }
+    const emptyMsg = ph > 0 ? ph : await sc.locator('text=/Không có (văn bản|đơn) nào/i').count().catch(() => 0);
+    if (!emptyMsg || !ctx.watcher.networkQuietFor(ctx.settings.networkQuietMs)) { emptySince = 0; return false; }
     if (!emptySince) emptySince = Date.now();
     return Date.now() - emptySince >= ctx.settings.emptyConfirmMs && (counter === 0 || counter === null) ? { n: 0, empty: true, counter } : false;
   }); } catch (e) {
-    const counter = tab ? (await readTabCounters(ctx))[tab] ?? null : null;
+    const counter = tab ? (await readTabCounters(ctx, extra))[tab] ?? null : null;
     if (e instanceof WorkError && e.code === 'timeout' && counter !== null && counter > 0) {
       if (!opts.reloaded) {
         ctx.log.warn(`Nhãn tab báo ${counter} đơn nhưng bảng chưa có dòng; tải lại trang và kiểm tra lại một lần.`, undefined, 'work');
         await ctx.page.reload({ waitUntil: 'domcontentloaded' }); await assertSession(ctx);
         const target = (await scope(ctx)).locator(`.ant-tabs-tab[data-node-key="${tab}"]`).first();
         if ((await target.count()) > 0 && !(await target.evaluate((e) => e.classList.contains('ant-tabs-tab-active')))) await target.click();
-        return waitTableReady(ctx, { tabKey: tab, reloaded: true });
+        return waitTableReady(ctx, { tabKey: tab, tabLabel: opts.tabLabel, reloaded: true });
       }
       throw new WorkError('list_count_mismatch', `Nhãn tab báo ${counter} đơn nhưng bảng không có dòng nào.`, { tab, counter }, 'error');
     }
