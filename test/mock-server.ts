@@ -113,6 +113,7 @@ document.addEventListener('click',async(e)=>{
   const bk=e.target.closest('button[aria-label="Quay lại"]');
   if(bk&&bk.closest('.edit-page')){
     const flags=await (await fetch('/__edit_flags')).json();
+    if(flags.errPopup){ document.body.insertAdjacentHTML('beforeend','<div class="ant-modal"><div class="ant-modal-content">Hệ thống vừa gặp lỗi Không kết nối được máy chủ. Bạn có muốn gửi lỗi về hệ thống để bộ phận kỹ thuật xử lý không?<button type="button" onclick="this.parentNode.parentNode.remove()">Gửi lỗi</button><button type="button" onclick="this.parentNode.parentNode.remove()">Bỏ qua</button></div></div>'); }
     if(flags.leaveModal){ document.body.insertAdjacentHTML('beforeend','<div class="ant-modal"><div class="ant-modal-content">Bạn có thay đổi chưa lưu. Rời trang?<button type="button">Ở lại</button><button type="button">Rời đi</button></div></div>'); return; }
     if(window.__fromList) history.back(); else { history.pushState({},'','/qla/quan-ly-don/danh-sach-don'); render(); }
   }
@@ -194,7 +195,7 @@ export function startMock(port = 0): Promise<Mock> {
   let apiFailures = 0; let apiFailureStatus = 503; const toasts: Array<{ level: string; text: string; ms: number }> = [];
   let listDelayMs = 250; let emptyButCounter: number | null = null; let counterMissing = false; let waitingCount = 22;
   let editBrokenN = 0; let editExpireOnce = false; let editFailN = 0; let editToastText = ''; let blankAfterEdit = false;
-  let editFixture: 'trung' | 'tra-lai' = 'trung'; let leaveModal = false; let noBackButton = false; let noHistory = false;
+  let editFixture: 'trung' | 'tra-lai' = 'trung'; let leaveModal = false; let errPopup = false; let noBackButton = false; let noHistory = false;
   const clicks: Array<{ text: string; aria: string; at: number; modal: boolean }> = [];
 
   const sid = (req: http.IncomingMessage) => /(?:^|;\s*)mock_sid=([\w-]+)/.exec(req.headers.cookie ?? '')?.[1];
@@ -222,11 +223,12 @@ export function startMock(port = 0): Promise<Mock> {
     if (p === '/__list_empty_but_counter') { emptyButCounter = Math.max(0, Number(url.searchParams.get('n') ?? 4)); res.end('ok'); return; }
     if (p === '/__counter_missing') { counterMissing = true; res.end('ok'); return; }
     if (p === '/__edit_fixture') { editFixture = url.searchParams.get('value') === 'tra-lai' || url.searchParams.get('fixture') === 'tra-lai' ? 'tra-lai' : 'trung'; res.end('ok'); return; }
+    if (p === '/__err_popup') { errPopup = url.searchParams.get('value') !== '0'; res.end('ok'); return; }
     if (p === '/__leave_modal') { leaveModal = url.searchParams.get('value') !== '0'; res.end('ok'); return; }
     if (p === '/__no_back_button') { noBackButton = url.searchParams.get('value') !== '0'; res.end('ok'); return; }
     if (p === '/__no_history') { noHistory = url.searchParams.get('value') !== '0'; res.end('ok'); return; }
     if (p === '/__clicks') { if (req.method === 'POST') { let body = ''; for await (const c of req) body += c; try { clicks.push(JSON.parse(body)); } catch {} res.end('ok'); return; } res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(clicks)); return; }
-    if (p === '/__edit_flags') { res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify({ leaveModal, noBackButton, noHistory })); return; }
+    if (p === '/__edit_flags') { res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify({ errPopup, leaveModal, noBackButton, noHistory })); return; }
     if (p === '/__edit_expire') { editExpireOnce = url.searchParams.get('value') !== '0'; res.end('ok'); return; }
     if (p === '/__edit_broken') { editBrokenN = Math.max(0, Number(url.searchParams.get('n') ?? 1)); res.end('ok'); return; }
     if (p === '/__edit_fail') { editFailN = Math.max(0, Number(url.searchParams.get('n') ?? 1)); res.end('ok'); return; }

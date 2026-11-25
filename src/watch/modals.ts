@@ -1,0 +1,45 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import type { RunContext } from '../engine/types';
+import { files, ROOT } from '../paths';
+
+export interface ModalRule { id: string; match: { regex: string; flags?: string }; button: string; note?: string; }
+const fold = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+
+export function loadModalRules(): ModalRule[] {
+  const read = (f: string): ModalRule[] => { try { const x = JSON.parse(fs.readFileSync(f, 'utf8')); return Array.isArray(x) ? x : []; } catch { return []; } };
+  const byId = new Map<string, ModalRule>();
+  for (const x of [...read(path.join(ROOT, 'catalog', 'modals.default.json')), ...read(files.modalsUser)]) if (x && x.id) byId.set(x.id, x);
+  return [...byId.values()];
+}
+
+/**
+ * Xử lý hộp thoại bất ngờ. Chỉ bấm đúng nút đã khai báo trong danh mục (không bao giờ đoán).
+ * Trả về: 'none' (không có hộp thoại), 'dismissed' (đã đóng), 'unknown' (hộp thoại lạ, KHÔNG bấm gì).
+ * Cố ý không đi qua safeClick: safeClick chặn mọi cú bấm trong hộp thoại; ở đây nút được chọn
+ * theo danh mục dữ liệu do Phong duyệt.
+ */
+export async function dismissKnownModals(ctx: RunContext): Promise<'none' | 'dismissed' | 'unknown'> {
+  const rules = loadModalRules(); let result: 'none' | 'dismissed' | 'unknown' = 'none';
+  for (let round = 0; round < 3; round++) {
+    const modal = ctx.page.locator('.ant-modal:visible, .ant-modal-confirm:visible').first();
+    if (!(await modal.count())) return result;
+    const info = await modal.evaluate((el) => ({ text: (el.textContent || '').replace(/\s+/g, ' ').trim(), buttons: Array.from(el.querySelectorAll('button')).map((b) => (b.textContent || '').replace(/\s+/g, ' ').trim()).filter(Boolean) }));
+    const rule = rules.find((r) => { try { return new RegExp(r.match.regex, r.match.flags).test(info.text); } catch { return false; } });
+    if (!rule) { record(ctx, info, 'chưa có trong danh mục'); return 'unknown'; }
+    const btn = modal.locator('button').filter({ hasText: rule.button }).first();
+    const labels = info.buttons.filter((b) => fold(b) === fold(rule.button));
+    if (labels.length !== 1 || !(await btn.count())) { record(ctx, info, `không tìm thấy đúng một nút "${rule.button}"`); return 'unknown'; }
+    ctx.log.warn(`Hộp thoại của hệ thống: "${info.text.slice(0, 120)}" → bấm "${rule.button}" (theo danh mục ${rule.id}).`, undefined, 'system');
+    record(ctx, info, `đã bấm "${rule.button}" (${rule.id})`);
+    await btn.click();
+    await modal.waitFor({ state: 'hidden', timeout: 3000 }).catch(() => undefined);
+    result = 'dismissed';
+  }
+  return result;
+}
+
+function record(ctx: RunContext, info: { text: string; buttons: string[] }, action: string): void {
+  try { fs.appendFileSync(files.modalsSeen, JSON.stringify({ t: new Date().toISOString(), text: info.text.slice(0, 500), buttons: info.buttons, action }) + '\n'); }
+  catch (e) { ctx.log.warn(`Không ghi được modals-seen.jsonl: ${(e as Error).message}`, undefined, 'system'); }
+}
