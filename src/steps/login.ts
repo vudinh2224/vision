@@ -19,7 +19,13 @@ export const login: StepFn = async (ctx, params) => {
     log.debug('Đã xóa cookie phiên cũ để đăng nhập lại từ đầu.');
   }
 
-  await page.goto(ctx.appBase, { waitUntil: 'domcontentloaded' });
+  try {
+    await page.goto(ctx.appBase, { waitUntil: 'domcontentloaded' });
+  } catch (e) {
+    if (!/interrupted by another navigation/i.test((e as Error).message)) throw e;
+    await page.waitForLoadState('domcontentloaded').catch(() => undefined);
+    await page.goto(ctx.appBase, { waitUntil: 'domcontentloaded' });
+  }
   // Có thể còn chuyển hướng nhiều lần (callback, SSO...). Chờ trạng thái ổn định.
   await settle(ctx);
 

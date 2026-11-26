@@ -167,3 +167,39 @@ HỌC POPUP LẠ QUA TELEGRAM
 - Bạn bấm nút nào thì Vision bấm đúng nút đó trong hộp thoại và ghi nhớ vào data\modals.user.json; lần sau gặp lại sẽ tự bấm, không hỏi nữa. Muốn quên một lựa chọn: xóa mục tương ứng trong file này.
 - Chọn "Dừng" hoặc hết 30 phút: đơn đó bị bỏ qua như trước (unexpected_modal).
 - Kiểm thử: npm run test:e2e:group -- telegram
+
+MỤC: BỘ LUẬT GỢI Ý & BACKTEST (OFFLINE, KHÔNG CHẠM e-QLTA)
+- Mục đích: kiểm chứng bộ luật gợi ý hướng xử lý đơn trên các ca đã lưu trong sổ ca (data\cases\*.json) trước khi dùng ở các bước sau. Lệnh này CHỈ ĐỌC file JSON trên máy, không mở trình duyệt, không gọi mạng.
+- Chạy kiểm chứng:
+    npm run backtest
+  Mặc định đọc toàn bộ file *.json trong data\cases và xuất kết quả ra thư mục data\backtest\<ngày-giờ>\ gồm:
+    + bao-cao.txt : báo cáo tiếng Việt (không chứa họ tên, địa chỉ, số điện thoại, nội dung đơn).
+    + ketqua.json : chi tiết từng ca để đối chiếu tự động.
+  Có thể gộp nhiều thư mục ca cùng lúc (tự loại trùng theo urlDonId):
+    npm run backtest -- <thư mục 1> <thư mục 2> --ra <thư mục xuất>
+- Cách đọc bao-cao.txt:
+    + Tóm tắt & Ma trận: xem số ca KHỚP, LỆCH (ưu tiên kiểm tra trước), ĐÚNG CHỖ CẦN HỎI, BỎ SÓT.
+    + Độ chính xác theo từng luật & Cảnh báo mẫu nhỏ (<10 ca thật): đánh giá từng luật R01..R08.
+    + Danh sách ca LỆCH / BỎ SÓT: xem mã đơn, hướng thật, hướng gợi ý, luật khớp, lý do và cờ cần hỏi.
+    + Giá trị đã gặp: kiểm tra danh sách loaiKetQua (để chỉ ra loại nào của Viện kiểm sát), tên đơn vị nội bộ, thủ tục, trạng thái.
+- Nhãn do bạn xác nhận (ghi đè đáp án thật):
+    + Tham khảo file mẫu rules\nhan-xac-nhan.mau.json.
+    + Tạo data\rules\nhan-xac-nhan.json để loại trừ ca lỗi hệ thống ("loai_tru") hoặc sửa nhãn thật của một mã đơn:
+      { "MA_DON": { "nhan": "loai_tru", "ly_do": "Lý do..." } }
+    + Các ca đánh dấu "loai_tru" không tính vào mẫu số; các ca ghi đè nhãn sẽ ghi chú "nhãn do Phong xác nhận".
+- Tùy chỉnh luật / tham số:
+    + File mặc định nằm ở rules\params.default.json và rules\rules.default.json (KHÔNG sửa trực tiếp hai file này).
+    + Muốn sửa hoặc ghi đè: tạo data\rules\params.user.json (tham số thời hạn, tên đơn vị theo loại án, tag thụ lý mới) hoặc data\rules\rules.user.json (mảng luật JSON; luật cùng "id" sẽ ghi đè luật mặc định).
+- Gửi cho kiến trúc sư sau khi chạy: mở kiểm tra lại file data\backtest\<mới nhất>\bao-cao.txt (đã ẩn họ tên, chỉ có mã đơn) rồi gửi file này.
+- Kiểm thử đơn vị bộ luật (dữ liệu giả): npm run test:rules
+
+MỤC: LÀM MỚI CÁC CA ĐÃ LƯU ("M2a · Làm mới các ca đã lưu (chỉ đọc)")
+- Khi nào dùng: khi bộ đọc đơn được nâng cấp (ví dụ bổ sung noiDung.text hoặc chẩn đoán khối người đứng đơn) và bạn muốn đọc lại các ca đã lưu sẵn trong data\cases mà không cần cuộn lại danh sách hàng nghìn đơn.
+- Cách chạy:
+    + Nếu có file cases.zip cũ (ví dụ 19 ca đang xử lý), giải nén các file *.json vào thư mục data\cases.
+    + Mở tab "Quy trình" → chọn "M2a · Làm mới các ca đã lưu (chỉ đọc)" → bấm Chạy (lần đầu nên sửa số "max" trong bước "moi_don" thành 3 để thử 1–3 ca trước).
+- Cách hoạt động (CHỈ ĐỌC): chương trình lọc các ca phiên bản bộ đọc cũ hoặc thiếu noiDung.text, mở thẳng trang chi tiết từng đơn theo UUID đã lưu, đọc lại và ghi đè vào data\cases\<uuid>.json (giữ nguyên thông tin soCa cũ và thêm lamMoiLuc). Không bấm Lưu/Gửi/Chuyển/Xem.
+- Sao lưu an toàn: trước khi ghi đè lần đầu, bản ca cũ được chép sang data\cases\_cu\<uuid>.json (không ghi đè bản sao lưu đã có).
+- Sau khi làm mới xong: chạy lại `npm run backtest` để kiểm chứng bộ luật trên dữ liệu đầy đủ mới.
+
+

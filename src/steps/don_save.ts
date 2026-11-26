@@ -6,10 +6,75 @@ import { PHIEN_BAN_BO_DOC } from './don_read';
 
 const safeUrl = (u: string) => { try { const x = new URL(u); return x.origin + x.pathname; } catch { return ''; } };
 
+const parseBoDocVersion = (v: unknown): number => {
+  const m = /^don-read\/(\d+)$/.exec(String(v ?? '').trim());
+  return m ? Number(m[1]) : 0;
+};
+
+/** Liệt kê các ca đã lưu trong sổ ca (data/cases) để làm mới bằng bộ đọc hiện tại. */
+export const liet_ke_ca_da_luu: StepFn = async (ctx, params) => {
+  const casesDir = path.resolve(String(params.thuMuc ?? dirs.cases));
+  const chiCaCu = params.chiCaCu !== false;
+  const max = Math.max(0, Number(params.max ?? 60) || 60);
+  const curVer = parseBoDocVersion(PHIEN_BAN_BO_DOC);
+
+  ctx.vars.casesDir = casesDir;
+  if (!fs.existsSync(casesDir)) {
+    ctx.vars.rows = [];
+    ctx.vars.rowCount = 0;
+    const msg = 'Có 0 ca; chọn 0 ca cần làm mới.';
+    ctx.log.info(msg);
+    return { message: msg };
+  }
+
+  const files = fs.readdirSync(casesDir).filter((f) => f.toLowerCase().endsWith('.json')).sort();
+  let tongCa = 0;
+  const selected: Array<{ rowKey: string; maDon: string | null; tab: string | null; thuMuc: string }> = [];
+
+  for (const file of files) {
+    let rec: any;
+    try {
+      rec = JSON.parse(fs.readFileSync(path.join(casesDir, file), 'utf8'));
+    } catch (err) {
+      ctx.log.warn(`Bỏ qua file ca hỏng ${file}: ${(err as Error).message}`, undefined, 'work');
+      continue;
+    }
+    if (!rec || typeof rec !== 'object' || Array.isArray(rec)) {
+      ctx.log.warn(`Bỏ qua file ca hỏng ${file}: nội dung không phải đối tượng JSON.`, undefined, 'work');
+      continue;
+    }
+    tongCa++;
+    const urlDonId = String(rec.don?.urlDonId ?? path.basename(file, '.json')).trim();
+    const maDon = rec.don?.tieuDe?.maDon ?? null;
+    const tab = rec.soCa?.tab ?? null;
+
+    if (chiCaCu) {
+      const oldVer = parseBoDocVersion(rec.meta?.phienBanBoDoc);
+      const textVal = rec.don?.noiDung?.text;
+      const thieuText = textVal === undefined || (textVal === null && rec.don?.noiDung?.co !== false);
+      if (oldVer >= curVer && !thieuText) continue;
+    }
+
+    if (selected.length < max) {
+      selected.push({ rowKey: urlDonId, maDon, tab, thuMuc: casesDir });
+    }
+  }
+
+  ctx.vars.rows = selected;
+  ctx.vars.rowCount = selected.length;
+  const msg = `Có ${tongCa} ca; chọn ${selected.length} ca cần làm mới.`;
+  return { message: msg };
+};
+
 /** Ghi hồ sơ đã đọc của một đơn thành file JSON CỤC BỘ (data/runs/<runId>/don/<uuid>.json). Không gửi đi đâu. */
 export const luu_ho_so: StepFn = async (ctx, params) => {
   const don = ctx.vars.don; const lq = ctx.vars.lienQuan;
   if (!don || !don.urlDonId) throw new WorkError('no_don', 'Chưa có dữ liệu đơn để lưu hồ sơ (cần read_don trước).', undefined, 'error');
+  const isOverwrite = Boolean(ctx.vars.openedDon?.viaUrl || params.ghiDe);
+  if (isOverwrite && !String(don.thongTinChung?.soHieuDon ?? '').trim()) {
+    throw new WorkError('incomplete_don', 'Hồ sơ đọc thiếu Số hiệu đơn (soHieuDon); không ghi đè bản cũ.', undefined, 'error');
+  }
+
   const dir = path.join(dirs.runs, ctx.runId, 'don'); fs.mkdirSync(dir, { recursive: true });
   const canhBao = [...(don.canhBao ?? []), ...(lq?.canhBao ?? [])];
   const record = {
@@ -18,12 +83,36 @@ export const luu_ho_so: StepFn = async (ctx, params) => {
     thongBaoHeThongGapKhiDoc: ctx.watcher.recentNotices?.() ?? [],
   };
   fs.writeFileSync(path.join(dir, `${don.urlDonId}.json`), JSON.stringify(record, null, 2));
+
   // Sổ ca: bản lưu chung theo mã đơn (data/cases/<uuid>.json) để lần sau bỏ qua đơn đã lấy; dùng để học quy tắc.
   if (params.soCa) {
-    fs.mkdirSync(dirs.cases, { recursive: true });
-    fs.writeFileSync(path.join(dirs.cases, `${don.urlDonId}.json`), JSON.stringify({ ...record, soCa: { tab: ctx.vars.openedDon?.tab ?? null, laySauTuRun: ctx.runId } }, null, 2));
+    const casesDir = path.resolve(String(params.thuMuc ?? ctx.vars.item?.thuMuc ?? ctx.vars.casesDir ?? dirs.cases));
+    fs.mkdirSync(casesDir, { recursive: true });
+    const caseFile = path.join(casesDir, `${don.urlDonId}.json`);
+    let prevSoCa: Record<string, unknown> | null = null;
+
+    if (isOverwrite && fs.existsSync(caseFile)) {
+      try {
+        const old = JSON.parse(fs.readFileSync(caseFile, 'utf8'));
+        if (old && typeof old.soCa === 'object' && old.soCa) prevSoCa = old.soCa;
+      } catch (err) {
+        ctx.log.warn(`Không đọc được soCa cũ của ${don.urlDonId}: ${(err as Error).message}`, undefined, 'work');
+      }
+      const backupDir = path.join(casesDir, '_cu');
+      const backupFile = path.join(backupDir, `${don.urlDonId}.json`);
+      if (!fs.existsSync(backupFile)) {
+        fs.mkdirSync(backupDir, { recursive: true });
+        fs.copyFileSync(caseFile, backupFile);
+      }
+    }
+
+    const soCa = isOverwrite
+      ? { ...(prevSoCa ?? { tab: ctx.vars.openedDon?.tab ?? null }), lamMoiLuc: new Date().toISOString(), laySauTuRun: ctx.runId }
+      : { tab: ctx.vars.openedDon?.tab ?? null, laySauTuRun: ctx.runId };
+    fs.writeFileSync(caseFile, JSON.stringify({ ...record, soCa }, null, 2));
   }
-  // tóm tắt KHÔNG chứa họ tên/địa chỉ: dùng cho tab Kết quả
+
+  // tóm tắt KHÔNG chứa họ tên/địa chỉ/nội dung: dùng cho tab Kết quả
   const sumFile = path.join(dirs.runs, ctx.runId, 'don-summary.json');
   let sum: any[] = []; try { sum = JSON.parse(fs.readFileSync(sumFile, 'utf8')); } catch { sum = []; }
   sum = sum.filter((x) => x.urlDonId !== don.urlDonId);

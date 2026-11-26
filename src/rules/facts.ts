@@ -1,0 +1,413 @@
+import { chuanHoaTen } from '../util/ten';
+import type {
+  CaRecord,
+  CanhBaoHoiCode,
+  CapXetXuChuan,
+  DonLienQuanThuLyMoiFact,
+  Facts,
+  KhoangThoiGianFact,
+  Params,
+  ThuTucChuan,
+} from './types';
+
+const foldPreserveNewline = (s: string) =>
+  s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'd').toLowerCase();
+
+const fold = (s: string) => foldPreserveNewline(s).replace(/\s+/g, ' ').trim();
+
+const nonEmpty = (s: string | null | undefined): string | null => {
+  const t = (s ?? '').trim();
+  return t ? t : null;
+};
+
+const pad2 = (n: number) => String(n).padStart(2, '0');
+
+export function isLeapYear(year: number): boolean {
+  return (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+}
+
+export function daysInMonth(year: number, month1To12: number): number {
+  if (month1To12 === 2) return isLeapYear(year) ? 29 : 28;
+  if ([4, 6, 9, 11].includes(month1To12)) return 30;
+  return 31;
+}
+
+export function parseIsoParts(iso: string | null | undefined): { y: number; m: number; d: number } | null {
+  if (!iso || typeof iso !== 'string') return null;
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso.trim());
+  if (!m) return null;
+  const y = Number(m[1]);
+  const mo = Number(m[2]);
+  const d = Number(m[3]);
+  if (mo < 1 || mo > 12 || d < 1 || d > daysInMonth(y, mo)) return null;
+  return { y, m: mo, d };
+}
+
+export function normalizeIso(iso: string | null | undefined): string | null {
+  const p = parseIsoParts(iso);
+  return p ? `${p.y}-${pad2(p.m)}-${pad2(p.d)}` : null;
+}
+
+/** Cộng số năm theo lịch dương; ngày 29/02 sang năm không nhuận được ghìm về 28/02. */
+export function addCalendarYears(iso: string, years: number): string {
+  const p = parseIsoParts(iso);
+  if (!p) throw new Error(`Ngày ISO không hợp lệ: ${iso}`);
+  const y = p.y + years;
+  const d = Math.min(p.d, daysInMonth(y, p.m));
+  return `${y}-${pad2(p.m)}-${pad2(d)}`;
+}
+
+/** Cộng số tháng theo lịch dương; ghìm ngày cuối tháng nếu tháng đích ngắn hơn. */
+export function addCalendarMonths(iso: string, months: number): string {
+  const p = parseIsoParts(iso);
+  if (!p) throw new Error(`Ngày ISO không hợp lệ: ${iso}`);
+  const totalMonths = p.y * 12 + (p.m - 1) + months;
+  const y = Math.floor(totalMonths / 12);
+  const m = (totalMonths % 12) + 1;
+  const d = Math.min(p.d, daysInMonth(y, m));
+  return `${y}-${pad2(m)}-${pad2(d)}`;
+}
+
+function diffDaysUtc(fromIso: string, toIso: string): number {
+  const a = parseIsoParts(fromIso)!;
+  const b = parseIsoParts(toIso)!;
+  const tA = Date.UTC(a.y, a.m - 1, a.d);
+  const tB = Date.UTC(b.y, b.m - 1, b.d);
+  return Math.round((tB - tA) / 86400000);
+}
+
+/** Tính khoảng thời gian tròn theo lịch (năm, tháng, ngày) từ `fromIso` tới `toIso`. */
+export function diffCalendar(fromIso: string, toIso: string): KhoangThoiGianFact {
+  if (toIso < fromIso) {
+    const d = diffDaysUtc(fromIso, toIso); // số âm
+    return { nam: 0, thang: 0, ngay: d, mo_ta: `trước mốc ${Math.abs(d)} ngày` };
+  }
+  let nam = 0;
+  while (addCalendarYears(fromIso, nam + 1) <= toIso) nam++;
+  const afterYears = addCalendarYears(fromIso, nam);
+  let thang = 0;
+  while (thang < 11 && addCalendarMonths(afterYears, thang + 1) <= toIso) thang++;
+  const afterMonths = addCalendarMonths(afterYears, thang);
+  const ngay = diffDaysUtc(afterMonths, toIso);
+  const parts: string[] = [];
+  if (nam > 0 || (thang === 0 && ngay === 0)) parts.push(`${nam} năm`);
+  if (thang > 0) parts.push(`${thang} tháng`);
+  if (ngay > 0) parts.push(`${ngay} ngày`);
+  return { nam, thang, ngay, mo_ta: parts.join(' ') };
+}
+
+export function chuanHoaThuTuc(raw: string | null | undefined): ThuTucChuan | null {
+  const s = nonEmpty(raw);
+  if (!s) return null;
+  const k = fold(s);
+  const hasGdt = k.includes('giam doc tham') || /\bgdt\b/.test(k);
+  const hasTt = k.includes('tai tham') || /\btt\b/.test(k);
+  if (hasGdt && hasTt) return 'ket_hop';
+  if (hasGdt) return 'giam_doc_tham';
+  if (hasTt) return 'tai_tham';
+  if (k.includes('chua xac dinh')) return 'chua_xac_dinh';
+  return 'khac';
+}
+
+export function chuanHoaCapXetXu(raw: string | null | undefined): CapXetXuChuan | null {
+  const s = nonEmpty(raw);
+  if (!s) return null;
+  const k = fold(s);
+  if (k.includes('phuc tham')) return 'phuc_tham';
+  if (k.includes('so tham')) return 'so_tham';
+  if (k.includes('giam doc tham') || k.includes('tai tham')) return 'giam_doc_tham';
+  return 'khac';
+}
+
+function addKeyUnique(out: string[], seen: Set<string>, key: string | null | undefined): void {
+  const k = (key ?? '').trim();
+  if (!k || seen.has(k)) return;
+  seen.add(k);
+  out.push(k);
+}
+
+/** Tách và chuẩn hóa khóa người từ chuỗi hoặc đối tượng người đứng đơn liên quan (giữ cả đại diện và người được đại diện). */
+function extractRelatedPersonKeys(nguoi: { goc?: string | null; hoTenChuanHoa?: string | null; khoaSoSanh?: string | null; daiDienUyQuyenCho?: string | null } | null | undefined): {
+  keys: string[];
+  daTachNhieuNguoi: boolean;
+} {
+  if (!nguoi) return { keys: [], daTachNhieuNguoi: false };
+  const keys: string[] = [];
+  const seen = new Set<string>();
+  const rawSource = nonEmpty(nguoi.goc) ?? nonEmpty(nguoi.hoTenChuanHoa);
+  let daTachNhieuNguoi = false;
+
+  if (rawSource) {
+    const pieces = rawSource.split(/\s*[,;]\s*/).filter(Boolean);
+    if (pieces.length > 1) daTachNhieuNguoi = true;
+    for (const piece of pieces) {
+      const t = chuanHoaTen(piece);
+      addKeyUnique(keys, seen, t.khoaSoSanh);
+      if (t.daiDienUyQuyenCho) {
+        addKeyUnique(keys, seen, chuanHoaTen(t.daiDienUyQuyenCho).khoaSoSanh);
+      }
+    }
+  } else if (nguoi.khoaSoSanh) {
+    addKeyUnique(keys, seen, nguoi.khoaSoSanh);
+    if (nguoi.daiDienUyQuyenCho) {
+      addKeyUnique(keys, seen, chuanHoaTen(nguoi.daiDienUyQuyenCho).khoaSoSanh);
+    }
+  }
+  return { keys, daTachNhieuNguoi };
+}
+
+/** Tính toàn bộ dữ kiện (`Facts`) thuần bằng code từ hồ sơ ca `don-read/1` hoặc `don-read/2` và tham số. Không dùng "gợi ý của hệ thống". */
+export function computeFacts(record: CaRecord, params: Params): Facts {
+  const don = record?.don ?? null;
+  const rawForm = don?.loaiForm ?? null;
+  const loai_form: Facts['loai_form'] = rawForm === 'gdt_tt' || rawForm === 'khieu_nai_to_cao' ? rawForm : null;
+  const thu_tuc = chuanHoaThuTuc(don?.thongTinChung?.thuTucGiaiQuyet);
+
+  const ba = don?.banAn ?? null;
+  const cap_xet_xu = chuanHoaCapXetXu(ba?.capXetXu);
+  const co_ban_an = Boolean(
+    ba && (nonEmpty(ba.soBanAnQd) || normalizeIso(ba.ngayBanAnQd?.iso) || nonEmpty(ba.capXetXu) || nonEmpty(ba.toaXetXu) || nonEmpty(ba.loaiQdBa))
+  );
+
+  // Người đứng đơn hiện tại: lấy khoaSoSanh + khóa của người được ủy quyền + cờ CCCD / ủy quyền / tổ chức / dự phòng.
+  const nguoi: string[] = [];
+  const nguoiSeen = new Set<string>();
+  const dsNguoi = Array.isArray(don?.nguoiDungDon) ? don!.nguoiDungDon! : [];
+  let nguoi_thieu_ten = dsNguoi.length === 0;
+  let thieu_cccd_ca_nhan = false;
+  let co_uy_quyen = false;
+  let nguoi_gui_la_to_chuc = false;
+
+  const nguoi_dung_don_khong_doc_duoc =
+    (dsNguoi.length > 0 && dsNguoi.every((p) => p?.nguon === 'nguoiGuiDon')) ||
+    (don?.canhBao ?? []).some((w) => w.includes('khối người đứng đơn trống/không đọc được'));
+
+  for (const p of dsNguoi) {
+    const primary = nonEmpty(p?.khoaSoSanh) ?? (nonEmpty(p?.hoTenGoc) ? nonEmpty(chuanHoaTen(p!.hoTenGoc).khoaSoSanh) : null);
+    if (!primary) {
+      nguoi_thieu_ten = true;
+    } else {
+      addKeyUnique(nguoi, nguoiSeen, primary);
+    }
+    if (nonEmpty(p?.daiDienUyQuyenCho)) {
+      addKeyUnique(nguoi, nguoiSeen, chuanHoaTen(p!.daiDienUyQuyenCho).khoaSoSanh);
+      co_uy_quyen = true;
+    }
+    if (fold(p?.tuCach ?? '').includes('uy quyen')) {
+      co_uy_quyen = true;
+    }
+
+    if (p?.nguon !== 'nguoiGuiDon') {
+      const loaiDoiTuongFold = fold(p?.loaiDoiTuong ?? '');
+      const hasOrgField = Boolean(nonEmpty(p?.coQuan)) || (p?.cacOCoGiaTri ?? []).some((k) => /phapnhan|co_?quan/i.test(k));
+      const isOrgLabel = /(co quan|to chuc|doanh nghiep|phap nhan)/.test(loaiDoiTuongFold);
+      if (isOrgLabel || hasOrgField) {
+        nguoi_gui_la_to_chuc = true;
+      } else if (loaiDoiTuongFold === 'ca nhan' && p?.coCccd === false) {
+        thieu_cccd_ca_nhan = true;
+      }
+    }
+  }
+
+  // Nội dung kính gửi VKS
+  const noiDungText = typeof don?.noiDung?.text === 'string' && don.noiDung.text.trim() ? don.noiDung.text : null;
+  let noi_dung_gui_vks: boolean | null = null;
+  if (noiDungText !== null) {
+    const patterns = params.bieuThucNoiDungGuiVks?.giaTri ?? ['kính gửi[^\\n]{0,120}Viện kiểm sát'];
+    const foldedText = foldPreserveNewline(noiDungText);
+    noi_dung_gui_vks = patterns.some((pat) => {
+      try {
+        return new RegExp(foldPreserveNewline(pat), 'i').test(foldedText);
+      } catch {
+        return false;
+      }
+    });
+  }
+
+  // Mốc ngày hiệu lực & ngày gửi
+  const ngay_hieu_luc = cap_xet_xu === 'phuc_tham' ? normalizeIso(ba?.ngayBanAnQd?.iso) : null;
+
+  const hinhThucNhan = fold(don?.thongTinChung?.hinhThucNhan ?? '');
+  const ngayBuuDien = normalizeIso(don?.thongTinChung?.ngayTheoDauBuuDien?.iso);
+  const ngayTiepNhan = normalizeIso(don?.thongTinChung?.ngayTiepNhan?.iso);
+  let ngay_gui: string | null = null;
+  let co_ngay_gui_chac_chan = true;
+  if (hinhThucNhan.includes('buu dien')) {
+    if (ngayBuuDien) {
+      ngay_gui = ngayBuuDien;
+      co_ngay_gui_chac_chan = true;
+    } else {
+      ngay_gui = ngayTiepNhan;
+      co_ngay_gui_chac_chan = false;
+    }
+  } else {
+    ngay_gui = ngayTiepNhan;
+    co_ngay_gui_chac_chan = ngayTiepNhan !== null;
+  }
+
+  let so_nam_tu_hieu_luc_den_gui: KhoangThoiGianFact | null = null;
+  let trong_han_1_nam: boolean | null = null;
+  let qua_1_nam_trong_3_nam: boolean | null = null;
+  let qua_3_nam: boolean | null = null;
+  let qua_5_nam: boolean | null = null;
+
+  if (ngay_hieu_luc && ngay_gui) {
+    so_nam_tu_hieu_luc_den_gui = diffCalendar(ngay_hieu_luc, ngay_gui);
+    const moc1 = addCalendarYears(ngay_hieu_luc, params.thoiHan.namDeNghi);
+    const moc3 = addCalendarYears(ngay_hieu_luc, params.thoiHan.namKhangNghi);
+    const moc5 = addCalendarYears(ngay_hieu_luc, params.thoiHan.namKhangNghiGiaHan);
+    trong_han_1_nam = ngay_gui <= moc1;
+    qua_1_nam_trong_3_nam = ngay_gui > moc1 && ngay_gui <= moc3;
+    qua_3_nam = ngay_gui > moc3;
+    qua_5_nam = ngay_gui > moc5;
+  }
+
+  // Đơn liên quan thụ lý mới
+  const tagSet = new Set(params.tagThuLyMoi.giaTri.map((t) => fold(t)));
+  const allRelatedDon = Array.isArray(record?.lienQuan?.don) ? record!.lienQuan!.don! : [];
+  const canh_bao_du_lieu: string[] = [];
+  let daCoCanhBaoTachTenLienQuan = false;
+
+  const don_lien_quan_thu_ly_moi: DonLienQuanThuLyMoiFact[] = [];
+  const relatedParsed = allRelatedDon.map((d) => {
+    const ext = extractRelatedPersonKeys(d?.nguoiDungDon);
+    if (ext.daTachNhieuNguoi && !daCoCanhBaoTachTenLienQuan) {
+      daCoCanhBaoTachTenLienQuan = true;
+      canh_bao_du_lieu.push('ten_lien_quan_nhieu_nguoi_chua_xac_minh');
+    }
+    return { raw: d, keys: ext.keys };
+  });
+
+  for (const { raw: d, keys } of relatedParsed) {
+    const tag = nonEmpty(d?.tag);
+    if (!tag || !tagSet.has(fold(tag))) continue;
+    don_lien_quan_thu_ly_moi.push({
+      row_key: nonEmpty(d?.rowKey),
+      ma_don: nonEmpty(d?.soHieu) ?? nonEmpty(d?.thaoTac?.maDonTrung) ?? nonEmpty(d?.rowKey),
+      tag,
+      thu_tuc: chuanHoaThuTuc(d?.thuTucGiaiQuyet),
+      khoa_nguoi: keys,
+      co_ket_qua: Boolean(nonEmpty(d?.ketQuaGiaiQuyetTomTat)),
+      nguoi_nhap: nonEmpty(d?.nguoiNhap),
+      ngay_nhan: normalizeIso(d?.ngayNhan?.iso),
+    });
+  }
+
+  // Tính trùng & cùng bản án khác người (áp dụng với mọi thủ tục xác định khác chua_xac_dinh/ket_hop)
+  const thuTucXacDinh = thu_tuc !== null && thu_tuc !== 'chua_xac_dinh' && thu_tuc !== 'ket_hop';
+  const sameThuTucDocs = thuTucXacDinh
+    ? don_lien_quan_thu_ly_moi.filter((d) => d.thu_tuc !== null && d.thu_tuc === thu_tuc)
+    : [];
+
+  let day_du = false;
+  let mot_phan = false;
+  let nguoi_chua_phu: string[] = [];
+  let don_trung_ma: string | null = null;
+  let loai: 'co_ket_qua' | 'chua_co_ket_qua' | null = null;
+  let cung_ban_an_khac_nguoi = false;
+
+  if (nguoi.length > 0 && sameThuTucDocs.length > 0) {
+    const fullMatches = sameThuTucDocs.filter((d) => {
+      const s = new Set(d.khoa_nguoi);
+      return nguoi.every((k) => s.has(k));
+    });
+    if (fullMatches.length > 0) {
+      day_du = true;
+      const chosen = fullMatches.find((d) => d.co_ket_qua) ?? fullMatches[0];
+      don_trung_ma = chosen.ma_don;
+      loai = chosen.co_ket_qua ? 'co_ket_qua' : 'chua_co_ket_qua';
+    } else {
+      const intersecting = sameThuTucDocs.filter((d) => d.khoa_nguoi.some((k) => nguoiSeen.has(k)));
+      if (intersecting.length > 0) {
+        const covered = new Set(sameThuTucDocs.flatMap((d) => d.khoa_nguoi));
+        nguoi_chua_phu = nguoi.filter((k) => !covered.has(k));
+        if (nguoi_chua_phu.length > 0) {
+          mot_phan = true;
+          don_trung_ma = intersecting[0].ma_don;
+        }
+      } else {
+        cung_ban_an_khac_nguoi = true;
+      }
+    }
+  }
+
+  // Đã từng nộp trong năm đầu (mọi tag trong lienQuan.don)
+  let da_tung_nop_trong_nam_dau = false;
+  if (ngay_hieu_luc && nguoi.length > 0) {
+    const moc1 = addCalendarYears(ngay_hieu_luc, params.thoiHan.namDeNghi);
+    const currentUrlId = nonEmpty(don?.urlDonId);
+    for (const { raw: d, keys } of relatedParsed) {
+      if (currentUrlId && nonEmpty(d?.rowKey) === currentUrlId) continue;
+      const ngayNhan = normalizeIso(d?.ngayNhan?.iso);
+      if (!ngayNhan || ngayNhan > moc1) continue;
+      if (keys.some((k) => nguoiSeen.has(k))) {
+        da_tung_nop_trong_nam_dau = true;
+        break;
+      }
+    }
+  }
+
+  // Cờ cần hỏi tự động
+  const canh_bao_hoi: CanhBaoHoiCode[] = [];
+  const pushFlag = (c: CanhBaoHoiCode) => {
+    if (!canh_bao_hoi.includes(c)) canh_bao_hoi.push(c);
+  };
+
+  if (loai_form !== 'gdt_tt') pushFlag('loai_don_chua_ho_tro');
+  if (loai_form === 'gdt_tt' && (thu_tuc === null || thu_tuc === 'chua_xac_dinh')) pushFlag('thu_tuc_chua_xac_dinh');
+  if (thu_tuc === 'ket_hop') pushFlag('thu_tuc_ket_hop');
+  if (loai_form === 'gdt_tt' && !co_ban_an) pushFlag('thieu_ban_an');
+  if (
+    loai_form === 'gdt_tt' &&
+    co_ban_an &&
+    thu_tuc !== null &&
+    !params.thuTucKhongThoiHan.giaTri.includes(thu_tuc) &&
+    ngay_hieu_luc === null
+  ) {
+    pushFlag('ngay_hieu_luc_chua_ro');
+  }
+  if (nguoi_thieu_ten) pushFlag('nguoi_thieu_ten');
+  if (cung_ban_an_khac_nguoi) pushFlag('cung_ban_an_khac_nguoi');
+  if (!co_ngay_gui_chac_chan) pushFlag('ngay_gui_khong_chac_chan');
+  if (co_uy_quyen) pushFlag('co_uy_quyen');
+  if (nguoi_gui_la_to_chuc) pushFlag('nguoi_gui_la_to_chuc');
+  if (nguoi_dung_don_khong_doc_duoc) pushFlag('nguoi_dung_don_khong_doc_duoc');
+  if (noi_dung_gui_vks === null) pushFlag('noi_dung_chua_co_text');
+  const readWarnings = [...new Set([...(record?.canhBao ?? []), ...(don?.canhBao ?? [])].filter(Boolean))];
+  if (readWarnings.length > 0) pushFlag('don_co_canh_bao_doc');
+
+  return {
+    loai_form,
+    thu_tuc,
+    cap_xet_xu,
+    co_ban_an,
+    nguoi,
+    nguoi_thieu_ten,
+    thieu_cccd_ca_nhan,
+    nguoi_dung_don_khong_doc_duoc,
+    co_uy_quyen,
+    nguoi_gui_la_to_chuc,
+    noi_dung_gui_vks,
+    ngay_hieu_luc,
+    ngay_gui,
+    co_ngay_gui_chac_chan,
+    so_nam_tu_hieu_luc_den_gui,
+    trong_han_1_nam,
+    qua_1_nam_trong_3_nam,
+    qua_3_nam,
+    qua_5_nam,
+    don_lien_quan_thu_ly_moi,
+    trung: {
+      day_du,
+      mot_phan,
+      nguoi_chua_phu,
+      don_trung_ma,
+      loai,
+    },
+    cung_ban_an_khac_nguoi,
+    da_tung_nop_trong_nam_dau,
+    ket_qua_vks_dang_giai_quyet: false,
+    canh_bao_hoi,
+    canh_bao_du_lieu,
+  };
+}

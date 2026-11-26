@@ -4,7 +4,7 @@ import { WorkError, type RunContext, type StepFn } from '../engine/types';
 import { chuanHoaTen } from '../util/ten';
 import { PAGE_DUMP_JS, type RawField, type RawPage } from './don_dom';
 
-export const PHIEN_BAN_BO_DOC = 'don-read/1';
+export const PHIEN_BAN_BO_DOC = 'don-read/2';
 
 export interface Ngay { iso: string | null; raw: string }
 export const parseNgay = (raw: string | null | undefined): Ngay | null => {
@@ -71,7 +71,10 @@ export function parseDon(raw: RawPage): { outcome: 'ok' | 'unsupported_form'; fo
   }
 
   // Đơn chưa/không có khối "Người đứng đơn" (vd đơn chuyển ngoài, OCR lỗi): dự phòng từ ô "Người gửi", đánh dấu nguồn để không nhầm là dữ liệu đã nhập.
+  let nguoiLienQuanIds: string[] | undefined;
   if (nguoiDungDon.length === 0 && val('thongTinChiTietDon_nguoiGuiDon')) {
+    nguoiLienQuanIds = Object.keys(f).filter((k) => k.startsWith('nguoiLienQuan_')).sort();
+    canhBao.push('khối người đứng đơn trống/không đọc được');
     for (const piece of String(val('thongTinChiTietDon_nguoiGuiDon')).split(/\s*[,;]\s*/).filter(Boolean)) {
       const t = chuanHoaTen(piece);
       nguoiDungDon.push({ tuCach: null, loaiDoiTuong: null, hoTenGoc: t.hoTenGoc, hoTenChuanHoa: t.hoTenChuanHoa, khoaSoSanh: t.khoaSoSanh, daiDienUyQuyenCho: t.daiDienUyQuyenCho, chuThich: t.chuThich, namSinhTrongTen: t.namSinh, gioiTinh: null, coNamSinh: false, coCccd: false, coSoDienThoai: false, nguon: 'nguoiGuiDon' });
@@ -97,9 +100,15 @@ export function parseDon(raw: RawPage): { outcome: 'ok' | 'unsupported_form'; fo
       diaChiBiThu: dia('diaChiBiThu'), diaChiLienLac: dia('diaChiLienLac'),
       hinhThucDon: loaiHinhDon, thuTucGiaiQuyet: text('thongTinBanAn_thuTucGiaiQuyet'),
     },
-    noiDung: { doDai: noiDungRaw.length, co: noiDungRaw.trim().length > 0, hashSha256: noiDungRaw ? crypto.createHash('sha256').update(noiDungRaw).digest('hex') : null },
+    noiDung: {
+      doDai: noiDungRaw.length,
+      co: noiDungRaw.trim().length > 0,
+      hashSha256: noiDungRaw ? crypto.createHash('sha256').update(noiDungRaw).digest('hex') : null,
+      text: noiDungRaw.trim() ? noiDungRaw : null,
+    },
     ghiChu: val('thongTinChiTietDon_ghiChu'),
     nguoiDungDon,
+    ...(nguoiLienQuanIds !== undefined ? { nguoiLienQuanIds } : {}),
     xuLy: {
       noiChuyenDen: text('thongTinChuyenDonVO_noiChuyenDen'), donViChuyenDenToaKhac: text('thongTinChuyenDonVO_tenDonViChuyenDenToaKhac'), donViChuyenDenNoiBo: text('thongTinChuyenDonVO_maDonViChuyenDenNoiBo') ?? val('thongTinChuyenDonVO_donViChuyenDenNoiBo'),
       trangThaiDon: text('thongTinChuyenDonVO_trangThaiDon'), trangThaiThuLyDon: text('thongTinChuyenDonVO_trangThaiThuLyDon'), lyDoTraLaiDon: text('thongTinChuyenDonVO_lyDoTraLaiDon'),

@@ -1,0 +1,37 @@
+{
+  "phienBan": "params/2",
+  "thoiHan": {
+    "namDeNghi": 1,
+    "namKhangNghi": 3,
+    "namKhangNghiGiaHan": 5,
+    "xacNhanBoi": "Phong 2026-11-24",
+    "ghiChu": "Mốc 1 năm đề nghị, 3 năm kháng nghị, 5 năm gia hạn khi đã từng nộp đơn trong năm đầu. Quy ước biên '<= cùng ngày tháng của năm sau' là giả định chờ Phong xác nhận."
+  },
+  "thuTucKhongThoiHan": {
+    "giaTri": ["tai_tham"],
+    "xacNhanBoi": "Phong 2026-11-24",
+    "ghiChu": "Thủ tục Tái thẩm không áp dụng giới hạn thời hạn 1 năm / 3 năm."
+  },
+  "donViTheoLoaiAn": {
+    "xacNhanBoi": "Một phần từ ca thật (Dân sự, Hình sự); các loại án khác chưa xác minh",
+    "ghiChu": "Tên chính xác đơn vị nhận nội bộ theo xuLy.donViChuyenDenNoiBo trên dữ liệu thật; để chuỗi rỗng nếu chưa có ca thật xác nhận.",
+    "muc": {
+      "Dân sự": "Vụ Giám đốc, kiểm tra về dân sự",
+      "Hình sự": "Vụ Giám đốc kiểm tra về hình sự",
+      "Hành chính": "",
+      "Kinh doanh, thương mại": "",
+      "Hôn nhân và gia đình": "",
+      "Lao động": ""
+    }
+  },
+  "tagThuLyMoi": {
+    "giaTri": ["Thụ lý mới", "Thụ lý mới trùng thẩm phán"],
+    "xacNhanBoi": "Phong (AGENTS.md mục 6)",
+    "ghiChu": "Chỉ xét trùng với các đơn liên quan có tag thụ lý mới (không tính Đã thụ lý, Đơn chưa đủ điều kiện, Lưu theo dõi, Trả lại)."
+  },
+  "bieuThucNoiDungGuiVks": {
+    "giaTri": ["kính gửi[^\\n]{0,120}Viện kiểm sát"],
+    "xacNhanBoi": "Phong 2026-11-26 (từ ca 99860)",
+    "ghiChu": "Biểu thức chính quy kiểm tra noiDung.text (không phân biệt hoa thường và dấu tiếng Việt) để nhận biết đơn gửi Viện kiểm sát."
+  }
+}

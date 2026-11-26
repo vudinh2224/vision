@@ -3,10 +3,10 @@ import { collect_rows } from './collect';
 import { login } from './login';
 import { branch, fail, foreach, goto_list, log_message, open_menu, select_tab, set_var, wait } from './navigation';
 import { snapshot } from './snapshot';
-import { open_don, back_to_list } from './don';
+import { open_don, open_don_url, back_to_list } from './don';
 import { read_don } from './don_read';
 import { read_related } from './don_related';
-import { luu_ho_so } from './don_save';
+import { liet_ke_ca_da_luu, luu_ho_so } from './don_save';
 import { read_tab_count, telegram_report } from './telegram';
 
 /** Danh sách hành động có thể dùng trong quy trình. Thêm hành động mới = thêm vào đây. */
@@ -26,9 +26,11 @@ export const actions: Record<string, StepFn> = {
   fail,
   foreach,
   open_don,
+  open_don_url,
   back_to_list,
   read_don,
   read_related,
+  liet_ke_ca_da_luu,
   luu_ho_so,
 };
 
@@ -39,7 +41,7 @@ export const actionEffects: Record<string, 'read' | 'write'> = Object.fromEntrie
  * Các hành động "dựng ngữ cảnh trang" (mở trang, chọn tab…). Khi hết phiên và phải đăng nhập lại,
  * engine sẽ chạy lại chúng theo thứ tự để đưa trình duyệt về đúng chỗ đang làm dở, rồi mới thử lại bước lỗi.
  */
-export const statefulActions = new Set(['open_menu', 'goto_list', 'select_tab', 'open_don']);
+export const statefulActions = new Set(['open_menu', 'goto_list', 'select_tab', 'open_don', 'open_don_url']);
 
 export const actionDocs: Record<string, { title: string; params: string; outcomes: string }> = {
   login: {
@@ -83,9 +85,11 @@ export const actionDocs: Record<string, { title: string; params: string; outcome
   fail: { title: 'Dừng quy trình với lỗi công việc có chủ đích.', params: '{ "code": "list_unverified", "message": "..." }', outcomes: 'error' },
   foreach: { title: 'Lặp tuần tự các step con. Outcome khác ok dừng item: unsupported_form = bỏ qua không tính ngắt mạch; not_found/error = skipped_error và tính ngắt mạch. Không hỗ trợ next nội bộ.', params: '{ "over":"rows", "as":"don", "steps":["step_con"], "max":50, "keyOf":"rowKey" }', outcomes: 'ok · needs_human' },
   open_don: { title: 'Mở đúng đơn bằng nút Sửa đơn (chỉ đọc).', params: '{ "rowKey":"uuid" } hoặc { "index":0 } hoặc { "maDon":"100" }', outcomes: 'ok · not_found · error' },
-  read_don: { title: 'Đọc trang sửa đơn đang mở thành dữ liệu có cấu trúc (chỉ đọc; không lưu nội dung đơn).', params: '{}', outcomes: 'ok · unsupported_form · error' },
+  open_don_url: { title: 'Mở thẳng trang chi tiết đơn theo UUID (chỉ đọc, không qua danh sách).', params: '{ "rowKey":"uuid" }', outcomes: 'ok · error' },
+  read_don: { title: 'Đọc trang sửa đơn đang mở thành dữ liệu có cấu trúc (chỉ đọc).', params: '{}', outcomes: 'ok · unsupported_form · error' },
   read_related: { title: 'Đọc 3 bảng liên quan: bản án, kết quả giải quyết, đơn liên quan (chỉ đọc).', params: '{}', outcomes: 'ok · error' },
-  luu_ho_so: { title: 'Ghi hồ sơ đã đọc vào data/runs/<lượt>/don/<mã>.json (cục bộ).', params: '{}', outcomes: 'ok · error' },
+  liet_ke_ca_da_luu: { title: 'Liệt kê các ca trong data/cases cần làm mới (chỉ đọc).', params: '{ "thuMuc":"data/cases", "chiCaCu":true, "max":60 }', outcomes: 'ok · error' },
+  luu_ho_so: { title: 'Ghi hồ sơ đã đọc vào data/runs/<lượt>/don/<mã>.json (cục bộ; có thể ghi đè sổ ca và sao lưu _cu).', params: '{ "soCa":true, "ghiDe":false }', outcomes: 'ok · error' },
   back_to_list: { title: 'Quay lại danh sách đã mở, đúng tab và trang (chỉ đọc).', params: '{}', outcomes: 'ok · error' },
   read_tab_count: { title: 'Đọc số lượng ở tab hiện tại (chỉ đọc).', params: '{ "tab": "cho-ky", "label": "Chờ ký", "varName": "count" }', outcomes: 'ok · error' },
   telegram_report: { title: 'Chụp ảnh màn hình và gửi số lượng về Telegram Bot (chỉ đọc).', params: '{ "title": "Văn bản chờ ký", "unit": "văn bản", "countVar": "count", "label": "cho-ky" }', outcomes: 'ok · error' },

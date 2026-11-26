@@ -1,0 +1,72 @@
+{
+  "id": "m2a-lam-moi-ca",
+  "version": 1,
+  "name": "M2a · Làm mới các ca đã lưu (chỉ đọc)",
+  "description": "Đăng nhập → đọc danh sách ca cũ trong data/cases → mở thẳng từng trang chi tiết theo UUID → đọc lại bằng bộ đọc mới nhất → sao lưu bản cũ vào data/cases/_cu rồi ghi đè. KHÔNG bấm Lưu/Gửi/Chuyển/Xem.",
+  "steps": [
+    {
+      "id": "dang_nhap",
+      "action": "login",
+      "label": "Đăng nhập",
+      "next": {
+        "ok": "liet_ke"
+      }
+    },
+    {
+      "id": "liet_ke",
+      "action": "liet_ke_ca_da_luu",
+      "label": "Liệt kê các ca cần làm mới",
+      "params": {
+        "chiCaCu": true,
+        "max": 60
+      },
+      "next": {
+        "ok": "moi_don"
+      }
+    },
+    {
+      "id": "moi_don",
+      "action": "foreach",
+      "label": "Với mỗi ca (đổi 'max' để giới hạn số ca)",
+      "params": {
+        "over": "rows",
+        "as": "item",
+        "keyOf": "rowKey",
+        "max": 60,
+        "steps": [
+          "mo_don",
+          "doc_don",
+          "doc_lien_quan",
+          "luu"
+        ]
+      },
+      "next": {
+        "ok": null
+      }
+    },
+    {
+      "id": "mo_don",
+      "action": "open_don_url",
+      "label": "Mở thẳng trang chi tiết theo UUID (chỉ đọc)"
+    },
+    {
+      "id": "doc_don",
+      "action": "read_don",
+      "label": "Đọc trang chi tiết đơn"
+    },
+    {
+      "id": "doc_lien_quan",
+      "action": "read_related",
+      "label": "Đọc 3 bảng liên quan"
+    },
+    {
+      "id": "luu",
+      "action": "luu_ho_so",
+      "label": "Sao lưu và ghi đè ca cục bộ",
+      "params": {
+        "soCa": true,
+        "ghiDe": true
+      }
+    }
+  ]
+}

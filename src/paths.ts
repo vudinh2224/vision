@@ -12,8 +12,11 @@ export const dirs = {
   diag: path.join(DATA, 'diagnostics'),
   snapshots: path.join(DATA, 'snapshots'),
   cases: path.join(DATA, 'cases'),
+  rules: path.join(DATA, 'rules'),
+  backtest: path.join(DATA, 'backtest'),
   profile: path.join(DATA, 'browser-profile'),
   defaultFlows: path.join(ROOT, 'flows'),
+  defaultRules: path.join(ROOT, 'rules'),
   ui: path.join(ROOT, 'src', 'ui'),
 };
 
@@ -27,6 +30,9 @@ export const files = {
   modalsUser: path.join(DATA, 'modals.user.json'),
   modalsSeen: path.join(DATA, 'modals-seen.jsonl'),
   navMemory: path.join(DATA, 'nav-memory.json'),
+  paramsUser: path.join(DATA, 'rules', 'params.user.json'),
+  rulesUser: path.join(DATA, 'rules', 'rules.user.json'),
+  nhanXacNhan: path.join(DATA, 'rules', 'nhan-xac-nhan.json'),
 };
 
 export function ensureDirs(): void {

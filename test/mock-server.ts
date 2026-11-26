@@ -78,7 +78,7 @@ document.addEventListener('click',(e)=>{
 const DECOY_ROW='<tr class="ant-table-row" data-row-key="decoy-1"><td>hàng của trang cũ đang bị ẩn</td></tr>';
 const DECOY='<div class="keepalive-cache-div decoy-page" style="display:none"><table><tbody id="decoy-tb">'+DECOY_ROW+'</tbody></table></div>';
 let listEl=null, renderToken=0;
-const EDIT_RE=/^\\/quan-ly-don\\/them-moi\\/([\\w-]+)$/;
+const EDIT_RE=/^\\/quan-ly-don\\/(them-moi|chi-tiet)\\/([\\w-]+)$/;
 function show(el){ const main=document.getElementById('main'); [...main.children].forEach(c=>{ if(c.classList.contains('decoy-page')) return; if(c!==el){ c.classList.remove('active'); c.style.display='none'; if(c!==listEl) c.remove(); } }); el.classList.add('active'); el.style.display=''; }
 async function render(){
   const token=++renderToken;
@@ -92,14 +92,17 @@ async function render(){
   } else if(cur()==='/quan-ly-don/danh-sach-van-ban'){
     const div=document.createElement('div'); div.className='keepalive-cache-div'; div.dataset.cacheKey='/quan-ly-don/danh-sach-van-ban'; div.innerHTML=VAN_BAN_LIST; main.appendChild(div); show(div); initVanBan(div);
   } else if(em){
-    // Giống hệ thật: trang sửa KHÔNG nằm trong keepalive; div keepalive đang active thì rỗng.
+    // Giống hệ thật: trang sửa/chi tiết KHÔNG nằm trong keepalive; div keepalive đang active thì rỗng.
     const keep=document.createElement('div'); keep.className='keepalive-cache-div'; main.appendChild(keep); show(keep);
     const div=document.createElement('div'); div.className='edit-page'; div.innerHTML='<div class="ant-spin ant-spin-spinning">Đang tải…</div>'; main.appendChild(div);
-    const [rb,rf]=await Promise.all([fetch('/qla/api/edit-body?uuid='+em[1]),fetch('/__edit_flags')]);
+    const rb=await fetch('/qla/api/edit-body?uuid='+em[2]);
     if(rb.status===401){ location.href='/sso/login'; return; }
     if(token!==renderToken) return;
     if(!rb.ok){ div.innerHTML=''; return; }
-    const flags=await rf.json(); div.innerHTML=await rb.text();
+    const flags=await (await fetch('/__edit_flags')).json();
+    if(token!==renderToken) return;
+    div.innerHTML=await rb.text();
+    if(flags.errPopupOnLoad){ document.body.insertAdjacentHTML('beforeend','<div class="ant-modal"><div class="ant-modal-content">Hệ thống vừa gặp lỗi Không kết nối được máy chủ. Bạn có muốn gửi lỗi về hệ thống để bộ phận kỹ thuật xử lý không?<button type="button" onclick="this.parentNode.parentNode.remove()">Gửi lỗi</button><button type="button" onclick="this.parentNode.parentNode.remove()">Bỏ qua</button></div></div>'); }
     if(flags.noBackButton) div.querySelectorAll('button[aria-label="Quay lại"]').forEach(x=>{x.style.display='none';});
   } else {
     const div=document.createElement('div'); div.className='keepalive-cache-div'; div.innerHTML='<h2>'+cur()+'</h2>'; main.appendChild(div); show(div);
@@ -224,7 +227,8 @@ export function startMock(port = 0): Promise<Mock> {
   let apiFailures = 0; let apiFailureStatus = 503; const toasts: Array<{ level: string; text: string; ms: number }> = [];
   let listDelayMs = 250; let emptyButCounter: number | null = null; let counterMissing = false; let waitingCount = 22; let vanBanWaitingCount = 0;
   let editBrokenN = 0; let editExpireOnce = false; let editFailN = 0; let editToastText = ''; let blankAfterEdit = false;
-  let editFixture: 'trung' | 'tra-lai' = 'trung'; let leaveModal = false; let errPopup = false; let noBackButton = false; let noHistory = false;
+  let editFixture: 'trung' | 'tra-lai' = 'trung'; let leaveModal = false; let errPopup = false; let errPopupOnLoad = false; let noBackButton = false; let noHistory = false;
+  const missingUuids = new Set<string>();
   const clicks: Array<{ text: string; aria: string; at: number; modal: boolean }> = [];
 
   const sid = (req: http.IncomingMessage) => /(?:^|;\s*)mock_sid=([\w-]+)/.exec(req.headers.cookie ?? '')?.[1];
@@ -253,11 +257,13 @@ export function startMock(port = 0): Promise<Mock> {
     if (p === '/__counter_missing') { counterMissing = true; res.end('ok'); return; }
     if (p === '/__edit_fixture') { editFixture = url.searchParams.get('value') === 'tra-lai' || url.searchParams.get('fixture') === 'tra-lai' ? 'tra-lai' : 'trung'; res.end('ok'); return; }
     if (p === '/__err_popup') { errPopup = url.searchParams.get('value') !== '0'; res.end('ok'); return; }
+    if (p === '/__err_popup_on_load') { errPopupOnLoad = url.searchParams.get('value') !== '0'; res.end('ok'); return; }
+    if (p === '/__edit_missing') { missingUuids.clear(); for (const id of (url.searchParams.get('uuids') ?? '').split(',').map((s) => s.trim()).filter(Boolean)) missingUuids.add(id); res.end('ok'); return; }
     if (p === '/__leave_modal') { leaveModal = url.searchParams.get('value') !== '0'; res.end('ok'); return; }
     if (p === '/__no_back_button') { noBackButton = url.searchParams.get('value') !== '0'; res.end('ok'); return; }
     if (p === '/__no_history') { noHistory = url.searchParams.get('value') !== '0'; res.end('ok'); return; }
     if (p === '/__clicks') { if (req.method === 'POST') { let body = ''; for await (const c of req) body += c; try { clicks.push(JSON.parse(body)); } catch {} res.end('ok'); return; } res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(clicks)); return; }
-    if (p === '/__edit_flags') { res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify({ errPopup, leaveModal, noBackButton, noHistory })); return; }
+    if (p === '/__edit_flags') { const oncePopup = errPopupOnLoad; errPopupOnLoad = false; res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify({ errPopup, errPopupOnLoad: oncePopup, leaveModal, noBackButton, noHistory })); return; }
     if (p === '/__edit_expire') { editExpireOnce = url.searchParams.get('value') !== '0'; res.end('ok'); return; }
     if (p === '/__edit_broken') { editBrokenN = Math.max(0, Number(url.searchParams.get('n') ?? 1)); res.end('ok'); return; }
     if (p === '/__edit_fail') { editFailN = Math.max(0, Number(url.searchParams.get('n') ?? 1)); res.end('ok'); return; }
@@ -327,6 +333,7 @@ export function startMock(port = 0): Promise<Mock> {
       if (editToastText) { toasts.push({ level: 'error', text: editToastText, ms: 4000 }); editToastText = ''; await new Promise((r) => setTimeout(r, 600)); }
       if (blankAfterEdit) blank = true;
       const uuid = url.searchParams.get('uuid') ?? '';
+      if (missingUuids.has(uuid)) { res.writeHead(404, { 'content-type': 'application/json' }); res.end('{"error":"not_found"}'); return; }
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
       res.end(fixtureBody(editFixture === 'trung' ? editTrung : editTraLai).replace(/[0-9a-f]{8}-[0-9a-f-]{27,}/gi, uuid));
       return;

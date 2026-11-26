@@ -1,0 +1,706 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { runBacktest } from '../src/rules/backtest';
+import { suggest } from '../src/rules/engine';
+import { addCalendarYears, computeFacts, diffCalendar } from '../src/rules/facts';
+import { loadNhanXacNhan, loadParams, loadRules, validateNhanXacNhan, validateParams, validateRules } from '../src/rules/loader';
+import { thucTe } from '../src/rules/truth';
+import type { CaRecord, NguoiDungDonRecord, Rule } from '../src/rules/types';
+import { evalWhen } from '../src/rules/when';
+import { chuanHoaTen } from '../src/util/ten';
+
+const params = loadParams();
+const { rules, phien_ban_luat } = loadRules();
+
+function makeNguoi(raw: string, extra: Partial<NguoiDungDonRecord> = {}): NguoiDungDonRecord {
+  const t = chuanHoaTen(raw);
+  return {
+    loaiDoiTuong: 'Cá nhân',
+    coCccd: true,
+    hoTenGoc: t.hoTenGoc,
+    hoTenChuanHoa: t.hoTenChuanHoa,
+    khoaSoSanh: t.khoaSoSanh,
+    daiDienUyQuyenCho: t.daiDienUyQuyenCho,
+    chuThich: t.chuThich,
+    namSinhTrongTen: t.namSinh,
+    ...extra,
+  };
+}
+
+function makeRelatedDon(opts: {
+  rowKey?: string;
+  soHieu?: string;
+  nguoi?: string;
+  ngayNhan?: string;
+  thuTuc?: string;
+  tag?: string;
+  ketQua?: string | null;
+  nguoiNhap?: string;
+}) {
+  const t = chuanHoaTen(opts.nguoi ?? 'Nguyễn Văn A');
+  return {
+    rowKey: opts.rowKey ?? 'rel-1',
+    soHieu: opts.soHieu ?? '09D99900001',
+    nguoiDungDon: {
+      goc: opts.nguoi ?? 'Nguyễn Văn A',
+      hoTenChuanHoa: t.hoTenChuanHoa,
+      khoaSoSanh: t.khoaSoSanh,
+      daiDienUyQuyenCho: t.daiDienUyQuyenCho,
+    },
+    ngayNhan: opts.ngayNhan ? { iso: opts.ngayNhan, raw: opts.ngayNhan } : null,
+    thuTucGiaiQuyet: opts.thuTuc ?? 'Giám đốc thẩm',
+    tag: opts.tag ?? 'Thụ lý mới',
+    ketQuaGiaiQuyetTomTat: opts.ketQua ?? null,
+    nguoiNhap: opts.nguoiNhap ?? 'Cán bộ X',
+  };
+}
+
+function makeCa(opts: {
+  maDon?: string;
+  urlDonId?: string;
+  loaiForm?: 'gdt_tt' | 'khieu_nai_to_cao';
+  thuTuc?: string | null;
+  capXetXu?: string | null;
+  ngayBanAn?: string | null;
+  soBanAn?: string | null;
+  noBanAn?: boolean;
+  hinhThucNhan?: string | null;
+  ngayTiepNhan?: string | null;
+  ngayBuuDien?: string | null;
+  nguoi?: Array<string | NguoiDungDonRecord>;
+  noiDungText?: string | null;
+  lienQuanDon?: any[];
+  xuLy?: any;
+  idDonTrung?: string | null;
+  daXuLy?: boolean;
+  canhBao?: string[];
+} = {}): CaRecord {
+  const nguoiList = (opts.nguoi ?? ['Ông Nguyễn Văn A']).map((n) => (typeof n === 'string' ? makeNguoi(n) : n));
+  return {
+    meta: { docLuc: '2026-11-26T10:00:00.000Z', phienBanBoDoc: 'don-read/2' },
+    don: {
+      loaiForm: opts.loaiForm ?? 'gdt_tt',
+      urlDonId: opts.urlDonId ?? `uuid-gia-${opts.maDon ?? '0001'}`,
+      tieuDe: { maDon: opts.maDon ?? '09D00012345', loaiHinhDon: 'Đơn đề nghị GĐT/TT' },
+      thanhTienTrinh: { daXuLy: opts.daXuLy ?? false },
+      thongTinChung: {
+        hinhThucNhan: opts.hinhThucNhan === undefined ? 'Bưu điện' : opts.hinhThucNhan,
+        ngayTiepNhan: opts.ngayTiepNhan ? { iso: opts.ngayTiepNhan, raw: opts.ngayTiepNhan } : { iso: '2026-01-10', raw: '10/01/2026' },
+        ngayTheoDauBuuDien: opts.ngayBuuDien === null ? null : { iso: opts.ngayBuuDien ?? '2026-01-05', raw: '' },
+        thuTucGiaiQuyet: opts.thuTuc === undefined ? 'Giám đốc thẩm' : opts.thuTuc,
+      },
+      noiDung: {
+        doDai: (opts.noiDungText ?? 'Đề nghị xem xét bản án phúc thẩm').length,
+        co: opts.noiDungText !== null,
+        hashSha256: '0'.repeat(64),
+        text: opts.noiDungText === undefined ? 'Đề nghị xem xét bản án phúc thẩm' : opts.noiDungText,
+      },
+      nguoiDungDon: nguoiList,
+      banAn: opts.noBanAn
+        ? null
+        : {
+            loaiQdBa: 'Bản án',
+            loaiAn: 'Dân sự',
+            soBanAnQd: opts.soBanAn === undefined ? '10/2025/DS-PT' : opts.soBanAn,
+            ngayBanAnQd: opts.ngayBanAn === null ? null : { iso: opts.ngayBanAn ?? '2025-07-21', raw: '' },
+            capXetXu: opts.capXetXu === undefined ? 'Phúc thẩm' : opts.capXetXu,
+            idDonTrung: opts.idDonTrung ?? null,
+          },
+      xuLy: opts.xuLy ?? null,
+      canhBao: opts.canhBao ?? [],
+    },
+    lienQuan: {
+      banAn: [],
+      ketQuaGiaiQuyet: [],
+      don: opts.lienQuanDon ?? [],
+    },
+    canhBao: opts.canhBao ?? [],
+  };
+}
+
+// (1) Cộng năm theo lịch và biên 1/3/5 năm (kể cả 29/02)
+assert.equal(addCalendarYears('2024-02-29', 1), '2025-02-28');
+assert.equal(addCalendarYears('2024-02-29', 3), '2027-02-28');
+assert.equal(addCalendarYears('2024-02-29', 4), '2028-02-29');
+assert.equal(addCalendarYears('2024-02-29', 5), '2029-02-28');
+assert.deepEqual(diffCalendar('2025-07-21', '2026-11-18'), { nam: 1, thang: 3, ngay: 28, mo_ta: '1 năm 3 tháng 28 ngày' });
+
+{
+  const fBien1 = computeFacts(makeCa({ ngayBanAn: '2024-02-29', ngayBuuDien: '2025-02-28' }), params);
+  assert.equal(fBien1.trong_han_1_nam, true);
+  assert.equal(fBien1.qua_1_nam_trong_3_nam, false);
+
+  const fQua1 = computeFacts(makeCa({ ngayBanAn: '2024-02-29', ngayBuuDien: '2025-03-01' }), params);
+  assert.equal(fQua1.trong_han_1_nam, false);
+  assert.equal(fQua1.qua_1_nam_trong_3_nam, true);
+
+  const fBien3 = computeFacts(makeCa({ ngayBanAn: '2024-02-29', ngayBuuDien: '2027-02-28' }), params);
+  assert.equal(fBien3.qua_1_nam_trong_3_nam, true);
+  assert.equal(fBien3.qua_3_nam, false);
+
+  const fQua3 = computeFacts(makeCa({ ngayBanAn: '2024-02-29', ngayBuuDien: '2027-03-01' }), params);
+  assert.equal(fQua3.qua_3_nam, true);
+  assert.equal(fQua3.qua_5_nam, false);
+
+  const fBien5 = computeFacts(makeCa({ ngayBanAn: '2024-02-29', ngayBuuDien: '2029-02-28' }), params);
+  assert.equal(fBien5.qua_5_nam, false);
+
+  const fQua5 = computeFacts(makeCa({ ngayBanAn: '2024-02-29', ngayBuuDien: '2029-03-01' }), params);
+  assert.equal(fQua5.qua_5_nam, true);
+}
+
+// (2) So tên có đại diện ủy quyền (cả hai khóa)
+{
+  const ca = makeCa({
+    nguoi: ['Trần Văn C'],
+    lienQuanDon: [makeRelatedDon({ nguoi: 'Nguyễn Văn A (đại diện theo ủy quyền của bà Trần Văn C)', soHieu: '09D00001' })],
+  });
+  const f = computeFacts(
+    makeCa({ nguoi: ['Nguyễn Văn A (đại diện theo ủy quyền của bà Trần Thị B)'] }),
+    params,
+  );
+  assert.deepEqual(f.nguoi, ['nguyễn văn a', 'trần thị b']);
+  assert.equal(f.co_uy_quyen, true);
+
+  const s = suggest(ca, rules, params);
+  assert.equal(s.huong, 'trung');
+  assert.deepEqual(s.luat_khop, ['R01']);
+}
+
+// (3) Trùng đầy đủ: đơn hiện tại 1 người, đơn thụ lý mới trước có 5 người gồm người đó -> R01
+{
+  const caChuaKq = makeCa({
+    nguoi: ['Bà Trần Thị B'],
+    lienQuanDon: [
+      makeRelatedDon({
+        soHieu: '09D00002',
+        nguoi: 'Nguyễn Văn A, Trần Thị B, Lê Văn C, Phạm Thị D, Hoàng Văn E',
+        ketQua: null,
+      }),
+    ],
+  });
+  const f = computeFacts(caChuaKq, params);
+  assert.ok(f.canh_bao_du_lieu.includes('ten_lien_quan_nhieu_nguoi_chua_xac_minh'));
+  const s1 = suggest(caChuaKq, rules, params);
+  assert.equal(s1.huong, 'trung');
+  assert.equal(s1.chi_tiet, 'chua_co_ket_qua');
+  assert.deepEqual(s1.luat_khop, ['R01']);
+
+  const caCoKq = makeCa({
+    nguoi: ['Bà Trần Thị B'],
+    lienQuanDon: [
+      makeRelatedDon({
+        soHieu: '09D00003',
+        nguoi: 'Nguyễn Văn A; Trần Thị B; Lê Văn C; Phạm Thị D; Hoàng Văn E',
+        ketQua: 'Đã giải quyết',
+      }),
+    ],
+  });
+  const s2 = suggest(caCoKq, rules, params);
+  assert.equal(s2.huong, 'trung');
+  assert.equal(s2.chi_tiet, 'co_ket_qua');
+  assert.deepEqual(s2.luat_khop, ['R01']);
+
+  // R01/R02 với thủ tục xác định khác ("khac") vẫn nhận diện trùng
+  const caThuTucKhac = makeCa({
+    thuTuc: 'Phúc thẩm đặc biệt',
+    nguoi: ['Nguyễn Văn A'],
+    lienQuanDon: [makeRelatedDon({ soHieu: '09D00099', nguoi: 'Nguyễn Văn A', thuTuc: 'Phúc thẩm đặc biệt' })],
+  });
+  assert.equal(suggest(caThuTucKhac, rules, params).huong, 'trung');
+}
+
+// (4) Đơn hiện tại 5 người, đơn trước 1 người trùng 1 -> R02 với nguoi_can_nhap = 4 người còn lại
+{
+  const ca = makeCa({
+    nguoi: ['Nguyễn Văn A', 'Trần Thị B', 'Lê Văn C', 'Phạm Thị D', 'Hoàng Văn E'],
+    lienQuanDon: [makeRelatedDon({ soHieu: '09D00004', nguoi: 'Nguyễn Văn A' })],
+  });
+  const s = suggest(ca, rules, params);
+  assert.equal(s.huong, 'thu_ly_moi');
+  assert.equal(s.chi_tiet, 'trung_tham_phan');
+  assert.deepEqual(s.luat_khop, ['R02']);
+  assert.deepEqual(s.nguoi_can_nhap, ['trần thị b', 'lê văn c', 'phạm thị d', 'hoàng văn e']);
+}
+
+// (5) (A,B) rồi (B,C) -> R02 chỉ C
+{
+  const ca = makeCa({
+    nguoi: ['Trần Thị B', 'Lê Văn C'],
+    lienQuanDon: [makeRelatedDon({ soHieu: '09D00005', nguoi: 'Nguyễn Văn A, Trần Thị B' })],
+  });
+  const s = suggest(ca, rules, params);
+  assert.equal(s.huong, 'thu_ly_moi');
+  assert.equal(s.chi_tiet, 'trung_tham_phan');
+  assert.deepEqual(s.luat_khop, ['R02']);
+  assert.deepEqual(s.nguoi_can_nhap, ['lê văn c']);
+}
+
+// (6) Cùng bản án khác hẳn người -> can_hoi (cung_ban_an_khac_nguoi) + nếu R05 khớp vẫn ghi rõ bị chặn
+{
+  const ca = makeCa({
+    nguoi: ['Đỗ Văn F'],
+    ngayBanAn: '2024-01-10',
+    ngayBuuDien: '2026-01-10',
+    lienQuanDon: [makeRelatedDon({ soHieu: '09D00006', nguoi: 'Nguyễn Văn A' })],
+  });
+  const s = suggest(ca, rules, params);
+  assert.equal(s.huong, 'can_hoi');
+  assert.ok(s.canh_bao_hoi.includes('cung_ban_an_khac_nguoi'));
+  assert.deepEqual(s.luat_khop, ['R05']);
+  assert.ok(s.ly_do.some((l) => /bị chặn bởi cờ.*cung_ban_an_khac_nguoi/.test(l)));
+}
+
+// (7) Quá hạn 1 năm -> R05; quá 3 năm lần đầu -> R06; nộp năm đầu rồi nộp lại >3 năm & <5 năm -> can_hoi; quá 5 năm -> R06
+{
+  const caQua1 = makeCa({ ngayBanAn: '2025-01-10', ngayBuuDien: '2026-06-01' });
+  const s1 = suggest(caQua1, rules, params);
+  assert.equal(s1.huong, 'tra_lai');
+  assert.equal(s1.chi_tiet, 'dieu_327_qua_1_nam');
+  assert.deepEqual(s1.luat_khop, ['R05']);
+
+  const caQua3LanDau = makeCa({ ngayBanAn: '2022-01-10', ngayBuuDien: '2025-06-01' });
+  const s2 = suggest(caQua3LanDau, rules, params);
+  assert.equal(s2.huong, 'tra_lai');
+  assert.equal(s2.chi_tiet, 'dieu_334_het_thoi_han_khang_nghi');
+  assert.deepEqual(s2.luat_khop, ['R06']);
+
+  const caGiaHanConHan = makeCa({
+    nguoi: ['Nguyễn Văn A'],
+    ngayBanAn: '2022-01-10',
+    ngayBuuDien: '2026-06-01',
+    lienQuanDon: [makeRelatedDon({ nguoi: 'Nguyễn Văn A', ngayNhan: '2022-09-01', tag: 'Đã trả lại' })],
+  });
+  const s3 = suggest(caGiaHanConHan, rules, params);
+  assert.equal(s3.facts_tom_tat.da_tung_nop_trong_nam_dau, true);
+  assert.equal(s3.huong, 'can_hoi');
+  assert.deepEqual(s3.luat_khop, []);
+
+  const caGiaHanQua5 = makeCa({
+    nguoi: ['Nguyễn Văn A'],
+    ngayBanAn: '2020-01-10',
+    ngayBuuDien: '2026-06-01',
+    lienQuanDon: [makeRelatedDon({ nguoi: 'Nguyễn Văn A', ngayNhan: '2020-09-01', tag: 'Đã trả lại' })],
+  });
+  const s4 = suggest(caGiaHanQua5, rules, params);
+  assert.equal(s4.huong, 'tra_lai');
+  assert.equal(s4.chi_tiet, 'dieu_334_het_thoi_han_khang_nghi');
+  assert.deepEqual(s4.luat_khop, ['R06']);
+}
+
+// (8) Trùng + quá hạn + thiếu CCCD cá nhân -> chỉ R01 (trùng đè thời hạn & CCCD)
+{
+  const ca = makeCa({
+    nguoi: [makeNguoi('Nguyễn Văn A', { coCccd: false })],
+    ngayBanAn: '2020-01-10',
+    ngayBuuDien: '2026-06-01',
+    lienQuanDon: [makeRelatedDon({ nguoi: 'Nguyễn Văn A', soHieu: '09D00008' })],
+  });
+  const s = suggest(ca, rules, params);
+  assert.equal(s.huong, 'trung');
+  assert.deepEqual(s.luat_khop, ['R01']);
+}
+
+// (9) Tái thẩm quá 10 năm -> R03
+{
+  const ca = makeCa({
+    thuTuc: 'Tái thẩm',
+    ngayBanAn: '2015-01-10',
+    ngayBuuDien: '2026-06-01',
+  });
+  const s = suggest(ca, rules, params);
+  assert.equal(s.huong, 'thu_ly_moi');
+  assert.deepEqual(s.luat_khop, ['R03']);
+}
+
+// (10) Thủ tục "Chưa xác định" / KNTC / BA sơ thẩm / người thiếu tên / Bưu điện thiếu dấu -> can_hoi
+{
+  assert.equal(suggest(makeCa({ thuTuc: 'Chưa xác định' }), rules, params).huong, 'can_hoi');
+  assert.equal(suggest(makeCa({ thuTuc: 'Giám đốc thẩm - Tái thẩm' }), rules, params).huong, 'can_hoi');
+  assert.equal(suggest(makeCa({ loaiForm: 'khieu_nai_to_cao' }), rules, params).huong, 'can_hoi');
+  const sSoTham = suggest(makeCa({ capXetXu: 'Sơ thẩm' }), rules, params);
+  assert.equal(sSoTham.huong, 'can_hoi');
+  assert.ok(sSoTham.canh_bao_hoi.includes('ngay_hieu_luc_chua_ro'));
+  const sThieuTen = suggest(makeCa({ nguoi: [''] }), rules, params);
+  assert.equal(sThieuTen.huong, 'can_hoi');
+  assert.ok(sThieuTen.canh_bao_hoi.includes('nguoi_thieu_ten'));
+  const sThieuBa = suggest(makeCa({ noBanAn: true }), rules, params);
+  assert.equal(sThieuBa.huong, 'can_hoi');
+  assert.ok(sThieuBa.canh_bao_hoi.includes('thieu_ban_an'));
+  const sBuuDienThieuDau = suggest(makeCa({ hinhThucNhan: 'Bưu điện', ngayBuuDien: null, ngayBanAn: '2025-10-01', ngayTiepNhan: '2026-01-10' }), rules, params);
+  assert.equal(sBuuDienThieuDau.huong, 'can_hoi');
+  assert.ok(sBuuDienThieuDau.canh_bao_hoi.includes('ngay_gui_khong_chac_chan'));
+  const sTrungThieuDau = suggest(
+    makeCa({
+      hinhThucNhan: 'Bưu điện',
+      ngayBuuDien: null,
+      nguoi: ['Nguyễn Văn A'],
+      lienQuanDon: [makeRelatedDon({ nguoi: 'Nguyễn Văn A' })],
+    }),
+    rules,
+    params,
+  );
+  assert.equal(sTrungThieuDau.huong, 'trung');
+}
+
+// (11) Hai luật cùng khớp -> can_hoi
+{
+  const extraRule: Rule = {
+    id: 'R_TEST_CONFLICT',
+    huong: 'tra_lai',
+    mo_ta: 'Luật thử xung đột với R04',
+    when: { path: 'trong_han_1_nam', op: 'eq', value: true },
+    bangChung: [],
+    trang_thai: 'nhap',
+  };
+  const s = suggest(makeCa({ ngayBanAn: '2025-07-21', ngayBuuDien: '2026-01-10' }), [...rules, extraRule], params);
+  assert.equal(s.huong, 'can_hoi');
+  assert.deepEqual(s.luat_khop, ['R04', 'R_TEST_CONFLICT']);
+}
+
+// (12) thucTe cho 7 nhãn (T-10b: thu_ly_moi = "Thụ lý mới"; "Đã thụ lý" không idDonTrung = "khac") + ghi đè nhan-xac-nhan
+{
+  assert.equal(thucTe(makeCa({ xuLy: null, daXuLy: false })).nhan, 'chua_xu_ly');
+  assert.equal(thucTe(makeCa({ xuLy: { noiChuyenDen: 'Lưu theo dõi' } })).nhan, 'luu_theo_doi');
+
+  const tTraLai = thucTe(makeCa({ xuLy: { noiChuyenDen: 'Trả lại đơn', lyDoTraLaiDon: 'Hết thời hiệu' } }));
+  assert.equal(tTraLai.nhan, 'tra_lai');
+  assert.equal(tTraLai.chi_tiet, 'Hết thời hiệu');
+
+  assert.equal(thucTe(makeCa({ xuLy: { noiChuyenDen: 'Tòa khác' } })).chi_tiet, 'toa_khac');
+  assert.equal(thucTe(makeCa({ xuLy: { noiChuyenDen: 'Ngoài Tòa án' } })).chi_tiet, 'ngoai_toa_an');
+
+  const tTrungCoKq = thucTe(makeCa({
+    idDonTrung: 'row-trung-1',
+    xuLy: { noiChuyenDen: 'Nội bộ', trangThaiThuLyDon: 'Đã thụ lý' },
+    lienQuanDon: [makeRelatedDon({ rowKey: 'row-trung-1', ketQua: 'QĐ kháng nghị' })],
+  }));
+  assert.equal(tTrungCoKq.nhan, 'trung');
+  assert.equal(tTrungCoKq.chi_tiet, 'co_ket_qua');
+
+  const tTrungChuaKq = thucTe(makeCa({
+    idDonTrung: 'row-trung-2',
+    xuLy: { noiChuyenDen: 'Nội bộ', trangThaiThuLyDon: 'Đã thụ lý' },
+    lienQuanDon: [makeRelatedDon({ rowKey: 'row-trung-2', ketQua: null })],
+  }));
+  assert.equal(tTrungChuaKq.nhan, 'trung');
+  assert.equal(tTrungChuaKq.chi_tiet, 'chua_co_ket_qua');
+
+  assert.equal(thucTe(makeCa({ xuLy: { noiChuyenDen: 'Nội bộ', trangThaiDon: 'Đơn không đủ điều kiện' } })).nhan, 'chua_du_dieu_kien');
+  assert.equal(thucTe(makeCa({ xuLy: { noiChuyenDen: 'Nội bộ', trangThaiDon: 'Đơn đủ điều kiện', trangThaiThuLyDon: 'Thụ lý mới' } })).nhan, 'thu_ly_moi');
+  assert.equal(thucTe(makeCa({ xuLy: { noiChuyenDen: 'Nội bộ', trangThaiDon: 'Đơn đủ điều kiện', trangThaiThuLyDon: 'Đã thụ lý' } })).nhan, 'khac');
+  assert.equal(thucTe(makeCa({ xuLy: { noiChuyenDen: 'Xếp đơn' } })).nhan, 'khac');
+
+  const tOverride = thucTe(
+    makeCa({ maDon: '09D_OVERRIDE', xuLy: { noiChuyenDen: 'Nội bộ', trangThaiThuLyDon: 'Đã thụ lý' }, idDonTrung: 'x' }),
+    { '09D_OVERRIDE': { nhan: 'loai_tru', ly_do: 'Hệ thống đánh dấu trùng nhầm' } },
+  );
+  assert.equal(tOverride.nhan, 'loai_tru');
+  assert.equal(tOverride.xac_nhan_boi_phong, true);
+}
+
+// (13) Validate luật/tham số/nhãn xác nhận + gộp file user override
+{
+  const errRules = validateRules([
+    { id: 'R_BAD_OP', huong: 'trung', mo_ta: 'Lỗi toán tử', trang_thai: 'nhap', when: { path: 'co_ban_an', op: 'sai_op', value: true } },
+    { id: 'R_BAD_OP', huong: 'sai_huong', mo_ta: 'Trùng id', trang_thai: 'nhap', when: { all: [] } },
+  ]);
+  assert.ok(errRules.some((e) => e.includes('R_BAD_OP') && e.includes('op')));
+  assert.ok(errRules.some((e) => e.includes('R_BAD_OP') && e.includes('trùng')));
+  assert.ok(errRules.some((e) => e.includes('R_BAD_OP') && e.includes('all')));
+
+  const errParams = validateParams({ thoiHan: { namDeNghi: 5, namKhangNghi: 3, namKhangNghiGiaHan: 1 } });
+  assert.ok(errParams.length >= 2);
+
+  const errNhan = validateNhanXacNhan({ '09D001': { nhan: 'sai_nhan', ly_do: '' } });
+  assert.ok(errNhan.some((e) => e.includes('09D001') && e.includes('không hợp lệ')));
+  assert.ok(errNhan.some((e) => e.includes('09D001') && e.includes('ly_do')));
+
+  const mauNhan = JSON.parse(fs.readFileSync(path.resolve(import.meta.dirname, '..', 'rules', 'nhan-xac-nhan.mau.json'), 'utf8'));
+  assert.deepEqual(validateNhanXacNhan(mauNhan), []);
+
+  assert.throws(() => evalWhen({ path: 'co_ban_an', op: 'bogus' as any, value: true }, {}, 'R99'), /R99/);
+
+  const tmpMerge = fs.mkdtempSync(path.join(os.tmpdir(), 'vision-rules-merge-'));
+  try {
+    const userParams = path.join(tmpMerge, 'params.user.json');
+    const userRules = path.join(tmpMerge, 'rules.user.json');
+    const nhanFile = path.join(tmpMerge, 'nhan-xac-nhan.json');
+    fs.writeFileSync(userParams, JSON.stringify({ donViTheoLoaiAn: { muc: { 'Hành chính': 'Vụ Hành chính thử' } } }));
+    fs.writeFileSync(userRules, JSON.stringify([
+      {
+        id: 'R03',
+        huong: 'thu_ly_moi',
+        mo_ta: 'R03 đã sửa bởi người dùng',
+        when: { path: 'thu_tuc', op: 'eq', value: 'tai_tham' },
+        bangChung: ['09D00001'],
+        trang_thai: 'da_duyet',
+      },
+    ]));
+    fs.writeFileSync(nhanFile, JSON.stringify({ '09D00001': { nhan: 'loai_tru', ly_do: 'Test' } }));
+
+    const mergedParams = loadParams({ userParamsPath: userParams });
+    assert.equal(mergedParams.donViTheoLoaiAn.muc['Hành chính'], 'Vụ Hành chính thử');
+    assert.equal(mergedParams.donViTheoLoaiAn.muc['Hình sự'], 'Vụ Giám đốc kiểm tra về hình sự');
+
+    const mergedRules = loadRules({ userRulesPath: userRules });
+    const r03 = mergedRules.rules.find((r) => r.id === 'R03');
+    assert.equal(r03?.trang_thai, 'da_duyet');
+    assert.equal(r03?.mo_ta, 'R03 đã sửa bởi người dùng');
+    assert.equal(mergedRules.phien_ban_luat, 'rules/2+user');
+
+    assert.equal(loadNhanXacNhan(nhanFile)['09D00001'].nhan, 'loai_tru');
+  } finally {
+    fs.rmSync(tmpMerge, { recursive: true, force: true });
+  }
+}
+
+// (T-10b 2.6) Các ca đặc trưng mới: CCCD cá nhân/tổ chức, R07, R08 VKS, ủy quyền, tổ chức trùng, khối trống
+{
+  // Tổ chức không cần CCCD + có cờ nguoi_gui_la_to_chuc -> can_hoi (không tự thụ lý, không R07)
+  const caToChuc = makeCa({
+    nguoi: [makeNguoi('Công ty TNHH Mẫu A', { loaiDoiTuong: 'Doanh nghiệp, tổ chức', coCccd: false })],
+  });
+  const fTc = computeFacts(caToChuc, params);
+  assert.equal(fTc.thieu_cccd_ca_nhan, false);
+  assert.equal(fTc.nguoi_gui_la_to_chuc, true);
+  const sTc = suggest(caToChuc, rules, params);
+  assert.equal(sTc.huong, 'can_hoi');
+  assert.ok(sTc.canh_bao_hoi.includes('nguoi_gui_la_to_chuc'));
+
+  // Tổ chức có đơn liên quan trùng (R01 khớp điều kiện nhưng bị chặn bởi cờ nguoi_gui_la_to_chuc)
+  const caToChucTrung = makeCa({
+    nguoi: [makeNguoi('Báo Mẫu X', { loaiDoiTuong: 'Cơ quan nhà nước', coCccd: false, cacOCoGiaTri: ['phapNhan_tenFullVi'] })],
+    lienQuanDon: [makeRelatedDon({ nguoi: 'Báo Mẫu X', soHieu: '09D00088' })],
+  });
+  const sTcTrung = suggest(caToChucTrung, rules, params);
+  assert.equal(sTcTrung.huong, 'can_hoi');
+  assert.deepEqual(sTcTrung.luat_khop, ['R01']);
+  assert.ok(sTcTrung.ly_do.some((l) => /bị chặn bởi cờ: nguoi_gui_la_to_chuc/.test(l)));
+
+  // 4 cá nhân thiếu CCCD -> R07 (chua_du_dieu_kien, thieu_cccd)
+  const ca4ThieuCccd = makeCa({
+    nguoi: [
+      makeNguoi('Nguyễn Văn A', { coCccd: false }),
+      makeNguoi('Trần Thị B', { coCccd: false }),
+      makeNguoi('Lê Văn C', { coCccd: false }),
+      makeNguoi('Phạm Thị D', { coCccd: false }),
+    ],
+  });
+  const sR07 = suggest(ca4ThieuCccd, rules, params);
+  assert.equal(sR07.huong, 'chua_du_dieu_kien');
+  assert.equal(sR07.chi_tiet, 'thieu_cccd');
+  assert.deepEqual(sR07.luat_khop, ['R07']);
+
+  // Nội dung "Kính gửi Viện kiểm sát nhân dân tối cao" -> R08, R04 không khớp
+  const caVks = makeCa({
+    noiDungText: 'CỘNG HÒA XÃ HỘI CHỦ NGHĨA VIỆT NAM\nKính gửi: Viện kiểm sát nhân dân tối cao\nĐề nghị xem xét...',
+    ngayBanAn: '2025-10-01',
+    ngayBuuDien: '2026-01-15',
+  });
+  const sR08 = suggest(caVks, rules, params);
+  assert.equal(sR08.huong, 'chuyen_ngoai');
+  assert.equal(sR08.chi_tiet, 'ngoai_toa_an');
+  assert.deepEqual(sR08.luat_khop, ['R08']);
+
+  // Khi không có noiDung.text -> noi_dung_gui_vks = null + cờ noi_dung_chua_co_text KHÔNG chặn R04
+  const caKhongText = makeCa({
+    noiDungText: null,
+    ngayBanAn: '2025-10-01',
+    ngayBuuDien: '2026-01-15',
+  });
+  const sKhongText = suggest(caKhongText, rules, params);
+  assert.equal(sKhongText.facts_tom_tat.noi_dung_gui_vks, null);
+  assert.ok(sKhongText.canh_bao_hoi.includes('noi_dung_chua_co_text'));
+  assert.equal(sKhongText.huong, 'thu_ly_moi');
+  assert.deepEqual(sKhongText.luat_khop, ['R04']);
+
+  // Có ủy quyền (qua daiDienUyQuyenCho hoặc tuCach) -> can_hoi đối với R04/R07
+  const caUyQuyen = makeCa({
+    nguoi: [makeNguoi('Nguyễn Văn A (đại diện theo ủy quyền của bà Trần Thị B)', { coCccd: false })],
+  });
+  const sUq = suggest(caUyQuyen, rules, params);
+  assert.equal(sUq.huong, 'can_hoi');
+  assert.ok(sUq.canh_bao_hoi.includes('co_uy_quyen'));
+
+  const caTuCachUq = makeCa({
+    nguoi: [makeNguoi('Nguyễn Văn A', { tuCach: 'Người đại diện theo ủy quyền', coCccd: true })],
+  });
+  assert.equal(suggest(caTuCachUq, rules, params).huong, 'can_hoi');
+
+  // Khối người đứng đơn không đọc được (nguon = 'nguoiGuiDon') -> không kết luận CCCD, trả can_hoi
+  const caKhoiTrong = makeCa({
+    nguoi: [makeNguoi('Nguyễn Văn A', { loaiDoiTuong: null, coCccd: false, nguon: 'nguoiGuiDon' })],
+    canhBao: ['khối người đứng đơn trống/không đọc được'],
+  });
+  const fKt = computeFacts(caKhoiTrong, params);
+  assert.equal(fKt.nguoi_dung_don_khong_doc_duoc, true);
+  assert.equal(fKt.thieu_cccd_ca_nhan, false);
+  const sKt = suggest(caKhoiTrong, rules, params);
+  assert.equal(sKt.huong, 'can_hoi');
+  assert.ok(sKt.canh_bao_hoi.includes('nguoi_dung_don_khong_doc_duoc'));
+  assert.ok(sKt.ly_do.some((l) => /CCCD|trống\/không đọc được/i.test(l)));
+}
+
+// (T-10b 4b) Backtest gộp nhiều thư mục theo urlDonId + nhan-xac-nhan + độ chính xác theo luật + cảnh báo mẫu nhỏ + không lộ tên & nội dung đơn
+{
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'vision backtest t10b '));
+  const dir1 = path.join(tmpRoot, 'ca moi');
+  const dir2 = path.join(tmpRoot, 'ca dang xu ly');
+  const outDir = path.join(tmpRoot, 'bao cao ra');
+  const nhanPath = path.join(tmpRoot, 'nhan-xac-nhan.json');
+  fs.mkdirSync(dir1, { recursive: true });
+  fs.mkdirSync(dir2, { recursive: true });
+
+  const sampleNames = ['Nguyễn Văn A', 'Trần Thị B', 'Lê Văn C', 'Phạm Thị D', 'Hoàng Văn E', 'Đỗ Văn F'];
+  const secretContent = 'NOI-DUNG-DON-BI-MAT-KHONG-DUOC-IN-RA-BAO-CAO-999';
+
+  const dir1Cases: Record<string, CaRecord | string> = {
+    '01-thu-ly-moi.json': makeCa({
+      maDon: '09D10000001',
+      urlDonId: 'u-01',
+      nguoi: ['Nguyễn Văn A'],
+      ngayBanAn: '2025-10-01',
+      ngayBuuDien: '2026-01-15',
+      xuLy: { noiChuyenDen: 'Nội bộ', trangThaiDon: 'Đơn đủ điều kiện', trangThaiThuLyDon: 'Thụ lý mới' },
+    }),
+    '02-trung-co-kq.json': makeCa({
+      maDon: '09D10000002',
+      urlDonId: 'u-02',
+      nguoi: ['Trần Thị B'],
+      idDonTrung: 'row-kq-1',
+      lienQuanDon: [makeRelatedDon({ rowKey: 'row-kq-1', nguoi: 'Trần Thị B', ketQua: 'Quyết định kháng nghị' })],
+      xuLy: { noiChuyenDen: 'Nội bộ', trangThaiThuLyDon: 'Đã thụ lý' },
+    }),
+    '03-tra-lai-qua-1-nam.json': makeCa({
+      maDon: '09D10000003',
+      urlDonId: 'u-03',
+      nguoi: ['Phạm Thị D'],
+      ngayBanAn: '2024-06-01',
+      ngayBuuDien: '2026-01-10',
+      xuLy: { noiChuyenDen: 'Trả lại đơn', lyDoTraLaiDon: 'Hết thời hạn đề nghị' },
+    }),
+    '04-chua-du-cccd.json': makeCa({
+      maDon: '09D10000004',
+      urlDonId: 'u-04',
+      nguoi: [makeNguoi('Hoàng Văn E', { coCccd: false })],
+      xuLy: { noiChuyenDen: 'Nội bộ', trangThaiDon: 'Đơn không đủ điều kiện' },
+    }),
+    '05-chuyen-ngoai-vks.json': makeCa({
+      maDon: '09D10000005',
+      urlDonId: 'u-05',
+      nguoi: ['Lê Văn C'],
+      noiDungText: `Kính gửi Viện kiểm sát nhân dân tối cao\n${secretContent}`,
+      xuLy: { noiChuyenDen: 'Ngoài Tòa án' },
+    }),
+    '06-loai-tru.json': makeCa({
+      maDon: '09D10000006',
+      urlDonId: 'u-06',
+      nguoi: ['Đỗ Văn F'],
+      idDonTrung: 'row-loi',
+      xuLy: { noiChuyenDen: 'Nội bộ', trangThaiThuLyDon: 'Đã thụ lý' },
+    }),
+    '07-hong.json': '{ json hong',
+  };
+
+  const dir2Cases: Record<string, CaRecord> = {
+    // Trùng urlDonId u-01 với dir1 -> phải bỏ qua không đếm trùng
+    'dup-01.json': makeCa({
+      maDon: '09D10000001',
+      urlDonId: 'u-01',
+      nguoi: ['Nguyễn Văn A'],
+      ngayBanAn: '2025-10-01',
+      ngayBuuDien: '2026-01-15',
+      xuLy: { noiChuyenDen: 'Nội bộ', trangThaiDon: 'Đơn đủ điều kiện', trangThaiThuLyDon: 'Thụ lý mới' },
+    }),
+    '08-dung-cho-can-hoi.json': makeCa({
+      maDon: '09D10000008',
+      urlDonId: 'u-08',
+      nguoi: ['Nguyễn Văn A'],
+      capXetXu: 'Sơ thẩm',
+      xuLy: { noiChuyenDen: 'Lưu theo dõi' },
+    }),
+    '09-lech-r04.json': makeCa({
+      maDon: '09D10000009',
+      urlDonId: 'u-09',
+      nguoi: ['Trần Thị B'],
+      ngayBanAn: '2025-10-01',
+      ngayBuuDien: '2026-01-15',
+      xuLy: { noiChuyenDen: 'Lưu theo dõi' },
+    }),
+    '10-bo-sot-so-tham.json': makeCa({
+      maDon: '09D10000010',
+      urlDonId: 'u-10',
+      nguoi: ['Lê Văn C'],
+      capXetXu: 'Sơ thẩm',
+      xuLy: { noiChuyenDen: 'Trả lại đơn', lyDoTraLaiDon: 'Hết thời hiệu' },
+    }),
+    '11-chua-xu-ly.json': makeCa({
+      maDon: '09D10000011',
+      urlDonId: 'u-11',
+      nguoi: ['Đỗ Văn F'],
+      xuLy: null,
+      daXuLy: false,
+    }),
+  };
+
+  for (const [name, content] of Object.entries(dir1Cases)) {
+    fs.writeFileSync(path.join(dir1, name), typeof content === 'string' ? content : JSON.stringify(content, null, 2), 'utf8');
+  }
+  for (const [name, content] of Object.entries(dir2Cases)) {
+    fs.writeFileSync(path.join(dir2, name), JSON.stringify(content, null, 2), 'utf8');
+  }
+  fs.writeFileSync(nhanPath, JSON.stringify({
+    '09D10000006': { nhan: 'loai_tru', ly_do: 'Hệ thống tự đánh dấu trùng nhầm' },
+  }), 'utf8');
+
+  try {
+    // Kiểm tra CLI gộp 2 thư mục (có khoảng trắng)
+    execFileSync(process.execPath, ['--import', 'tsx', 'src/rules/backtest-cli.ts', dir1, dir2, '--ra', outDir], {
+      cwd: path.resolve(import.meta.dirname, '..'),
+      stdio: 'pipe',
+    });
+
+    const { report, reportText } = runBacktest({
+      casesDirs: [dir1, dir2],
+      outDir,
+      rulesLoadOpts: { nhanXacNhanPath: nhanPath },
+    });
+
+    assert.equal(report.tom_tat.tong_file_json, 12);
+    assert.equal(report.tom_tat.so_file_hong, 1);
+    assert.equal(report.tom_tat.so_trung_lap_url_don_id, 1);
+    assert.equal(report.tom_tat.so_chua_xu_ly, 1);
+    assert.equal(report.tom_tat.so_loai_tru, 1);
+    assert.equal(report.tom_tat.tong_ca_doi_chieu, 8);
+    assert.equal(report.tom_tat.khop, 5); // thu_ly_moi, trung, tra_lai, chua_du_dieu_kien, chuyen_ngoai
+    assert.equal(report.tom_tat.dung_cho_can_hoi, 1); // 08-dung-cho-can-hoi
+    assert.equal(report.tom_tat.lech, 1); // 09-lech-r04
+    assert.equal(report.tom_tat.bo_sot, 1); // 10-bo-sot-so-tham
+
+    // Độ chính xác theo từng luật
+    const r04Stat = report.do_chinh_xac_theo_luat.find((r) => r.id === 'R04')!;
+    assert.equal(r04Stat.so_ca_khop, 2);
+    assert.equal(r04Stat.so_dung_huong, 1);
+    assert.equal(r04Stat.so_sai, 1);
+    assert.deepEqual(r04Stat.ma_don_sai, ['09D10000009']);
+
+    assert.ok(reportText.includes('ĐỘ CHÍNH XÁC THEO TỪNG LUẬT'));
+    assert.ok(reportText.includes('mẫu quá nhỏ, chưa kết luận'));
+    assert.ok(reportText.includes('nhãn do Phong xác nhận'));
+
+    const rawKq = fs.readFileSync(path.join(outDir, 'ketqua.json'), 'utf8');
+    assert.ok(!reportText.includes(secretContent) && !rawKq.includes(secretContent), 'báo cáo không được chứa nội dung đơn');
+    for (const fullName of sampleNames) {
+      assert.ok(!reportText.includes(fullName) && !reportText.includes(fullName.toLowerCase()), `bao-cao.txt bị lọt họ tên: ${fullName}`);
+      assert.ok(!rawKq.includes(fullName) && !rawKq.includes(fullName.toLowerCase()), `ketqua.json bị lọt họ tên: ${fullName}`);
+    }
+  } finally {
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+}
+
+console.log(`[UNIT] rules (${phien_ban_luat}): tất cả ca kiểm thử bộ luật & backtest đạt.`);

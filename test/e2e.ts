@@ -432,7 +432,7 @@ const ROOT = mock.base.replace(/qla\/$/, '');
 const ctl = async (route: string) => { await fetch(ROOT + route.replace(/^\//, '')); };
 const clicksNow = async (): Promise<Array<{ text: string; aria: string; modal: boolean }>> => (await fetch(ROOT + '__clicks')).json();
 const resetMockEdit = async () => {
-  for (const r of ['__clicks_reset', '__leave_modal?value=0', '__err_popup?value=0', '__no_back_button?value=0', '__no_history?value=0', '__edit_fixture?value=trung', '__edit_expire?value=0', '__edit_fail?n=0', '__edit_toast?text=', '__blank_after_edit?value=0']) await ctl(r);
+  for (const r of ['__clicks_reset', '__leave_modal?value=0', '__err_popup?value=0', '__err_popup_on_load?value=0', '__edit_missing?uuids=', '__no_back_button?value=0', '__no_history?value=0', '__edit_fixture?value=trung', '__edit_expire?value=0', '__edit_fail?n=0', '__edit_toast?text=', '__blank_after_edit?value=0']) await ctl(r);
   mock.setHideMenu('none'); mock.resetListScenario();
 };
 const DON_PRE = [
@@ -452,7 +452,10 @@ const openedKey = (m: number) => since(m).map((e) => /Đã mở đơn ([\w-]+)\.
 
 async function withPage<T>(fn: (page: import('playwright').Page) => Promise<T>): Promise<T> {
   const { chromium } = await import('playwright');
-  const browser = await chromium.launch({ executablePath: process.env.QLTA_BROWSER_PATH || undefined });
+  const browser = await chromium.launch({
+    executablePath: process.env.QLTA_BROWSER_PATH || undefined,
+    channel: process.env.QLTA_BROWSER_PATH ? undefined : (process.env.QLTA_TEST_CHANNEL || undefined),
+  });
   try {
     const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
     await page.goto(mock.base);
@@ -671,7 +674,10 @@ if (include('don_open')) {
 
 async function fixturePage<T>(name: 'trung' | 'tra-lai', fn: (page: import('playwright').Page) => Promise<T>, mutate?: (page: import('playwright').Page) => Promise<void>): Promise<T> {
   const { chromium } = await import('playwright');
-  const browser = await chromium.launch({ executablePath: process.env.QLTA_BROWSER_PATH || undefined });
+  const browser = await chromium.launch({
+    executablePath: process.env.QLTA_BROWSER_PATH || undefined,
+    channel: process.env.QLTA_BROWSER_PATH ? undefined : (process.env.QLTA_TEST_CHANNEL || undefined),
+  });
   try {
     const page = await browser.newPage();
     await page.setContent(fs.readFileSync(path.join(import.meta.dirname, 'fixtures', `edit-don-${name}.html`), 'utf8'));
@@ -702,13 +708,14 @@ if (include('don_read')) {
   assert.equal(t.loaiForm, 'khieu_nai_to_cao'); assert.equal(t.khieuNai.loaiDonKNTC.value, 'DON_KHIEUNAI'); assert.equal(t.khieuNai.lanGiaiQuyetKhieuNai.value, '2');
   assert.equal(t.xuLy.noiChuyenDen, 'Trả lại đơn'); assert.equal(t.xuLy.lyDoTraLaiDon, 'Trả lại khiếu nại cuối cùng (lần 2)'); assert.match(t.thanhTienTrinh.tomTatKetQuaDaLuu, /Trả lại đơn/);
   ok('don_read b: fixture khiếu nại tố cáo đọc đúng, nhận ra Trả lại đơn');
-  // c. không lộ nội dung đơn / số điện thoại
+  // c. lưu noiDung.text vào hồ sơ cục bộ, không lộ số điện thoại và không rò nội dung ra ngoài hồ sơ
   const MARK = 'NOIDUNGBIMAT-XYZ-123';
   const withMarker = await fixturePage('tra-lai', async (pg) => parseDon(await dumpPage(pg)), async (pg) => { await pg.evaluate((m) => { (document.getElementById('thongTinChiTietDon_noiDung') as HTMLTextAreaElement).value = m; }, MARK); });
   const json = JSON.stringify(withMarker.don);
-  assert.ok(!json.includes(MARK), 'nội dung đơn không được nằm trong kết quả'); assert.ok(!json.includes('0900'), 'số điện thoại không được nằm trong kết quả');
+  assert.equal(withMarker.don.noiDung.text, MARK);
+  assert.ok(!json.includes('0900'), 'số điện thoại không được nằm trong kết quả');
   assert.equal(withMarker.don.noiDung.doDai, MARK.length); assert.match(withMarker.don.noiDung.hashSha256, /^[0-9a-f]{64}$/);
-  ok('don_read c: nội dung đơn và số điện thoại không nằm trong kết quả (chỉ độ dài/hash)');
+  ok('don_read c: lưu noiDung.text kèm độ dài/hash (chỉ ở hồ sơ cục bộ), không lộ số điện thoại');
   // d. thiếu trường
   const thieu = await fixturePage('trung', async (pg) => parseDon(await dumpPage(pg)), async (pg) => { await pg.evaluate(() => document.getElementById('thongTinBanAn_soBanAnQd')?.closest('.ant-form-item')?.remove()); });
   assert.equal(thieu.don.banAn.soBanAnQd, null); assert.ok(thieu.don.canhBao.some((x: string) => /thongTinBanAn_soBanAnQd/.test(x))); assert.equal(thieu.don.banAn.capXetXu, 'Phúc thẩm');
@@ -720,6 +727,22 @@ if (include('don_read')) {
   // g. chuanHoaTen (đủ ca nằm ở test/ten.unit.ts); kiểm nhanh cầu nối
   assert.equal(chuanHoaTen('Ông Nguyễn Bà Hà').hoTenChuanHoa, 'Nguyễn Bà Hà');
   ok('don_read g: chuanHoaTen không cắt nhầm chữ "Bà" trong tên');
+  // h. khối người đứng đơn trống -> dự phòng nguoiGuiDon + lưu nguoiLienQuanIds + cảnh báo
+  const trongNguoi = await fixturePage('trung', async (pg) => parseDon(await dumpPage(pg)), async (pg) => {
+    await pg.evaluate(() => {
+      document.querySelectorAll('[id^="nguoiLienQuan_dsNguoiDungDon_"]').forEach((el) => { (el as HTMLInputElement).value = ''; });
+      const extra = document.createElement('input');
+      extra.id = 'nguoiLienQuan_khac_tenMau';
+      extra.value = 'BI-MAT-KHONG-GHI-GIA-TRI';
+      document.querySelector('.don-edit-page')?.appendChild(extra);
+    });
+  });
+  assert.equal(trongNguoi.outcome, 'ok');
+  assert.equal(trongNguoi.don.nguoiDungDon[0].nguon, 'nguoiGuiDon');
+  assert.ok(trongNguoi.don.canhBao.includes('khối người đứng đơn trống/không đọc được'));
+  assert.ok(Array.isArray(trongNguoi.don.nguoiLienQuanIds) && trongNguoi.don.nguoiLienQuanIds.includes('nguoiLienQuan_khac_tenMau'));
+  assert.ok(!JSON.stringify(trongNguoi.don).includes('BI-MAT-KHONG-GHI-GIA-TRI'), 'nguoiLienQuanIds chỉ ghi mã ô, không ghi giá trị');
+  ok('don_read h: khối người đứng đơn trống → dự phòng nguoiGuiDon, ghi mã ô nguoiLienQuan_ và cảnh báo');
 }
 
 if (include('don_related')) {
@@ -804,6 +827,131 @@ if (include('m2a_flow')) {
     assert.equal(readRecords(st.last?.runId ?? st.runId ?? '').length, 0);
     assert.ok(has(m, (e) => /readOnlyGuard/.test(e.msg)));
     ok('m2a_flow d: tắt readOnlyGuard → flow từ chối chạy, không có hồ sơ');
+  }
+  // e. m2a-lam-moi-ca: làm mới ca cũ theo UUID trực tiếp
+  {
+    const { listFlows, seedFlows } = await import('../src/flows');
+    seedFlows();
+    assert.ok(listFlows().some((f) => f.id === 'm2a-lam-moi-ca' && f.valid), 'm2a-lam-moi-ca phải có mặt trong danh sách quy trình giao diện');
+    const resetCases = () => { fs.rmSync(dirs.cases, { recursive: true, force: true }); fs.mkdirSync(dirs.cases, { recursive: true }); };
+    const u1 = '11111111-1111-4111-8111-111111111101';
+    const u2 = '11111111-1111-4111-8111-111111111102';
+    const u3 = '11111111-1111-4111-8111-111111111103';
+    const u4 = '11111111-1111-4111-8111-111111111104'; // ca mới sẵn (don-read/2 + có text)
+    const oldCase = (id: string, ma: string, tab: string) => ({
+      meta: { docLuc: '2026-11-20T00:00:00.000Z', phienBanBoDoc: 'don-read/1' },
+      don: { urlDonId: id, tieuDe: { maDon: ma }, noiDung: { doDai: 10, co: true, hashSha256: 'a'.repeat(64) } },
+      soCa: { tab, laySauTuRun: 'run-cu-01', ghiChuGoc: 'giữ nguyên' },
+    });
+
+    // (a) + (f) + (g) + (h): 3 ca cũ + 1 ca mới sẵn + 1 file hỏng; làm mới xong có noiDung.text, _cu không bị ghi đè lần 2, không bấm Lưu/Xóa/Sửa/Xem, không lộ tên/nội dung
+    resetCases();
+    for (const [id, ma, tab] of [[u1, '98901', 'da-xu-ly'], [u2, '98902', 'dang-xu-ly'], [u3, '98903', 'da-xu-ly']] as const) {
+      fs.writeFileSync(path.join(dirs.cases, `${id}.json`), JSON.stringify(oldCase(id, ma, tab), null, 2));
+    }
+    fs.writeFileSync(path.join(dirs.cases, `${u4}.json`), JSON.stringify({
+      meta: { docLuc: '2026-11-26T00:00:00.000Z', phienBanBoDoc: 'don-read/2' },
+      don: { urlDonId: u4, tieuDe: { maDon: '98904' }, noiDung: { doDai: 8, co: true, hashSha256: 'b'.repeat(64), text: 'đã mới' } },
+      soCa: { tab: 'da-xu-ly', laySauTuRun: 'run-moi-san' },
+    }, null, 2));
+    fs.writeFileSync(path.join(dirs.cases, 'hong.json'), '{ json hong');
+
+    await resetMockEdit();
+    await ctl('__clicks_reset');
+    let m = mark();
+    let st = await runFlow('m2a-lam-moi-ca');
+    assert.equal(st.last?.status, 'ok', JSON.stringify(st.last));
+    const logText = since(m).map((e) => e.msg).join('\n');
+    assert.ok(logText.includes('Có 4 ca; chọn 3 ca cần làm mới.'), `Phải bỏ qua ca mới ${u4} và cảnh báo file hỏng: ${logText}`);
+    for (const id of [u1, u2, u3]) {
+      const updated = JSON.parse(fs.readFileSync(path.join(dirs.cases, `${id}.json`), 'utf8'));
+      const backup = JSON.parse(fs.readFileSync(path.join(dirs.cases, '_cu', `${id}.json`), 'utf8'));
+      assert.equal(updated.meta.phienBanBoDoc, 'don-read/2');
+      assert.equal(updated.don.noiDung.text, '[nội dung đơn đã bỏ]');
+      assert.equal(updated.soCa.tab, id === u2 ? 'dang-xu-ly' : 'da-xu-ly');
+      assert.equal(updated.soCa.ghiChuGoc, 'giữ nguyên');
+      assert.ok(updated.soCa.lamMoiLuc);
+      assert.equal(updated.soCa.laySauTuRun, st.last!.runId);
+      assert.equal(backup.meta.phienBanBoDoc, 'don-read/1');
+      assert.equal(backup.don.noiDung.text, undefined);
+    }
+    const u4After = JSON.parse(fs.readFileSync(path.join(dirs.cases, `${u4}.json`), 'utf8'));
+    assert.equal(u4After.soCa.laySauTuRun, 'run-moi-san', 'ca đã có phiên bản mới + text không bị ghi đè');
+    assert.ok(!fs.existsSync(path.join(dirs.cases, '_cu', `${u4}.json`)));
+    // Chạy lại với chiCaCu=false (flow tùy chỉnh) không ghi đè bản sao lưu _cu cũ
+    saveFlowText('m2a-lam-moi-ca-tat-ca', JSON.stringify({
+      id: 'm2a-lam-moi-ca-tat-ca', name: 'Test chiCaCu false',
+      steps: [
+        { id: 'dn', action: 'login', next: { ok: 'lk' } },
+        { id: 'lk', action: 'liet_ke_ca_da_luu', params: { chiCaCu: false, max: 1 }, next: { ok: 'md' } },
+        { id: 'md', action: 'foreach', params: { over: 'rows', as: 'item', keyOf: 'rowKey', max: 1, steps: ['mo', 'doc', 'lq', 'luu'] }, next: { ok: null } },
+        { id: 'mo', action: 'open_don_url' }, { id: 'doc', action: 'read_don' }, { id: 'lq', action: 'read_related' },
+        { id: 'luu', action: 'luu_ho_so', params: { soCa: true, ghiDe: true } },
+      ],
+    }));
+    const stRe = await runFlow('m2a-lam-moi-ca-tat-ca');
+    assert.equal(stRe.last?.status, 'ok');
+    assert.equal(JSON.parse(fs.readFileSync(path.join(dirs.cases, '_cu', `${u1}.json`), 'utf8')).meta.phienBanBoDoc, 'don-read/1', 'bản sao lưu _cu lần đầu không bị ghi đè');
+
+    const clicks = await clicksNow();
+    assert.equal(clicks.filter((x) => /Lưu|Xóa|Sửa|Xem|Chọn làm đơn trùng|Hủy trùng|Lấy thông tin|Chuyển cho/.test(x.text + x.aria)).length, 0, 'không được bấm nút ghi hoặc Xem');
+    const sum = JSON.parse(fs.readFileSync(path.join(runDir(st.last!.runId), 'don-summary.json'), 'utf8'));
+    for (const secret of ['Lê Văn Mẫu A', 'Khu phố Xóm Mẫu', '0900.000.000', 'Trần Văn Giả Hai', '[nội dung đơn đã bỏ]']) {
+      assert.ok(!logText.includes(secret) && !JSON.stringify(sum).includes(secret), `lộ dữ liệu nhạy cảm: ${secret}`);
+    }
+    ok('m2a_flow e1: làm mới 3 ca cũ thành công, sao lưu _cu không ghi đè, giữ soCa gốc, bỏ qua ca mới, không bấm nút cấm, không lộ tên/nội dung');
+
+    // (b) một uuid không tồn tại -> skipped_error, hai ca còn lại vẫn làm mới
+    resetCases();
+    for (const [id, ma] of [[u1, '98901'], [u2, '98902'], [u3, '98903']] as const) {
+      fs.writeFileSync(path.join(dirs.cases, `${id}.json`), JSON.stringify(oldCase(id, ma, 'da-xu-ly'), null, 2));
+    }
+    await resetMockEdit();
+    await ctl(`__edit_missing?uuids=${u2}`);
+    st = await runFlow('m2a-lam-moi-ca');
+    assert.equal(st.last?.status, 'ok', JSON.stringify(st.last));
+    const itemsMissing = JSON.parse(fs.readFileSync(path.join(runDir(st.last!.runId), 'items.json'), 'utf8'));
+    assert.equal(itemsMissing.filter((x: any) => x.status === 'skipped_error').length, 1);
+    assert.equal(itemsMissing.filter((x: any) => x.status === 'ok').length, 2);
+    assert.equal(JSON.parse(fs.readFileSync(path.join(dirs.cases, `${u2}.json`), 'utf8')).meta.phienBanBoDoc, 'don-read/1', 'ca lỗi không bị ghi đè');
+    assert.equal(JSON.parse(fs.readFileSync(path.join(dirs.cases, `${u1}.json`), 'utf8')).meta.phienBanBoDoc, 'don-read/2');
+    assert.equal(JSON.parse(fs.readFileSync(path.join(dirs.cases, `${u3}.json`), 'utf8')).meta.phienBanBoDoc, 'don-read/2');
+    ok('m2a_flow e2: UUID không tồn tại → skipped_error không ghi đè, 2 ca còn lại làm mới bình thường');
+
+    // (c) + (d) hết phiên giữa chừng + popup "Hệ thống vừa gặp lỗi" -> đăng nhập lại & bấm đúng "Bỏ qua"
+    resetCases();
+    for (const [id, ma] of [[u1, '98901'], [u2, '98902'], [u3, '98903']] as const) {
+      fs.writeFileSync(path.join(dirs.cases, `${id}.json`), JSON.stringify(oldCase(id, ma, 'da-xu-ly'), null, 2));
+    }
+    await resetMockEdit();
+    await ctl('__clicks_reset');
+    await ctl('__edit_expire?value=1');
+    await ctl('__err_popup_on_load?value=1');
+    const loginsBefore = mock.stats.logins;
+    st = await runFlow('m2a-lam-moi-ca');
+    assert.equal(st.last?.status, 'ok', JSON.stringify(st.last));
+    assert.ok(mock.stats.logins > loginsBefore, 'hết phiên khi làm mới ca phải đăng nhập lại');
+    const cPopup = await clicksNow();
+    assert.ok(cPopup.some((x) => x.modal && x.text === 'Bỏ qua'), 'popup hệ thống phải bấm đúng Bỏ qua');
+    assert.ok(!cPopup.some((x) => x.text === 'Gửi lỗi'), 'không được bấm Gửi lỗi');
+    for (const id of [u1, u2, u3]) {
+      assert.equal(JSON.parse(fs.readFileSync(path.join(dirs.cases, `${id}.json`), 'utf8')).meta.phienBanBoDoc, 'don-read/2');
+    }
+    ok('m2a_flow e3: hết phiên giữa chừng đăng nhập lại + popup hệ thống bấm đúng "Bỏ qua", đủ 3 ca');
+
+    // (e) readOnlyGuard tắt -> từ chối chạy
+    resetCases();
+    fs.writeFileSync(path.join(dirs.cases, `${u1}.json`), JSON.stringify(oldCase(u1, '98901', 'da-xu-ly'), null, 2));
+    loadSettings().readOnlyGuard = false;
+    m = mark();
+    const denied = runner.start('m2a-lam-moi-ca');
+    assert.ok(denied.ok);
+    for (let i = 0; i < 600 && runner.getStatus().state === 'running'; i++) await new Promise((x) => setTimeout(x, 100));
+    loadSettings().readOnlyGuard = true;
+    assert.equal(runner.getStatus().state, 'needs_attention');
+    assert.ok(has(m, (e) => /readOnlyGuard/.test(e.msg)));
+    ok('m2a_flow e4: tắt readOnlyGuard → m2a-lam-moi-ca từ chối chạy');
+    resetCases();
   }
 }
 
