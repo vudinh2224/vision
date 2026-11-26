@@ -10,6 +10,11 @@ interface TgUpdate {
     text?: string;
     chat: { id: number | string; type?: string };
   };
+  callback_query?: {
+    id: string;
+    data?: string;
+    message?: { message_id: number; chat: { id: number | string } };
+  };
 }
 
 interface QueuedRequest {
@@ -158,7 +163,7 @@ class TelegramBotService {
     await this.callApi('sendMessage', { chat_id: target, text });
   }
 
-  async sendPhoto(photo: Buffer, caption: string, chatId?: string): Promise<void> {
+  async sendPhoto(photo: Buffer, caption: string, chatId?: string, replyMarkup?: unknown): Promise<void> {
     const { token } = this.getConfig();
     const target = chatId ?? this.getDefaultChatId();
     if (!token || !target) throw new Error('Chưa cấu hình đầy đủ Bot Token hoặc Chat ID Telegram.');
@@ -166,6 +171,7 @@ class TelegramBotService {
     const form = new FormData();
     form.append('chat_id', target);
     if (caption) form.append('caption', caption);
+    if (replyMarkup) form.append('reply_markup', JSON.stringify(replyMarkup));
     form.append('photo', new Blob([new Uint8Array(photo)], { type: 'image/png' }), 'screenshot.png');
     const res = await fetch(url, { method: 'POST', body: form });
     const j = (await res.json().catch(() => ({}))) as { ok?: boolean; description?: string; error_code?: number };
@@ -222,7 +228,7 @@ class TelegramBotService {
         this.abortCtl = new AbortController();
         const updates = (await this.callApi(
           'getUpdates',
-          { offset: this.offset, timeout: pollTimeoutSec, allowed_updates: ['message'] },
+          { offset: this.offset, timeout: pollTimeoutSec, allowed_updates: ['message', 'callback_query'] },
           this.abortCtl.signal,
         )) as TgUpdate[];
         failCount = 0;
@@ -247,7 +253,45 @@ class TelegramBotService {
     }
   }
 
+  private pendingChoices = new Map<string, { options: string[]; answer?: number }>();
+
+  /**
+   * Hỏi người dùng chọn một phương án qua Telegram (ảnh chụp + nút bấm). Trả về chỉ số phương án đã chọn,
+   * hoặc null nếu hết hạn / chưa cấu hình. `tick` được gọi mỗi ~0,5 giây để kiểm tra hủy (có thể ném lỗi).
+   */
+  async askChoice(photo: Buffer | null, text: string, options: string[], timeoutMs: number, tick?: () => void): Promise<number | null> {
+    if (!this.isConfigured() || !this.running) return null;
+    const id = Math.random().toString(36).slice(2, 10);
+    this.pendingChoices.set(id, { options });
+    const markup = { inline_keyboard: options.map((o, i) => [{ text: o.slice(0, 60), callback_data: `c:${id}:${i}` }]) };
+    try {
+      if (photo) await this.sendPhoto(photo, text.slice(0, 1000), undefined, markup);
+      else await this.callApi('sendMessage', { chat_id: this.getDefaultChatId(), text, reply_markup: markup });
+      const end = Date.now() + timeoutMs;
+      while (Date.now() < end) {
+        tick?.();
+        const p = this.pendingChoices.get(id);
+        if (p && p.answer !== undefined) return p.answer;
+        await new Promise((r) => setTimeout(r, 500));
+      }
+      return null;
+    } finally {
+      this.pendingChoices.delete(id);
+    }
+  }
+
+  private async handleCallback(u: TgUpdate): Promise<void> {
+    const cb = u.callback_query; if (!cb) return;
+    const chatId = String(cb.message?.chat.id ?? '');
+    if (!this.getConfig().chatIds.includes(chatId)) { log.warn('Bỏ qua nút bấm Telegram từ Chat ID chưa được cấp phép.', undefined, 'work'); return; }
+    const m = /^c:([a-z0-9]+):(\d+)$/.exec(cb.data ?? '');
+    const p = m ? this.pendingChoices.get(m[1]) : undefined;
+    await this.callApi('answerCallbackQuery', { callback_query_id: cb.id, text: p ? 'Đã nhận' : 'Câu hỏi này đã hết hạn' }).catch(() => undefined);
+    if (m && p && Number(m[2]) < p.options.length && p.answer === undefined) p.answer = Number(m[2]);
+  }
+
   private async handleUpdate(u: TgUpdate): Promise<void> {
+    if (u.callback_query) { await this.handleCallback(u); return; }
     const msg = u.message;
     if (!msg || typeof msg.text !== 'string') return;
     const chatId = String(msg.chat.id);

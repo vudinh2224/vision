@@ -161,3 +161,9 @@ MỤC: TELEGRAM BOT (BÁO CÁO CHỜ XỬ LÝ & VĂN BẢN CHỜ KÝ)
 - Nếu Vision đang chạy quy trình khác, yêu cầu gửi từ Telegram sẽ tự xếp hàng và chạy nối tiếp sau khi lượt hiện tại kết thúc.
 - Có thể chạy thủ công từ tab Điều khiển với quy trình "Telegram · Đăng nhập và báo cáo Chờ xử lý + Chờ ký".
 - Kiểm thử nhóm Telegram: npm run test:e2e:group -- telegram
+
+HỌC POPUP LẠ QUA TELEGRAM
+- Khi gặp hộp thoại chưa có trong danh mục và Telegram đã bật: Vision chụp ảnh, gửi về Telegram kèm các nút giống nút của hộp thoại, cộng thêm "Dừng, không bấm gì". Vision chờ tối đa 30 phút.
+- Bạn bấm nút nào thì Vision bấm đúng nút đó trong hộp thoại và ghi nhớ vào data\modals.user.json; lần sau gặp lại sẽ tự bấm, không hỏi nữa. Muốn quên một lựa chọn: xóa mục tương ứng trong file này.
+- Chọn "Dừng" hoặc hết 30 phút: đơn đó bị bỏ qua như trước (unexpected_modal).
+- Kiểm thử: npm run test:e2e:group -- telegram
