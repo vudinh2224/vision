@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import type { Page } from 'playwright';
 import { WorkError, type RunContext, type StepFn } from '../engine/types';
+import { donLabel } from '../util/don-label';
 import { chuanHoaTen } from '../util/ten';
 import { PAGE_DUMP_JS, type RawField, type RawPage } from './don_dom';
 
@@ -55,17 +56,21 @@ export function parseDon(raw: RawPage): { outcome: 'ok' | 'unsupported_form'; fo
   const nguoiDungDon: any[] = [];
   for (let i = 0; Object.keys(f).some((k) => k.startsWith(`nguoiLienQuan_dsNguoiDungDon_${i}_`) && (f[k].value ?? '').trim()); i++) {
     const p = `nguoiLienQuan_dsNguoiDungDon_${i}_`;
-    // Người đứng đơn là cơ quan/tổ chức: tên nằm ở ô "Cơ quan" (mã ô chưa xác minh) → tìm theo mã chứa "coQuan"; ghi lại mã các ô có giá trị (không ghi nội dung) để xác minh.
+    // Người đứng đơn là cơ quan/tổ chức: đọc từ phapNhan_tenFullVi hoặc ô chứa "coQuan" khi không có tenDoiTuongLienQuan; ghi lại mã các ô có giá trị để xác minh.
     const idsCoGiaTri = Object.keys(f).filter((k) => k.startsWith(p) && (f[k].value ?? '').trim()).map((k) => k.slice(p.length));
     const coQuanKey = idsCoGiaTri.find((k) => /co_?quan/i.test(k));
     const tenCoQuan = coQuanKey ? val(`${p}${coQuanKey}`) : null;
-    if (!val(`${p}tenDoiTuongLienQuan`) && !tenCoQuan) canhBao.push(`người đứng đơn #${i + 1}: không thấy tên ở ô quen thuộc; các ô có giá trị: ${idsCoGiaTri.join(', ') || 'không'}.`);
-    const pieces = String(val(`${p}tenDoiTuongLienQuan`) ?? val(`${p}phapNhan_tenFullVi`) ?? tenCoQuan ?? '').split(/\s*[,;]\s*/).filter(Boolean);
-    if (pieces.length > 1) canhBao.push(`người đứng đơn #${i + 1}: ô tên chứa ${pieces.length} người (cách nhau bằng dấu phẩy), đã tách riêng.`);
+    const tenCaNhan = val(`${p}tenDoiTuongLienQuan`);
+    const tenPhapNhan = val(`${p}phapNhan_tenFullVi`);
+    const dungPhapNhan = !tenCaNhan && !!tenPhapNhan;
+    if (!tenCaNhan && !tenPhapNhan && !tenCoQuan) canhBao.push(`người đứng đơn #${i + 1}: không thấy tên ở ô quen thuộc; các ô có giá trị: ${idsCoGiaTri.join(', ') || 'không'}.`);
+    const pieces = dungPhapNhan ? [tenPhapNhan!] : String(tenCaNhan ?? tenCoQuan ?? '').split(/\s*[,;]\s*/).filter(Boolean);
+    if (!dungPhapNhan && pieces.length > 1) canhBao.push(`người đứng đơn #${i + 1}: ô tên chứa ${pieces.length} người (cách nhau bằng dấu phẩy), đã tách riêng.`);
+    const loaiDoiTuong = dungPhapNhan ? 'Doanh nghiệp, tổ chức' : (radio(`${p}loaiDoiTuong`)?.label ?? null);
     for (const piece of pieces.length ? pieces : ['']) {
     const t = chuanHoaTen(piece);
     canhBao.push(...t.canhBao.map((c) => `người đứng đơn #${i + 1}: ${c}`));
-    nguoiDungDon.push({ coQuan: tenCoQuan, cacOCoGiaTri: idsCoGiaTri, tuCach: text(`${p}loaiConNguoi`), loaiDoiTuong: radio(`${p}loaiDoiTuong`)?.label ?? null, hoTenGoc: t.hoTenGoc, hoTenChuanHoa: t.hoTenChuanHoa, khoaSoSanh: t.khoaSoSanh, daiDienUyQuyenCho: t.daiDienUyQuyenCho, chuThich: t.chuThich, namSinhTrongTen: t.namSinh, gioiTinh: text(`${p}gioiTinh`), coNamSinh: !!val(`${p}ngaySinh`), coCccd: !!val(`${p}soCccd`), coSoDienThoai: !!val(`${p}sdt`) });
+    nguoiDungDon.push({ coQuan: tenCoQuan, cacOCoGiaTri: idsCoGiaTri, tuCach: text(`${p}loaiConNguoi`), loaiDoiTuong, hoTenGoc: t.hoTenGoc, hoTenChuanHoa: t.hoTenChuanHoa, khoaSoSanh: t.khoaSoSanh, daiDienUyQuyenCho: t.daiDienUyQuyenCho, chuThich: t.chuThich, namSinhTrongTen: t.namSinh, gioiTinh: text(`${p}gioiTinh`), coNamSinh: !!val(`${p}ngaySinh`), coCccd: !!val(`${p}soCccd`), coSoDienThoai: !!val(`${p}sdt`) });
     truong++;
     }
   }
@@ -150,8 +155,9 @@ export const read_don: StepFn = async (ctx: RunContext) => {
   }
   const don = r.don; don.urlDonId = urlDonId(ctx.page);
   if (!don.tieuDe.maDon) don.tieuDe.maDon = (ctx.vars.item as any)?.maDon ?? null; // trang Chi tiết không có tiêu đề: lấy mã đơn từ hàng danh sách
-  for (const w of don.canhBao) ctx.log.warn(`Đơn ${don.tieuDe.maDon}: ${w}`, undefined, 'work');
+  const label = donLabel(don);
+  for (const w of don.canhBao) ctx.log.warn(`Đơn ${label}: ${w}`, undefined, 'work');
   ctx.vars.don = don;
-  ctx.log.info(`Đã đọc đơn ${don.tieuDe.maDon} (${don.loaiForm}): ${r.soTruong} trường, ${don.canhBao.length} cảnh báo.`);
-  return { message: `Đã đọc đơn ${don.tieuDe.maDon} (${don.loaiForm}): ${r.soTruong} trường, ${don.canhBao.length} cảnh báo.` };
+  ctx.log.info(`Đã đọc đơn ${label} (${don.loaiForm}): ${r.soTruong} trường, ${don.canhBao.length} cảnh báo.`);
+  return { message: `Đã đọc đơn ${label} (${don.loaiForm}): ${r.soTruong} trường, ${don.canhBao.length} cảnh báo.` };
 };

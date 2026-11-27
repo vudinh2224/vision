@@ -670,6 +670,40 @@ if (include('don_open')) {
     await resetMockEdit();
     ok('don_open i3: cả ba đường cùng thất bại → lỗi công việc rõ ràng, không treo, không báo thành công');
   }
+  // j. mode=view khi menu dropdown đóng ngay sau khi hiện -> mở thẳng /chi-tiet/<uuid> thành công; fallback ba chấm thử tối đa 3 lần nhanh
+  {
+    await resetMockEdit();
+    mock.setDropdownCloseImmediately(true);
+    await ctl('__clicks_reset');
+    const viewFlow = (id: string, extraParams: Record<string, unknown> = {}) => ({
+      id,
+      name: id,
+      steps: [
+        { id: 'login', action: 'login', next: { ok: 'menu' } },
+        { id: 'menu', action: 'open_menu', params: { route: 'quan-ly-don/danh-sach-don', path: ['Đơn - HCTP', 'Tiếp nhận & thụ lý', 'Quản lý đơn', 'Đơn đề nghị GĐT/TT'] }, next: { ok: 'tab' } },
+        { id: 'tab', action: 'select_tab', params: { tab: 'cho-xu-ly' }, next: { ok: 'rows' } },
+        { id: 'rows', action: 'collect_rows', params: { maxPages: 1 }, next: { ok: 'open' } },
+        { id: 'open', action: 'open_don', params: { index: 0, mode: 'view', ...extraParams }, next: { ok: 'back' } },
+        { id: 'back', action: 'back_to_list', next: { ok: null } },
+      ],
+    });
+    saveFlowText('don-j-direct', JSON.stringify(viewFlow('don-j-direct')));
+    const stDirect = await runFlow('don-j-direct');
+    assert.equal(stDirect.last?.status, 'ok', JSON.stringify(stDirect.last));
+    const clicksDirect = await clicksNow();
+    assert.equal(clicksDirect.filter((x) => x.text === 'Xem').length, 0, 'cách chính mở thẳng /chi-tiet/<uuid> không cần bấm Xem');
+
+    saveFlowText('don-j-fallback', JSON.stringify(viewFlow('don-j-fallback', { forceMenu: true })));
+    const t0 = Date.now();
+    const mFallback = mark();
+    const stFallback = await runFlow('don-j-fallback');
+    const elapsed = Date.now() - t0;
+    assert.equal(stFallback.last?.status, 'failed');
+    assert.ok(elapsed < 45000, `fallback 3 lần không được treo 30s một lần (mất ${elapsed}ms)`);
+    assert.ok(has(mFallback, (e) => /3 lần thử/.test(e.msg)), 'phải báo rõ sau 3 lần thử');
+    mock.setDropdownCloseImmediately(false);
+    ok('don_open j: menu đóng ngay → cách chính /chi-tiet/<uuid> xanh; fallback ba chấm thử 3 lần không chờ 30s');
+  }
 }
 
 async function fixturePage<T>(name: 'trung' | 'tra-lai', fn: (page: import('playwright').Page) => Promise<T>, mutate?: (page: import('playwright').Page) => Promise<void>): Promise<T> {
@@ -745,6 +779,41 @@ if (include('don_read')) {
   assert.ok(Array.isArray(trongNguoi.don.nguoiLienQuanIds) && trongNguoi.don.nguoiLienQuanIds.includes('nguoiLienQuan_khac_tenMau'));
   assert.ok(!JSON.stringify(trongNguoi.don).includes('BI-MAT-KHONG-GHI-GIA-TRI'), 'nguoiLienQuanIds chỉ ghi mã ô, không ghi giá trị');
   ok('don_read h: khối người đứng đơn trống → dự phòng nguoiGuiDon, ghi mã ô nguoiLienQuan_ và cảnh báo');
+  // i. tổ chức đọc từ phapNhan_tenFullVi khi tenDoiTuongLienQuan trống -> không cảnh báo, loaiDoiTuong = "Doanh nghiệp, tổ chức"
+  const phapNhan = await fixturePage('trung', async (pg) => parseDon(await dumpPage(pg)), async (pg) => {
+    await pg.evaluate(() => {
+      const el = document.getElementById('nguoiLienQuan_dsNguoiDungDon_0_tenDoiTuongLienQuan') as HTMLInputElement;
+      if (el) el.value = '';
+      const pn = document.createElement('input');
+      pn.id = 'nguoiLienQuan_dsNguoiDungDon_0_phapNhan_tenFullVi';
+      pn.value = 'Công ty TNHH Mẫu Thương Mại, Chi nhánh Hà Nội';
+      document.querySelector('.don-edit-page')?.appendChild(pn);
+    });
+  });
+  assert.equal(phapNhan.outcome, 'ok');
+  assert.equal(phapNhan.don.nguoiDungDon.length, 1, 'không tách tên tổ chức theo dấu phẩy');
+  assert.equal(phapNhan.don.nguoiDungDon[0].hoTenGoc, 'Công ty TNHH Mẫu Thương Mại, Chi nhánh Hà Nội');
+  assert.equal(phapNhan.don.nguoiDungDon[0].hoTenChuanHoa, 'Công ty TNHH Mẫu Thương Mại, Chi nhánh Hà Nội');
+  assert.equal(phapNhan.don.nguoiDungDon[0].khoaSoSanh, 'công ty tnhh mẫu thương mại chi nhánh hà nội');
+  assert.equal(phapNhan.don.nguoiDungDon[0].loaiDoiTuong, 'Doanh nghiệp, tổ chức');
+  assert.ok(!phapNhan.don.canhBao.some((w: string) => /không thấy tên ở ô quen thuộc/.test(w)), 'có phapNhan_tenFullVi thì không còn cảnh báo thiếu tên');
+  ok('don_read i: tổ chức có phapNhan_tenFullVi → đọc đúng tên, loaiDoiTuong="Doanh nghiệp, tổ chức", không cảnh báo thiếu tên');
+
+  // j. tuCachToTungKhac không có tên -> giữ cảnh báo, không đoán tên
+  const tuCachKhac = await fixturePage('trung', async (pg) => parseDon(await dumpPage(pg)), async (pg) => {
+    await pg.evaluate(() => {
+      const el = document.getElementById('nguoiLienQuan_dsNguoiDungDon_0_tenDoiTuongLienQuan') as HTMLInputElement;
+      if (el) el.value = '';
+      const tk = document.createElement('input');
+      tk.id = 'nguoiLienQuan_dsNguoiDungDon_0_tuCachToTungKhac';
+      tk.value = 'Đại diện khác';
+      document.querySelector('.don-edit-page')?.appendChild(tk);
+    });
+  });
+  assert.equal(tuCachKhac.outcome, 'ok');
+  assert.ok(tuCachKhac.don.canhBao.some((w: string) => /không thấy tên ở ô quen thuộc.*tuCachToTungKhac/.test(w)), 'phải giữ cảnh báo khi chỉ có tuCachToTungKhac');
+  assert.equal(tuCachKhac.don.nguoiDungDon[0].hoTenGoc, '');
+  ok('don_read j: chỉ có tuCachToTungKhac không có tên → giữ cảnh báo, không đoán');
 }
 
 if (include('don_related')) {
@@ -777,6 +846,30 @@ if (include('don_related')) {
   for (const sct of secrets) assert.ok(!masked.includes(sct), `còn lộ: ${sct.slice(0, 30)}`);
   assert.ok(masked.includes('Giám đốc thẩm') && masked.includes('Thụ lý mới'), 'giữ lại các nhãn cấu trúc');
   ok('don_related g: mask-record che hết họ tên/địa chỉ/mã/ghi chú, giữ cấu trúc và nhãn trạng thái');
+  const daTraLaiParsed = parseThongTinDon('Số hiệu: 17885 Ngày nhận: 01/02/2026\nThủ tục giải quyết: Giám đốc thẩm\nĐã trả lại: Lưu theo dõi');
+  assert.equal(daTraLaiParsed.daTraLai, true);
+  assert.equal(daTraLaiParsed.lyDoTraLai, 'Lưu theo dõi');
+  assert.deepEqual(daTraLaiParsed.chuaPhanTich, []);
+  const relWithTraLai = parseRelated([{
+    heading: 'Danh sách đơn liên quan',
+    header: ['STT', 'Thông tin người đứng đơn', 'Thông tin đơn', 'Người nhập', 'Trạng thái', 'Thao tác'],
+    hasNextPage: false,
+    rows: [{
+      key: 'rel-tra-lai-1',
+      cells: [
+        { text: '1', links: [], buttons: [], tags: [], radioChecked: null },
+        { text: 'Nguyễn Văn Giả\nHà Nội', links: [], buttons: [], tags: [], radioChecked: null },
+        { text: 'Số hiệu: 17885 Ngày nhận: 01/02/2026\nThủ tục giải quyết: Giám đốc thẩm\nĐã trả lại: Lưu theo dõi', links: [], buttons: [], tags: [], radioChecked: null },
+        { text: 'Cán bộ A', links: [], buttons: [], tags: [], radioChecked: null },
+        { text: 'Đã trả lại', links: [], buttons: [], tags: ['Đã trả lại'], radioChecked: null },
+        { text: '', links: [], buttons: [], tags: [], radioChecked: null },
+      ],
+    }],
+  }]);
+  assert.equal(relWithTraLai.don[0].daTraLai, true);
+  assert.equal(relWithTraLai.don[0].lyDoTraLai, 'Lưu theo dõi');
+  assert.deepEqual(relWithTraLai.don[0].chuaPhanTich, []);
+  ok('don_related h: nhãn "Đã trả lại" trong bảng liên quan phân tích thành daTraLai=true, không vào chuaPhanTich');
 }
 
 if (include('m2a_flow')) {
@@ -1165,7 +1258,7 @@ if (include('m2b')) {
     resetM2bDirs();
     tgMsgsM2b.length = 0;
     await prepM2bList(3, true);
-    await ctl('__edit_broken?n=1');
+    await ctl('__edit_broken?n=2');
     st = await runFlow('m2b-goi-y-cho-xu-ly');
     assert.equal(st.last?.status, 'ok', JSON.stringify(st.last));
     assert.equal(fs.readdirSync(dirs.suggestions).filter((f) => f.endsWith('.json')).length, 2);

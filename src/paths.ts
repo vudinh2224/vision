@@ -33,6 +33,7 @@ export const files = {
   navMemory: path.join(DATA, 'nav-memory.json'),
   paramsUser: path.join(DATA, 'rules', 'params.user.json'),
   rulesUser: path.join(DATA, 'rules', 'rules.user.json'),
+  truthMapUser: path.join(DATA, 'rules', 'truth-map.user.json'),
   nhanXacNhan: path.join(DATA, 'rules', 'nhan-xac-nhan.json'),
 };
 

@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { dirs, files } from '../paths';
-import type { NhanXacNhanEntry, Params, Rule } from './types';
+import type { NhanXacNhanEntry, Params, Rule, TruthMapConfig } from './types';
 import { validateWhen } from './when';
 
 export interface RulesLoadOptions {
@@ -9,6 +9,8 @@ export interface RulesLoadOptions {
   userParamsPath?: string;
   defaultRulesPath?: string;
   userRulesPath?: string;
+  defaultTruthMapPath?: string;
+  userTruthMapPath?: string;
   nhanXacNhanPath?: string;
 }
 
@@ -16,12 +18,19 @@ const VALID_HUONG = new Set(['trung', 'thu_ly_moi', 'tra_lai', 'chua_du_dieu_kie
 const VALID_TRANG_THAI = new Set(['nhap', 'da_duyet']);
 const VALID_NHAN_XAC_NHAN = new Set([
   'loai_tru',
+  'di_san_he_cu',
   'trung',
   'thu_ly_moi',
   'tra_lai',
   'chua_du_dieu_kien',
   'chuyen_ngoai',
   'luu_theo_doi',
+]);
+const VALID_TRUTH_NHAN = new Set([
+  ...VALID_NHAN_XAC_NHAN,
+  'khac',
+  'chua_phan_loai',
+  'chua_xu_ly',
 ]);
 
 function readJsonStrict(filePath: string, label: string): unknown {
@@ -278,5 +287,81 @@ export function loadRules(opts: RulesLoadOptions = {}): { rules: Rule[]; phien_b
   return {
     rules: [...byId.values()],
     phien_ban_luat: hasUser ? 'rules/3+user' : 'rules/3',
+  };
+}
+
+/** Kiểm tra cấu trúc bảng ánh xạ nhãn kết quả đã lưu (`truth-map`). */
+export function validateTruthMap(input: unknown, opts: { partial?: boolean } = {}): string[] {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    return ['Bảng ánh xạ truth phải là một đối tượng JSON.'];
+  }
+  const obj = input as Record<string, unknown>;
+  const errors: string[] = [];
+  const partial = opts.partial === true;
+
+  if (!partial && !Array.isArray(obj.theoTomTatKetQua)) {
+    errors.push('Bảng ánh xạ truth: thiếu mảng "theoTomTatKetQua".');
+  } else if (Array.isArray(obj.theoTomTatKetQua)) {
+    for (const [i, item] of obj.theoTomTatKetQua.entries()) {
+      const r = item as any;
+      if (!r || typeof r.id !== 'string' || !r.id.trim()) errors.push(`theoTomTatKetQua[${i}]: thiếu "id".`);
+      if (!r || typeof r.prefixFold !== 'string' || !r.prefixFold.trim()) errors.push(`theoTomTatKetQua[${i}]: thiếu "prefixFold".`);
+      if (!r || !VALID_TRUTH_NHAN.has(String(r.nhan))) errors.push(`theoTomTatKetQua[${i}]: "nhan" không hợp lệ.`);
+    }
+  }
+
+  if (!partial && !Array.isArray(obj.theoNoiChuyenDen)) {
+    errors.push('Bảng ánh xạ truth: thiếu mảng "theoNoiChuyenDen".');
+  } else if (Array.isArray(obj.theoNoiChuyenDen)) {
+    for (const [i, item] of obj.theoNoiChuyenDen.entries()) {
+      const r = item as any;
+      if (!r || typeof r.id !== 'string' || !r.id.trim()) errors.push(`theoNoiChuyenDen[${i}]: thiếu "id".`);
+      if (!r || !Array.isArray(r.valuesFold) || r.valuesFold.length === 0) errors.push(`theoNoiChuyenDen[${i}]: thiếu "valuesFold".`);
+      if (!r || !VALID_TRUTH_NHAN.has(String(r.nhan))) errors.push(`theoNoiChuyenDen[${i}]: "nhan" không hợp lệ.`);
+    }
+  }
+
+  if (!partial && (!obj.noiBo || typeof obj.noiBo !== 'object' || Array.isArray(obj.noiBo))) {
+    errors.push('Bảng ánh xạ truth: thiếu mục "noiBo".');
+  }
+  return errors;
+}
+
+/** Nạp bảng ánh xạ truth mặc định và gộp theo `id` với bản ghi đè người dùng (nếu có). */
+export function loadTruthMap(opts: RulesLoadOptions = {}): TruthMapConfig {
+  const defPath = opts.defaultTruthMapPath ?? path.join(dirs.defaultRules, 'truth-map.default.json');
+  const userPath = opts.userTruthMapPath ?? files.truthMapUser;
+
+  const baseRaw = readJsonStrict(defPath, 'bảng ánh xạ truth mặc định');
+  const baseErrs = validateTruthMap(baseRaw);
+  if (baseErrs.length) throw new Error(`Bảng ánh xạ truth mặc định không hợp lệ: ${baseErrs.join(' ')}`);
+  const base = baseRaw as TruthMapConfig;
+
+  if (!fs.existsSync(userPath)) return base;
+
+  const userRaw = readJsonStrict(userPath, 'bảng ánh xạ truth người dùng');
+  const userErrs = validateTruthMap(userRaw, { partial: true });
+  if (userErrs.length) throw new Error(`Bảng ánh xạ truth (${userPath}) không hợp lệ: ${userErrs.join(' ')}`);
+  const u = userRaw as Partial<TruthMapConfig>;
+
+  const mergeById = <T extends { id: string }>(defList: T[], usrList?: T[]): T[] => {
+    if (!usrList?.length) return defList;
+    const map = new Map(defList.map((x) => [x.id, x]));
+    for (const x of usrList) map.set(x.id, x);
+    return [...map.values()];
+  };
+
+  return {
+    phienBan: typeof u.phienBan === 'string' && u.phienBan.trim() ? `${base.phienBan}+${u.phienBan.trim()}` : `${base.phienBan}+user`,
+    ghiChu: u.ghiChu ?? base.ghiChu,
+    theoTomTatKetQua: mergeById(base.theoTomTatKetQua, u.theoTomTatKetQua),
+    theoNoiChuyenDen: mergeById(base.theoNoiChuyenDen, u.theoNoiChuyenDen),
+    noiBo: {
+      valuesFold: u.noiBo?.valuesFold ?? base.noiBo.valuesFold,
+      trangThaiKhongDuDieuKienFold: u.noiBo?.trangThaiKhongDuDieuKienFold ?? base.noiBo.trangThaiKhongDuDieuKienFold,
+      trangThaiDuDieuKienFold: u.noiBo?.trangThaiDuDieuKienFold ?? base.noiBo.trangThaiDuDieuKienFold,
+      trangThaiThuLyMoiFold: u.noiBo?.trangThaiThuLyMoiFold ?? base.noiBo.trangThaiThuLyMoiFold,
+      trangThaiDaThuLyFold: u.noiBo?.trangThaiDaThuLyFold ?? base.noiBo.trangThaiDaThuLyFold,
+    },
   };
 }

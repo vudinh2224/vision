@@ -394,7 +394,15 @@ assert.deepEqual(diffCalendar('2025-07-21', '2026-11-18'), { nam: 1, thang: 3, n
   assert.equal(thucTe(makeCa({ xuLy: { noiChuyenDen: 'Nội bộ', trangThaiDon: 'Đơn không đủ điều kiện' } })).nhan, 'chua_du_dieu_kien');
   assert.equal(thucTe(makeCa({ xuLy: { noiChuyenDen: 'Nội bộ', trangThaiDon: 'Đơn đủ điều kiện', trangThaiThuLyDon: 'Thụ lý mới' } })).nhan, 'thu_ly_moi');
   assert.equal(thucTe(makeCa({ xuLy: { noiChuyenDen: 'Nội bộ', trangThaiDon: 'Đơn đủ điều kiện', trangThaiThuLyDon: 'Đã thụ lý' } })).nhan, 'khac');
-  assert.equal(thucTe(makeCa({ xuLy: { noiChuyenDen: 'Xếp đơn' } })).nhan, 'khac');
+  assert.equal(thucTe(makeCa({ xuLy: { noiChuyenDen: 'Xếp đơn' } })).nhan, 'chua_phan_loai');
+  assert.equal(thucTe(makeCa({ xuLy: { noiChuyenDen: 'Đơn trùng - Lưu theo dõi' } })).nhan, 'di_san_he_cu');
+  assert.equal(thucTe(makeCa({ xuLy: { noiChuyenDen: 'Đơn đã yêu cầu bổ sung - Lưu theo dõi' } })).nhan, 'di_san_he_cu');
+  const caTomTatDiSan = makeCa({ xuLy: null, daXuLy: true });
+  caTomTatDiSan.don!.thanhTienTrinh!.tomTatKetQuaDaLuu = 'DON_TRUNG_LUU_THEO_DOI · 19/11/2026';
+  assert.equal(thucTe(caTomTatDiSan).nhan, 'di_san_he_cu');
+  const caTomTatYcbs = makeCa({ xuLy: null, daXuLy: true });
+  caTomTatYcbs.don!.thanhTienTrinh!.tomTatKetQuaDaLuu = 'DA_YCBS_LUU_THEO_DOI';
+  assert.equal(thucTe(caTomTatYcbs).nhan, 'di_san_he_cu');
 
   const tOverride = thucTe(
     makeCa({ maDon: '09D_OVERRIDE', xuLy: { noiChuyenDen: 'Nội bộ', trangThaiThuLyDon: 'Đã thụ lý' }, idDonTrung: 'x' }),
@@ -694,6 +702,8 @@ assert.deepEqual(diffCalendar('2025-07-21', '2026-11-18'), { nam: 1, thang: 3, n
     assert.ok(reportText.includes('ĐỘ CHÍNH XÁC THEO TỪNG LUẬT'));
     assert.ok(reportText.includes('mẫu quá nhỏ, chưa kết luận'));
     assert.ok(reportText.includes('nhãn do Phong xác nhận'));
+    assert.ok(reportText.includes('7b. CA CHƯA ĐƯỢC PHÂN LOẠI'));
+    assert.ok(reportText.includes('7c. CA CHƯA CÓ LUẬT'));
 
     const rawKq = fs.readFileSync(path.join(outDir, 'ketqua.json'), 'utf8');
     assert.equal(report.tom_tat.so_luat_da_duyet, 3);

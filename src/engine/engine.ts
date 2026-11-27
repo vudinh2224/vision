@@ -110,7 +110,17 @@ export async function runFlow(flow: FlowDef, ctx: RunContext, hooks: EngineHooks
     if (results.length > 0 && results.every((x) => x.status === 'skipped_error' || x.status === 'not_run')) {
       throw new WorkError('foreach_none_ok', `Không đơn nào xử lý được (${results.length} đơn không thành công/chưa chạy). Xem nhật ký phía trên.`, undefined, 'needs_human');
     }
-    return { message: `foreach xong: ${results.filter((x) => x.status === 'ok').length} thành công, ${results.filter((x) => x.status !== 'ok').length} không thành công/chưa chạy.` };
+    const okCount = results.filter((x) => x.status === 'ok').length;
+    const errCount = results.filter((x) => x.status === 'skipped_error').length;
+    const skipCount = results.filter((x) => x.status === 'skipped').length;
+    const remainingCount = results.filter((x) => x.status === 'not_run').length;
+    const truncated = Boolean(ctx.vars.truncated);
+    const remainSummary = remainingCount > 0 || truncated
+      ? ` — đã lấy ${okCount}, còn ${remainingCount}${truncated ? '+' : ''} chưa lấy${truncated ? ' (còn trang sau chưa đọc hết)' : ''}; chạy lại để lấy tiếp`
+      : '';
+    return {
+      message: `foreach xong: ${okCount} thành công, ${errCount + skipCount + remainingCount} không thành công/chưa chạy (lỗi: ${errCount}, bỏ qua: ${skipCount}, còn lại: ${remainingCount})${remainSummary}.`,
+    };
   };
 
   async function runRecovery(failing: StepDef): Promise<boolean> {

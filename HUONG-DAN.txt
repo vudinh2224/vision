@@ -221,6 +221,6 @@ MỤC: GỢI Ý ĐƠN CHỜ XỬ LÝ ("M2b · Gợi ý đơn Chờ xử lý (ch�
   2) Mở cửa sổ dòng lệnh tại thư mục Vision và chạy:
        npm run so-sanh
   3) Xem báo cáo tại data\backtest\so-sanh-<thời gian>\bao-cao.txt (không chứa họ tên/nội dung đơn; ghi rõ tỷ lệ khớp từng hướng, từng luật, danh sách ca lệch và nhãn coBanScan).
-- Lưu ý thu thập ca học: hai quy trình "M2a · Lấy ca ĐÃ XỬ LÝ" và "M2a · Lấy ca ĐANG XỬ LÝ" nay lấy mọi số hiệu (cả "TN-" lẫn số hiệu bắt đầu bằng số), giữ cơ chế bỏ qua ca đã lưu (tối đa 60 ca mới mỗi lượt).
+- Lưu ý thu thập ca học: hai quy trình "M2a · Lấy ca ĐÃ XỬ LÝ" và "M2a · Lấy ca ĐANG XỬ LÝ" nay lấy mọi số hiệu (cả "TN-" lẫn số hiệu bắt đầu bằng số), giữ cơ chế bỏ qua ca đã lưu (tối đa 50 đơn mới mỗi lượt trong bước "moi_don"). Nếu còn đơn chưa lấy, dòng kết thúc bước "moi_don" trong nhật ký ghi rõ "đã lấy X, còn Y chưa lấy — chạy lại để lấy tiếp"; bạn chỉ cần bấm Chạy lại quy trình đó, Vision tự bỏ qua các đơn đã có trong data\cases và lấy tiếp phần còn lại.
 
 

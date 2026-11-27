@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import { WorkError, type RunContext, type StepFn } from '../engine/types';
+import { donLabel } from '../util/don-label';
 import { chuanHoaTen } from '../util/ten';
 import type { RawRow, RawTable } from './don_dom';
 import { dumpPage, parseNgay } from './don_read';
@@ -16,8 +17,9 @@ export function parseNguoiDungDon(cellText: string) {
   return { goc: t.hoTenGoc, hoTenChuanHoa: t.hoTenChuanHoa, khoaSoSanh: t.khoaSoSanh, daiDienUyQuyenCho: t.daiDienUyQuyenCho, diaChi };
 }
 
-const NHAN = ['Số hiệu', 'Ngày nhận', 'Ngày trên đơn', 'BA/QĐ', 'Thủ tục giải quyết', 'Thẩm phán', 'Đã nhận', 'Chưa chuyển', 'Ngày chuyển', 'Ghi chú', 'KQ GQ'];
+const NHAN = ['Số hiệu', 'Ngày nhận', 'Ngày trên đơn', 'BA/QĐ', 'Thủ tục giải quyết', 'Thẩm phán', 'Đã nhận', 'Chưa chuyển', 'Ngày chuyển', 'Ghi chú', 'KQ GQ', 'Đã trả lại'];
 const DONG_DAU = ['Số hiệu', 'Ngày nhận', 'Ngày trên đơn'];
+const fold = (s: string) => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'd').replace(/\s+/g, ' ').trim().toLowerCase();
 
 /** Phân tích cột "Thông tin đơn" THEO NHÃN (không theo vị trí dòng). Nhãn lạ đầu dòng → chuaPhanTich. */
 export function parseThongTinDon(cellText: string) {
@@ -39,11 +41,14 @@ export function parseThongTinDon(cellText: string) {
   const so = ba.find((x) => /^Số\s/.test(x))?.replace(/^Số\s*/, '') ?? null; const ngay = ba.find((x) => /^Ngày\s*:/.test(x))?.replace(/^Ngày\s*:\s*/, '') ?? null;
   const toa = ba.find((x) => !/^Số\s/.test(x) && !/^Ngày\s*:/.test(x)) ?? null;
   const daNhan = vals['Đã nhận']; const chuaChuyen = vals['Chưa chuyển'];
+  const daTraLaiText = vals['Đã trả lại'];
   return {
     soHieu: vals['Số hiệu'] || null, ngayNhan: parseNgay(vals['Ngày nhận']), ngayTrenDon: parseNgay(vals['Ngày trên đơn']),
     baQd: vals['BA/QĐ'] ? { so, ngay: parseNgay(ngay), toaAn: toa } : null, thuTucGiaiQuyet: vals['Thủ tục giải quyết'] || null, thamPhan: vals['Thẩm phán'] || null,
     chuyenDen: { trangThai: daNhan !== undefined ? 'da_nhan' : chuaChuyen !== undefined ? 'chua_chuyen' : null, nguyenVan: daNhan ?? chuaChuyen ?? null },
-    ngayChuyen: parseNgay(vals['Ngày chuyển']), ghiChu: vals['Ghi chú'] || null, ketQuaGiaiQuyetTomTat: vals['KQ GQ'] || null, chuaPhanTich,
+    ngayChuyen: parseNgay(vals['Ngày chuyển']), ghiChu: vals['Ghi chú'] || null, ketQuaGiaiQuyetTomTat: vals['KQ GQ'] || null,
+    daTraLai: daTraLaiText !== undefined, lyDoTraLai: daTraLaiText || null,
+    chuaPhanTich,
   };
 }
 
@@ -54,9 +59,11 @@ const mapDon = (r: RawRow) => {
   const st = lines(r.cells[4]?.text ?? ''); const num = (re: RegExp) => st.map((l) => re.exec(l)?.[1]).find(Boolean) ?? null;
   const tao = r.cells[5]; const taoText = tao?.text ?? '';
   const link = r.cells[1]?.links.find((h) => /\/qla\/quan-ly-don\/chi-tiet\//.test(h));
+  const tags = r.cells[4]?.tags ?? [];
+  const daTraLai = tt.daTraLai || tags.some((t) => fold(t) === 'da tra lai');
   return {
     rowKey: r.key, urlChiTiet: link ? new URL(link, 'https://x.invalid').pathname : null, nguoiDungDon: { goc: nguoi.goc, hoTenChuanHoa: nguoi.hoTenChuanHoa, khoaSoSanh: nguoi.khoaSoSanh, daiDienUyQuyenCho: nguoi.daiDienUyQuyenCho },
-    diaChi: nguoi.diaChi, ...tt, nguoiNhap: clean(r.cells[3]?.text) || null, tag: r.cells[4]?.tags[0] ?? null, soThuLy: num(/^Số TL:\s*(.+)$/), ngayThuLy: parseNgay(num(/^Ngày TL:\s*(.+)$/) ?? ''),
+    diaChi: nguoi.diaChi, ...tt, daTraLai, nguoiNhap: clean(r.cells[3]?.text) || null, tag: tags[0] ?? null, soThuLy: num(/^Số TL:\s*(.+)$/), ngayThuLy: parseNgay(num(/^Ngày TL:\s*(.+)$/) ?? ''),
     soVanBanDon: Number(num(/Văn bản của đơn \((\d+)\)/) ?? 0) || 0,
     thaoTac: { nutHienCo: tao?.buttons ?? [], dangDuocChonLamTrung: (tao?.buttons ?? []).some((b) => /^Hủy trùng$/i.test(b)) || /Trùng với đơn:/i.test(taoText), maDonTrung: /Trùng với đơn:\s*(\S+)/i.exec(taoText)?.[1] ?? null },
   };
@@ -104,21 +111,21 @@ export const read_related: StepFn = async (ctx) => {
   let r = parseRelated(tables);
   // Đơn đã chọn "đơn trùng" thì đơn đó phải có trong bảng liên quan; bảng có thể còn đang tải (hiện trống giả) → đọc lại vài lần.
   const idTrung = ctx.vars.don?.banAn?.idDonTrung ?? ctx.vars.don?.khieuNai?.idDonTrung ?? null;
+  const label = donLabel(ctx.vars.don);
   if (idTrung && !r.don.some((d) => d.rowKey === idTrung)) {
     for (let i = 0; i < 8 && !r.don.some((d) => d.rowKey === idTrung); i++) {
       await ctx.sleep(1000); ctx.checkCancel();
       r = parseRelated((await docNhieuTrang(ctx, await dumpPage(ctx.page))).tables);
     }
-    if (!r.don.some((d) => d.rowKey === idTrung)) ctx.log.warn(`Đơn ${ctx.vars.don?.tieuDe?.maDon ?? '?'}: đơn trùng đã chọn không thấy trong bảng đơn liên quan (đã chờ 8 giây).`, undefined, 'work');
+    if (!r.don.some((d) => d.rowKey === idTrung)) ctx.log.warn(`Đơn ${label}: đơn trùng đã chọn không thấy trong bảng đơn liên quan (đã chờ 8 giây).`, undefined, 'work');
   }
   const canhBao: string[] = [];
   if (r.thieuBang.length === 3) canhBao.push('không thấy bảng liên quan nào (có thể không phải trang sửa đơn đầy đủ)');
   if (truncated) canhBao.push('bảng đơn liên quan chưa đọc hết (đạt giới hạn số trang)');
   const chua = r.don.filter((d) => d.chuaPhanTich.length).length; if (chua) canhBao.push(`${chua} hàng đơn liên quan có dòng chưa phân tích được (nhãn lạ)`);
   const dangChon = r.don.filter((d) => d.thaoTac.dangDuocChonLamTrung).length;
-  const maDon = ctx.vars.don?.tieuDe?.maDon ?? '?';
-  for (const w of canhBao) ctx.log.warn(`Đơn ${maDon}: ${w}`, undefined, 'work');
+  for (const w of canhBao) ctx.log.warn(`Đơn ${label}: ${w}`, undefined, 'work');
   ctx.vars.lienQuan = { banAn: r.banAn, ketQuaGiaiQuyet: r.ketQuaGiaiQuyet, don: r.don, truncated, canhBao };
-  const msg = `Đơn ${maDon}: ${r.banAn.length} bản án, ${r.ketQuaGiaiQuyet.length} kết quả giải quyết, ${r.don.length} đơn liên quan (đang chọn trùng: ${dangChon}), ${canhBao.length} cảnh báo.`;
+  const msg = `Đơn ${label}: ${r.banAn.length} bản án, ${r.ketQuaGiaiQuyet.length} kết quả giải quyết, ${r.don.length} đơn liên quan (đang chọn trùng: ${dangChon}), ${canhBao.length} cảnh báo.`;
   ctx.log.info(msg); return { message: msg };
 };

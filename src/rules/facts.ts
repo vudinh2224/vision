@@ -3,6 +3,7 @@ import type {
   CaRecord,
   CanhBaoHoiCode,
   CapXetXuChuan,
+  DonLienQuanDaTraLaiFact,
   DonLienQuanThuLyMoiFact,
   Facts,
   KhoangThoiGianFact,
@@ -269,6 +270,7 @@ export function computeFacts(record: CaRecord, params: Params): Facts {
   let daCoCanhBaoTachTenLienQuan = false;
 
   const don_lien_quan_thu_ly_moi: DonLienQuanThuLyMoiFact[] = [];
+  const don_lien_quan_da_tra_lai: DonLienQuanDaTraLaiFact[] = [];
   const relatedParsed = allRelatedDon.map((d) => {
     const ext = extractRelatedPersonKeys(d?.nguoiDungDon);
     if (ext.daTachNhieuNguoi && !daCoCanhBaoTachTenLienQuan) {
@@ -280,6 +282,20 @@ export function computeFacts(record: CaRecord, params: Params): Facts {
 
   for (const { raw: d, keys } of relatedParsed) {
     const tag = nonEmpty(d?.tag);
+    const isDaTraLai = Boolean(d?.daTraLai) || (tag !== null && fold(tag) === 'da tra lai');
+    if (isDaTraLai) {
+      don_lien_quan_da_tra_lai.push({
+        row_key: nonEmpty(d?.rowKey),
+        ma_don: nonEmpty(d?.soHieu) ?? nonEmpty(d?.thaoTac?.maDonTrung) ?? nonEmpty(d?.rowKey),
+        tag,
+        da_tra_lai: true,
+        ly_do_tra_lai: nonEmpty(d?.lyDoTraLai),
+        thu_tuc: chuanHoaThuTuc(d?.thuTucGiaiQuyet),
+        khoa_nguoi: keys,
+        nguoi_nhap: nonEmpty(d?.nguoiNhap),
+        ngay_nhan: normalizeIso(d?.ngayNhan?.iso),
+      });
+    }
     if (!tag || !tagSet.has(fold(tag))) continue;
     don_lien_quan_thu_ly_moi.push({
       row_key: nonEmpty(d?.rowKey),
@@ -298,6 +314,12 @@ export function computeFacts(record: CaRecord, params: Params): Facts {
   const sameThuTucDocs = thuTucXacDinh
     ? don_lien_quan_thu_ly_moi.filter((d) => d.thu_tuc !== null && d.thu_tuc === thu_tuc)
     : [];
+  const co_don_lien_quan_da_tra_lai = don_lien_quan_da_tra_lai.length > 0;
+  const trung_don_da_tra_lai = nguoi.length > 0 && thuTucXacDinh && don_lien_quan_da_tra_lai.some((d) => {
+    if (d.thu_tuc === null || d.thu_tuc !== thu_tuc) return false;
+    const s = new Set(d.khoa_nguoi);
+    return nguoi.every((k) => s.has(k));
+  });
 
   let day_du = false;
   let mot_phan = false;
@@ -397,6 +419,9 @@ export function computeFacts(record: CaRecord, params: Params): Facts {
     qua_3_nam,
     qua_5_nam,
     don_lien_quan_thu_ly_moi,
+    don_lien_quan_da_tra_lai,
+    co_don_lien_quan_da_tra_lai,
+    trung_don_da_tra_lai,
     trung: {
       day_du,
       mot_phan,

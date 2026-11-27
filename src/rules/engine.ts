@@ -87,6 +87,8 @@ function summarizeFacts(facts: Facts): FactsTomTat {
     qua_3_nam: facts.qua_3_nam,
     qua_5_nam: facts.qua_5_nam,
     so_don_lien_quan_thu_ly_moi: facts.don_lien_quan_thu_ly_moi.length,
+    so_don_lien_quan_da_tra_lai: facts.don_lien_quan_da_tra_lai.length,
+    trung_don_da_tra_lai: facts.trung_don_da_tra_lai,
     trung: {
       day_du: facts.trung.day_du,
       mot_phan: facts.trung.mot_phan,

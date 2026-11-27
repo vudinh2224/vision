@@ -165,10 +165,19 @@ export const collect_rows: StepFn = async (ctx, params) => {
   }
   if (expected !== null && all.length > expected) ctx.log.warn(`Đọc được ${all.length} dòng, lớn hơn bộ đếm tab (${expected}); cần kiểm tra lại giao diện.`, undefined, 'work');
 
-  // Chỉ giữ đơn của nền tảng mới (số hiệu "TN-…", có bản scan) và chưa có trong sổ ca (data/cases) khi được yêu cầu.
+  // Chỉ giữ đơn theo tiền tố số hiệu (nếu có) và chưa có trong sổ ca (data/cases) khi được yêu cầu.
+  let daCoTrongSo = 0;
+  let conChuaLayTrongDanhSach = 0;
   if (pre || params.boQuaDaLay) {
+    const totalRead = all.length;
     const kept = all.filter(wanted);
-    ctx.log.info(`Giữ lại ${kept.length}/${all.length} đơn${pre ? ` có số hiệu bắt đầu bằng "${pre}"` : ''}${params.boQuaDaLay ? ', chưa có trong sổ ca' : ''}.`);
+    if (params.boQuaDaLay) {
+      daCoTrongSo = all.filter((r) => (!pre || r.soHieu.startsWith(pre)) && fs.existsSync(path.join(dirs.cases, `${r.rowKey}.json`))).length;
+    }
+    conChuaLayTrongDanhSach = expected !== null && expected > totalRead ? kept.length + (expected - totalRead) : kept.length;
+    ctx.log.info(
+      `Giữ lại ${kept.length}/${totalRead} đơn${pre ? ` có số hiệu bắt đầu bằng "${pre}"` : ''}${params.boQuaDaLay ? `, chưa có trong sổ ca (bỏ qua ${daCoTrongSo} đơn đã lưu${expected !== null && expected > totalRead ? `; còn khoảng ${conChuaLayTrongDanhSach} đơn chưa lấy` : ctx.vars.truncated ? '; còn đơn ở trang sau chưa duyệt hết' : ''})` : ''}.`,
+    );
     all.length = 0; all.push(...kept); ctx.vars.rows = all; ctx.vars.rowCount = all.length;
   }
 
@@ -181,5 +190,9 @@ export const collect_rows: StepFn = async (ctx, params) => {
   };
   fs.writeFileSync(path.join(runDir, 'rows.json'), JSON.stringify(payload, null, 2));
   fs.writeFileSync(files.lastRun, JSON.stringify(payload, null, 2));
-  return { message: `Thu thập xong ${all.length} đơn qua ${page} trang.` };
+  return {
+    message: params.boQuaDaLay
+      ? `Thu thập xong ${all.length} đơn mới qua ${page} trang (bỏ qua ${daCoTrongSo} đã lưu${ctx.vars.truncated ? ', còn đơn chưa lấy' : ''}).`
+      : `Thu thập xong ${all.length} đơn qua ${page} trang.`,
+  };
 };

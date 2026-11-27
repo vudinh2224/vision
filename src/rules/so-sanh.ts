@@ -3,7 +3,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { dirs } from '../paths';
 import { compareCase, formatBacktestTimestamp, formatCoBanScanLabel, getCoBanScan, type LoaiKetQuaSo } from './backtest';
-import { loadNhanXacNhan, loadRules, type RulesLoadOptions } from './loader';
+import { loadNhanXacNhan, loadRules, loadTruthMap, type RulesLoadOptions } from './loader';
 import { thucTe } from './truth';
 import type { CaRecord, HuongXuLy, Rule, SuggestionFile, ThucTeKetQua, ThucTeNhan } from './types';
 
@@ -26,7 +26,7 @@ export interface SoSanhCaseResult {
 }
 
 export interface DirectionMatchStat {
-  huong: Exclude<ThucTeNhan, 'chua_xu_ly' | 'loai_tru'>;
+  huong: Exclude<ThucTeNhan, 'chua_xu_ly' | 'loai_tru' | 'di_san_he_cu'>;
   so_ca: number;
   khop: number;
   dung_cho_can_hoi: number;
@@ -58,6 +58,7 @@ export interface SoSanhReport {
     so_chua_co_ca: number;
     so_cho_phong_xu_ly: number;
     so_loai_tru: number;
+    so_di_san_he_cu: number;
     tong_ca_doi_chieu: number;
     khop: number;
     khop_chi_tiet_trung: number;
@@ -74,7 +75,7 @@ export interface SoSanhReport {
   ca: SoSanhCaseResult[];
 }
 
-const TRUTH_ORDER: Exclude<ThucTeNhan, 'chua_xu_ly' | 'loai_tru'>[] = [
+const TRUTH_ORDER: Exclude<ThucTeNhan, 'chua_xu_ly' | 'loai_tru' | 'di_san_he_cu'>[] = [
   'trung',
   'thu_ly_moi',
   'tra_lai',
@@ -82,6 +83,7 @@ const TRUTH_ORDER: Exclude<ThucTeNhan, 'chua_xu_ly' | 'loai_tru'>[] = [
   'chuyen_ngoai',
   'luu_theo_doi',
   'khac',
+  'chua_phan_loai',
 ];
 
 function buildCaseIndex(casesDir: string): Map<string, CaRecord> {
@@ -121,6 +123,7 @@ export function renderSoSanhBaoCao(report: SoSanhReport): string {
     `  - Tổng file gợi ý         : ${s.tong_file_goi_y} (lỗi hỏng: ${s.so_file_hong}, chưa có hồ sơ ca: ${s.so_chua_co_ca})`,
     `  - Chờ Phong xử lý         : ${s.so_cho_phong_xu_ly}`,
     `  - Đơn loại trừ (xác nhận) : ${s.so_loai_tru}`,
+    `  - Di sản hệ cũ (loại mẫu) : ${s.so_di_san_he_cu}`,
     `  - Tổng ca đã đối chiếu    : ${s.tong_ca_doi_chieu}`,
     `  - Khớp hướng              : ${s.khop} (${pct})${s.tong_trung_khop_huong ? ` (trùng khớp chi tiết: ${s.khop_chi_tiet_trung}/${s.tong_trung_khop_huong})` : ''}`,
     `  - LỆCH                    : ${s.lech}`,
@@ -199,6 +202,7 @@ export function runSoSanh(opts: {
   fs.mkdirSync(outDir, { recursive: true });
 
   const { rules, phien_ban_luat } = loadRules(opts.rulesLoadOpts);
+  const truthMap = loadTruthMap(opts.rulesLoadOpts);
   const nhanXacNhanMap = loadNhanXacNhan(opts.rulesLoadOpts?.nhanXacNhanPath);
   const caseById = buildCaseIndex(casesDir);
 
@@ -208,6 +212,7 @@ export function runSoSanh(opts: {
   let soChuaCoCa = 0;
   let soChoPhongXuLy = 0;
   let soLoaiTru = 0;
+  let soDiSanHeCu = 0;
   let khop = 0;
   let khopChiTietTrung = 0;
   let tongTrungKhopHuong = 0;
@@ -262,7 +267,7 @@ export function runSoSanh(opts: {
       continue;
     }
 
-    const truth = thucTe(caseRecord, nhanXacNhanMap);
+    const truth = thucTe(caseRecord, nhanXacNhanMap, truthMap);
     const cmp = compareCase(truth, goiYHuong, goiYChiTiet ?? undefined);
     const coBanScan = getCoBanScan(caseRecord);
     const maDon = sug.maDon ?? caseRecord.don?.tieuDe?.maDon ?? null;
@@ -271,6 +276,8 @@ export function runSoSanh(opts: {
       soChoPhongXuLy++;
     } else if (cmp.loai === 'loai_tru') {
       soLoaiTru++;
+    } else if (cmp.loai === 'di_san_he_cu') {
+      soDiSanHeCu++;
     } else if (cmp.loai === 'khop') {
       khop++;
       if (truth.nhan === 'trung') {
@@ -355,6 +362,7 @@ export function runSoSanh(opts: {
       so_chua_co_ca: soChuaCoCa,
       so_cho_phong_xu_ly: soChoPhongXuLy,
       so_loai_tru: soLoaiTru,
+      so_di_san_he_cu: soDiSanHeCu,
       tong_ca_doi_chieu: tongDoiChieu,
       khop,
       khop_chi_tiet_trung: khopChiTietTrung,

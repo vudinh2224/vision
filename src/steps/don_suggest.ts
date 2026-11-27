@@ -17,6 +17,7 @@ import type {
   SuggestionSummaryItem,
 } from '../rules/types';
 import { sanitizeTelegramError, telegramBot } from '../telegram';
+import { formatDonLabel } from '../util/don-label';
 import { PHIEN_BAN_BO_DOC } from './don_read';
 
 const FLAG_SHORT_LABELS: Record<CanhBaoHoiCode, string> = {
@@ -38,6 +39,7 @@ const FLAG_SHORT_LABELS: Record<CanhBaoHoiCode, string> = {
 interface RuntimeSuggestionEntry {
   urlDonId: string;
   maDon: string | null;
+  soHieuDon?: string | null;
   goi_y: SuggestionSummaryItem;
   goi_y_ca_luat_nhap: SuggestionSummaryItem;
   facts_tom_tat: FactsTomTat;
@@ -146,16 +148,19 @@ export const goi_y_don: StepFn = async (ctx, params) => {
   fs.writeFileSync(outFile, JSON.stringify(filePayload, null, 2));
 
   const list = Array.isArray(ctx.vars.suggestions) ? (ctx.vars.suggestions as RuntimeSuggestionEntry[]) : [];
+  const soHieuDon: string | null = (don.thongTinChung?.soHieuDon ?? ctx.vars.item?.soHieu ?? '').trim() || null;
   const runtimeEntry: RuntimeSuggestionEntry = {
     urlDonId,
     maDon,
+    soHieuDon,
     goi_y: goiYSummary,
     goi_y_ca_luat_nhap: goiYNhapSummary,
     facts_tom_tat: goi_y.facts_tom_tat,
   };
   ctx.vars.suggestions = [...list.filter((x) => x.urlDonId !== urlDonId), runtimeEntry];
 
-  const msg = `Gợi ý đơn ${maDon ?? urlDonId}: ${goiYSummary.huong}${goiYSummary.chi_tiet ? ` (${goiYSummary.chi_tiet})` : ''} [${goiYSummary.luat_khop.join(', ') || 'cần hỏi'}].`;
+  const label = formatDonLabel(soHieuDon, urlDonId);
+  const msg = `Gợi ý đơn ${label}: ${goiYSummary.huong}${goiYSummary.chi_tiet ? ` (${goiYSummary.chi_tiet})` : ''} [${goiYSummary.luat_khop.join(', ') || 'cần hỏi'}].`;
   ctx.log.info(msg);
   return { message: msg };
 };
@@ -278,11 +283,11 @@ export function buildSuggestionSummaryText(
   const askCount = total - autoCount;
 
   const lines: string[] = [
-    `Gợi ý xử lý đơn chờ xử lý: ${total} đơn (${autoCount} gợi ý tự động, ${askCount} cần hỏi)`,
+    `Gợi ý xử lý đơn chờ xử lý: ${total} đơn (${autoCount} gợi ý tự động, ${askCount} cần hỏi${errorItems.length ? `, ${errorItems.length} lỗi` : ''})`,
   ];
 
   for (const entry of suggestions) {
-    const ma = entry.maDon ?? entry.urlDonId;
+    const ma = entry.soHieuDon !== undefined ? formatDonLabel(entry.soHieuDon, entry.urlDonId) : (entry.maDon ?? entry.urlDonId);
     const huongDisplay = formatHuongDisplay(entry.goi_y);
     const reason = formatShortReason(entry);
     lines.push(`${ma} · ${huongDisplay} · ${reason}`);
@@ -303,13 +308,17 @@ export function buildSuggestionSummaryText(
 export const bao_cao_goi_y: StepFn = async (ctx, params) => {
   const suggestions = Array.isArray(ctx.vars.suggestions) ? (ctx.vars.suggestions as RuntimeSuggestionEntry[]) : [];
   const items = Array.isArray(ctx.vars.items) ? (ctx.vars.items as Array<{ index: number; key?: string; status: string; reason?: string }>) : [];
-  const rows = Array.isArray(ctx.vars.rows) ? (ctx.vars.rows as Array<{ rowKey?: string; maDon?: string }>) : [];
+  const rows = Array.isArray(ctx.vars.rows) ? (ctx.vars.rows as Array<{ rowKey?: string; maDon?: string; soHieu?: string }>) : [];
 
   const errorItems = items
     .filter((it) => it.status === 'skipped_error')
     .map((it) => {
       const row = rows.find((r) => r.rowKey && r.rowKey === it.key) ?? rows[it.index];
-      const maDon = (row?.maDon ?? it.key ?? `đơn #${it.index + 1}`).trim();
+      const maDon = row
+        ? formatDonLabel(row.soHieu, row.rowKey)
+        : it.key
+          ? formatDonLabel(null, it.key)
+          : `đơn #${it.index + 1}`;
       const rawReason = String(it.reason ?? 'lỗi không xác định').split('\n')[0].slice(0, 140);
       return { maDon, reason: rawReason };
     });
@@ -317,7 +326,8 @@ export const bao_cao_goi_y: StepFn = async (ctx, params) => {
   const text = buildSuggestionSummaryText(suggestions, errorItems);
   const autoCount = suggestions.filter((s) => s.goi_y.huong !== 'can_hoi').length;
   const askCount = suggestions.length - autoCount;
-  const shortSummary = `${suggestions.length} đơn (${autoCount} gợi ý tự động, ${askCount} cần hỏi${errorItems.length ? `, ${errorItems.length} lỗi` : ''})`;
+  const errNames = errorItems.length ? ` [${errorItems.map((e) => e.maDon).join(', ')}]` : '';
+  const shortSummary = `${suggestions.length} đơn (${autoCount} gợi ý tự động, ${askCount} cần hỏi${errorItems.length ? `, ${errorItems.length} lỗi${errNames}` : ''})`;
 
   if (!telegramBot.isConfigured()) {
     ctx.log.info(`Chưa cấu hình Telegram; bỏ qua gửi báo cáo gợi ý (${shortSummary}).`);

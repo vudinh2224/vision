@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { dirs } from '../paths';
 import { WorkError, type StepFn } from '../engine/types';
+import { donLabel } from '../util/don-label';
 import { PHIEN_BAN_BO_DOC } from './don_read';
 
 const safeUrl = (u: string) => { try { const x = new URL(u); return x.origin + x.pathname; } catch { return ''; } };
@@ -98,7 +99,7 @@ export const luu_ho_so: StepFn = async (ctx, params) => {
         if (old && typeof old.soCa === 'object' && old.soCa) prevSoCa = old.soCa;
         if (typeof old?.meta?.docLuc === 'string') prevDocLuc = old.meta.docLuc;
       } catch (err) {
-        ctx.log.warn(`Không đọc được soCa cũ của ${don.urlDonId}: ${(err as Error).message}`, undefined, 'work');
+        ctx.log.warn(`Không đọc được soCa cũ của ${donLabel(don)}: ${(err as Error).message}`, undefined, 'work');
       }
       if (isOverwrite) {
         const backupDir = path.join(casesDir, '_cu');
@@ -131,6 +132,6 @@ export const luu_ho_so: StepFn = async (ctx, params) => {
   sum = sum.filter((x) => x.urlDonId !== don.urlDonId);
   sum.push({ urlDonId: don.urlDonId, maDon: don.tieuDe.maDon, loaiForm: don.loaiForm, soNguoiDungDon: don.nguoiDungDon.length, soDonLienQuan: record.lienQuan.don.length, soBanAnLienQuan: record.lienQuan.banAn.length, soKetQuaGiaiQuyet: record.lienQuan.ketQuaGiaiQuyet.length, soCanhBao: canhBao.length, daXuLy: don.thanhTienTrinh.daXuLy });
   fs.writeFileSync(sumFile, JSON.stringify(sum, null, 2));
-  const msg = `Đã lưu hồ sơ đơn ${don.tieuDe.maDon} (${don.loaiForm}): ${record.lienQuan.don.length} đơn liên quan, ${canhBao.length} cảnh báo.`;
+  const msg = `Đã lưu hồ sơ đơn ${donLabel(don)} (${don.loaiForm}): ${record.lienQuan.don.length} đơn liên quan, ${canhBao.length} cảnh báo.`;
   ctx.log.info(msg); return { message: msg };
 };

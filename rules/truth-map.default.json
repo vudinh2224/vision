@@ -1,0 +1,106 @@
+{
+  "phienBan": "truth-map/1",
+  "ghiChu": "Bảng ánh xạ kết quả đã lưu trên e-QLTA (xuLy.noiChuyenDen, thanhTienTrinh.tomTatKetQuaDaLuu, trangThaiDon, trangThaiThuLyDon) sang nhãn đáp án thật.",
+  "theoTomTatKetQua": [
+    {
+      "id": "tom_tat_don_trung_luu_theo_doi",
+      "prefixFold": "don_trung_luu_theo_doi",
+      "nhan": "di_san_he_cu",
+      "lyDo": "Đơn trùng - Lưu theo dõi (di sản hệ cũ, không tính vào mẫu số backtest)."
+    },
+    {
+      "id": "tom_tat_da_ycbs_luu_theo_doi",
+      "prefixFold": "da_ycbs_luu_theo_doi",
+      "nhan": "di_san_he_cu",
+      "lyDo": "Đơn đã yêu cầu bổ sung - Lưu theo dõi (di sản hệ cũ, không tính vào mẫu số backtest)."
+    },
+    {
+      "id": "tom_tat_luu_theo_doi",
+      "prefixFold": "luu theo doi",
+      "nhan": "luu_theo_doi"
+    },
+    {
+      "id": "tom_tat_tra_lai_don",
+      "prefixFold": "tra lai don",
+      "nhan": "tra_lai"
+    },
+    {
+      "id": "tom_tat_toa_khac",
+      "prefixFold": "toa khac",
+      "nhan": "chuyen_ngoai",
+      "chiTiet": "toa_khac"
+    },
+    {
+      "id": "tom_tat_ngoai_toa_an",
+      "prefixFold": "ngoai toa an",
+      "nhan": "chuyen_ngoai",
+      "chiTiet": "ngoai_toa_an"
+    },
+    {
+      "id": "tom_tat_noi_bo_khong_du_dieu_kien",
+      "prefixFold": "noi bo · don khong du dieu kien",
+      "nhan": "chua_du_dieu_kien",
+      "chiTiet": "Đơn không đủ điều kiện"
+    },
+    {
+      "id": "tom_tat_noi_bo_chua_du_dieu_kien",
+      "prefixFold": "noi bo · don chua du dieu kien",
+      "nhan": "chua_du_dieu_kien",
+      "chiTiet": "Đơn chưa đủ điều kiện"
+    },
+    {
+      "id": "tom_tat_noi_bo_thu_ly_moi",
+      "prefixFold": "noi bo · don du dieu kien · thu ly moi",
+      "nhan": "thu_ly_moi"
+    },
+    {
+      "id": "tom_tat_chua_chon_ket_qua",
+      "prefixFold": "chua chon ket qua",
+      "nhan": "chua_xu_ly"
+    }
+  ],
+  "theoNoiChuyenDen": [
+    {
+      "id": "noi_chuyen_don_trung_luu_theo_doi",
+      "valuesFold": ["don trung - luu theo doi", "don_trung_luu_theo_doi"],
+      "nhan": "di_san_he_cu",
+      "lyDo": "Đơn trùng - Lưu theo dõi (di sản hệ cũ, không tính vào mẫu số backtest)."
+    },
+    {
+      "id": "noi_chuyen_da_ycbs_luu_theo_doi",
+      "valuesFold": ["don da yeu cau bo sung - luu theo doi", "da_ycbs_luu_theo_doi"],
+      "nhan": "di_san_he_cu",
+      "lyDo": "Đơn đã yêu cầu bổ sung - Lưu theo dõi (di sản hệ cũ, không tính vào mẫu số backtest)."
+    },
+    {
+      "id": "noi_chuyen_luu_theo_doi",
+      "valuesFold": ["luu theo doi"],
+      "nhan": "luu_theo_doi"
+    },
+    {
+      "id": "noi_chuyen_tra_lai_don",
+      "valuesFold": ["tra lai don"],
+      "nhan": "tra_lai",
+      "chiTietTu": "lyDoTraLaiDon"
+    },
+    {
+      "id": "noi_chuyen_toa_khac",
+      "valuesFold": ["toa khac"],
+      "nhan": "chuyen_ngoai",
+      "chiTiet": "toa_khac"
+    },
+    {
+      "id": "noi_chuyen_ngoai_toa_an",
+      "valuesFold": ["ngoai toa an"],
+      "nhan": "chuyen_ngoai",
+      "chiTiet": "ngoai_toa_an"
+    }
+  ],
+  "noiBo": {
+    "valuesFold": ["noi bo"],
+    "trangThaiKhongDuDieuKienFold": ["don khong du dieu kien", "don chua du dieu kien"],
+    "trangThaiDuDieuKienFold": ["don du dieu kien"],
+    "trangThaiThuLyMoiFold": ["thu ly moi"],
+    "trangThaiDaThuLyFold": ["da thu ly"]
+  }
+}

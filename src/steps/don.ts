@@ -1,4 +1,5 @@
-import { WorkError, type StepFn } from '../engine/types';
+import { CancelledError, SessionExpiredError, WorkError, type StepFn } from '../engine/types';
+import { formatDonLabel } from '../util/don-label';
 import { assertNotices, assertSession, pollUntil, scope } from './util';
 import { safeClick } from './guard';
 import { open_menu, select_tab } from './navigation';
@@ -48,7 +49,7 @@ export const open_don: StepFn = async (ctx, params) => {
   const wanted = params.rowKey ? String(params.rowKey) : params.index !== undefined ? rows[Number(params.index)]?.rowKey : params.maDon !== undefined ? rows.find((x: any) => x.maDon === String(params.maDon))?.rowKey : ctx.vars.item?.rowKey;
   if (!wanted) return { outcome: 'not_found', message: 'Không xác định được đơn cần mở.' };
   await clearModals(ctx);
-  // mode=view: mở trang CHI TIẾT (nút "Xem"), dùng cho đơn đã hoàn thành để không đụng vào nút Sửa.
+  // mode=view: mở trang CHI TIẾT (nút "Xem"), ưu tiên điều hướng thẳng /chi-tiet/<uuid>, chỉ fallback rê chuột/ba chấm khi không dùng được.
   const view = params.mode === 'view'; const pageKind = view ? 'chi-tiet' : 'them-moi';
   // Đang ở trang sửa/chi tiết của đơn KHÁC (item trước bị bỏ qua giữa chừng): quay về danh sách trước.
   const here = new URL(ctx.page.url()).pathname;
@@ -63,6 +64,43 @@ export const open_don: StepFn = async (ctx, params) => {
     await waitEditForm(ctx, pageKind, wanted, view);
     return { message: `Đã mở đơn ${wanted}.` };
   }
+  const rowMeta = rows.find((x: any) => x.rowKey === wanted);
+  const currentTab = await (async () => {
+    try {
+      const p = new URL(ctx.page.url()).pathname;
+      if (p.endsWith('/quan-ly-don/danh-sach-don')) {
+        const active = await (await scope(ctx)).locator('.ant-tabs-tab-active').getAttribute('data-node-key').catch(() => null);
+        if (active) return active;
+      }
+    } catch { /* bỏ qua lỗi đọc URL */ }
+    return String(ctx.vars.item?.tab ?? ctx.vars.activeTab ?? 'cho-xu-ly');
+  })();
+  const itemIdx = params.index ?? rows.findIndex((x: any) => x.rowKey === wanted);
+  const itemLabel = formatDonLabel(rowMeta?.soHieu ?? ctx.vars.item?.soHieu, wanted);
+
+  if (view && !params.forceMenu && UUID_RE.test(wanted)) {
+    ctx.vars.openedDon = { rowKey: wanted, maDon: rowMeta?.maDon ?? ctx.vars.item?.maDon ?? null, tab: currentTab, index: itemIdx, viaUrl: true };
+    const base = ctx.appBase.endsWith('/') ? ctx.appBase : `${ctx.appBase}/`;
+    const targetUrl = `${base}quan-ly-don/chi-tiet/${wanted}`;
+    try {
+      ctx.log.info(`Mở thẳng trang chi tiết đơn ${itemLabel}.`);
+      await ctx.page.goto(targetUrl, { waitUntil: 'domcontentloaded' });
+      await waitEditForm(ctx, 'chi-tiet', wanted, true);
+      return { message: `Đã mở đơn ${wanted}.` };
+    } catch (e) {
+      if (e instanceof CancelledError || e instanceof SessionExpiredError) throw e;
+      if (e instanceof WorkError && (e.code === 'unexpected_modal' || e.code === 'notice_transient' || e.code === 'unknown_notice_signal')) throw e;
+      ctx.log.warn(`Không mở thẳng được đơn ${itemLabel} (${(e as Error).message}); chuyển sang cách mở menu hàng đơn.`, undefined, 'work');
+      const onListNow = (() => {
+        try { return new URL(ctx.page.url()).pathname.endsWith('/quan-ly-don/danh-sach-don'); } catch { return false; }
+      })();
+      if (!onListNow) {
+        await open_menu(ctx, { route: 'quan-ly-don/danh-sach-don', wait: 'none' }, { id: 'open_don_fallback_menu', action: 'open_menu' });
+        await select_tab(ctx, { tab: currentTab }, { id: 'open_don_fallback_tab', action: 'select_tab' });
+      }
+    }
+  }
+
   // collect_rows để danh sách ở trang cuối; muốn tìm đơn ở trang trước phải quay về trang 1 rồi lật tới.
   if (!(await (await scope(ctx)).locator(`tr.ant-table-row[data-row-key="${wanted}"]:visible`).count())) {
     for (let i = 0; i < ctx.settings.maxPages; i++) {
@@ -76,24 +114,48 @@ export const open_don: StepFn = async (ctx, params) => {
   for (let i = 0; i < ctx.settings.maxPages; i++) {
     const sc = await scope(ctx); const row = sc.locator(`tr.ant-table-row[data-row-key="${wanted}"]:visible`).first();
     if (await row.count()) {
-      const tab = await sc.locator('.ant-tabs-tab-active').getAttribute('data-node-key') || 'cho-xu-ly';
-      ctx.vars.openedDon = { rowKey: wanted, tab, page: await pageNumber(ctx), index: params.index ?? rows.findIndex((x: any) => x.rowKey === wanted) };
-      let edit: ReturnType<typeof row.locator>;
+      const tab = await sc.locator('.ant-tabs-tab-active').getAttribute('data-node-key') || currentTab;
+      ctx.vars.openedDon = { rowKey: wanted, tab, page: await pageNumber(ctx), index: itemIdx };
       if (view) {
-        // Nút "Xem" nằm trong menu ẩn (biểu tượng ba chấm ở cuối hàng), chỉ hiện khi rê chuột vào. Menu còn có "Xóa", "Chuyển cho cán bộ"…: chỉ bấm đúng mục "Xem".
+        // Cách dự phòng: mở menu ẩn ba chấm và bấm "Xem", thử lại tối đa 3 lần với chờ tăng dần, không chờ 30 giây một lần.
         const more = row.locator('[data-icon="more"], .anticon-more, .ant-dropdown-trigger').first();
         if (!(await more.count())) return { outcome: 'not_found', message: 'Không thấy biểu tượng menu (ba chấm) ở cuối hàng.' };
         const menu = ctx.page.locator('.ant-dropdown:not(.ant-dropdown-hidden)');
-        await more.hover();
-        const opened = await pollUntil(ctx, 'menu của hàng đơn hiện ra', 3000, async () => (await menu.getByText('Xem', { exact: true }).count()) > 0, { intervalMs: 150 }).then(() => true).catch((e) => { if (e instanceof WorkError && e.code === 'timeout') return false; throw e; });
-        if (!opened) { ctx.log.info('Rê chuột chưa mở menu hàng đơn; thử bấm vào biểu tượng ba chấm (chỉ mở menu).'); await safeClick(ctx, more, { allow: ['.anticon-more', '.ant-dropdown-trigger'] }); }
-        edit = menu.getByText('Xem', { exact: true });
-        await pollUntil(ctx, 'mục "Xem" trong menu hàng đơn', ctx.settings.stepTimeoutMs, async () => (await edit.count()) > 0, { intervalMs: 150 });
+        const retryDelays = [300, 900, 2000];
+        let clickedXem = false;
+        let lastMenuErr: unknown;
+        for (let attempt = 1; attempt <= 3; attempt++) {
+          ctx.checkCancel();
+          try {
+            await more.hover({ timeout: 3000 });
+            const opened = await pollUntil(ctx, 'menu của hàng đơn hiện ra', 2500, async () => (await menu.getByText('Xem', { exact: true }).count()) > 0, { intervalMs: 120 })
+              .then(() => true)
+              .catch((e) => { if (e instanceof WorkError && e.code === 'timeout') return false; throw e; });
+            if (!opened) {
+              ctx.log.info(`Lần ${attempt}/3: rê chuột chưa mở menu hàng đơn; thử bấm vào biểu tượng ba chấm (chỉ mở menu).`);
+              await safeClick(ctx, more, { allow: ['.anticon-more', '.ant-dropdown-trigger'], timeout: 3000 });
+            }
+            const xem = menu.getByText('Xem', { exact: true });
+            await pollUntil(ctx, 'mục "Xem" trong menu hàng đơn', 3000, async () => (await xem.count()) > 0 && (await xem.first().isVisible().catch(() => false)), { intervalMs: 100 });
+            await safeClick(ctx, xem.first(), { allow: ['Xem'], timeout: 3000 });
+            clickedXem = true;
+            break;
+          } catch (e) {
+            if (e instanceof CancelledError || e instanceof SessionExpiredError) throw e;
+            if (e instanceof WorkError && e.code === 'forbidden_click') throw e;
+            lastMenuErr = e;
+            ctx.log.warn(`Lần ${attempt}/3 mở mục "Xem" cho đơn ${itemLabel} chưa thành công: ${(e as Error).message}`, undefined, 'work');
+            if (attempt < 3) await ctx.sleep(retryDelays[attempt - 1]);
+          }
+        }
+        if (!clickedXem) {
+          throw new WorkError('open_menu_item_failed', `Không bấm được mục "Xem" cho đơn ${itemLabel} sau 3 lần thử: ${(lastMenuErr as Error)?.message ?? 'không rõ lỗi'}`, undefined, 'error');
+        }
       } else {
-        edit = row.locator('button[aria-label="Sửa đơn"]');
+        const edit = row.locator('button[aria-label="Sửa đơn"]');
         if (!(await edit.count())) return { outcome: 'not_found', message: 'Không thấy nút Sửa đơn.' };
+        await safeClick(ctx, edit.first(), { allow: ['Sửa đơn'] });
       }
-      await safeClick(ctx, edit.first(), { allow: [view ? 'Xem' : 'Sửa đơn'] });
       await waitEditForm(ctx, pageKind, wanted, view);
       return { message: `Đã mở đơn ${wanted}.` };
     }
@@ -131,7 +193,15 @@ export const back_to_list: StepFn = async (ctx) => {
   await clearModals(ctx, 'Xuất hiện hộp thoại xác nhận khi rời trang.');
   const arrived = async () => {
     await assertSession(ctx); const sc = await scope(ctx);
-    return new URL(ctx.page.url()).pathname.endsWith('/quan-ly-don/danh-sach-don') && (await sc.locator(`.ant-tabs-tab-active[data-node-key="${opened.tab}"]`).count()) > 0 && (await sc.locator(`tr.ant-table-row[data-row-key="${opened.rowKey}"]:visible`).count()) > 0;
+    const onTab = new URL(ctx.page.url()).pathname.endsWith('/quan-ly-don/danh-sach-don') && (await sc.locator(`.ant-tabs-tab-active[data-node-key="${opened.tab}"]`).count()) > 0;
+    if (!onTab) return false;
+    if (opened.viaUrl) {
+      const spinning = await sc.locator('.ant-spin-spinning:visible').count();
+      const hasRows = (await sc.locator('tr.ant-table-row[data-row-key]:visible').count()) > 0;
+      const hasEmpty = (await sc.locator('.ant-empty:visible').count()) > 0;
+      return spinning === 0 && (hasRows || hasEmpty);
+    }
+    return (await sc.locator(`tr.ant-table-row[data-row-key="${opened.rowKey}"]:visible`).count()) > 0;
   };
   const noModal = async () => clearModals(ctx, 'Xuất hiện hộp thoại xác nhận khi rời trang; không bấm gì trong hộp thoại.');
   const shortWait = async () => pollUntil(ctx, 'quay lại danh sách', Math.min(2500, ctx.settings.stepTimeoutMs), async () => {
@@ -148,9 +218,19 @@ export const back_to_list: StepFn = async (ctx) => {
   if (!onView) ctx.log.warn('Quay lại danh sách: nút Quay lại không thành công, dùng lịch sử trình duyệt.', undefined, 'work');
   await ctx.page.goBack().catch(() => null); if (await shortWait()) return { message: 'Đã quay lại danh sách.' };
   ctx.log.warn('Quay lại danh sách: lịch sử không thành công, mở lại danh sách.', undefined, 'work');
-  await open_menu(ctx, { route: 'quan-ly-don/danh-sach-don', wait: 'none' }, { id: 'back_open_menu', action: 'open_menu' });
+  const alreadyOnList = await (async () => {
+    try {
+      if (!new URL(ctx.page.url()).pathname.endsWith('/quan-ly-don/danh-sach-don')) return false;
+      return (await (await scope(ctx)).locator('.ant-tabs-tab').count()) > 0;
+    } catch { return false; }
+  })();
+  if (!alreadyOnList) {
+    await open_menu(ctx, { route: 'quan-ly-don/danh-sach-don', wait: 'none' }, { id: 'back_open_menu', action: 'open_menu' });
+  }
   await select_tab(ctx, { tab: opened.tab }, { id: 'back_select_tab', action: 'select_tab' });
-  for (let p = 1; p < Number(opened.page ?? 1); p++) { const next = (await scope(ctx)).locator('li.ant-pagination-next:not(.ant-pagination-disabled) button').first(); if (!(await next.count())) break; await safeClick(ctx, next, { allow: ['.ant-pagination-next'] }); }
+  if (!opened.viaUrl) {
+    for (let p = 1; p < Number(opened.page ?? 1); p++) { const next = (await scope(ctx)).locator('li.ant-pagination-next:not(.ant-pagination-disabled) button').first(); if (!(await next.count())) break; await safeClick(ctx, next, { allow: ['.ant-pagination-next'] }); }
+  }
   await pollUntil(ctx, 'quay lại đúng hàng danh sách', ctx.settings.stepTimeoutMs, arrived);
   return { message: 'Đã quay lại danh sách.' };
 };

@@ -41,6 +41,8 @@ export interface LienQuanDonRecord {
   ngayChuyen?: NgayInfo | null;
   ghiChu?: string | null;
   ketQuaGiaiQuyetTomTat?: string | null;
+  daTraLai?: boolean;
+  lyDoTraLai?: string | null;
   chuaPhanTich?: string[];
   nguoiNhap?: string | null;
   tag?: string | null;
@@ -185,6 +187,18 @@ export interface DonLienQuanThuLyMoiFact {
   ngay_nhan: string | null;
 }
 
+export interface DonLienQuanDaTraLaiFact {
+  row_key: string | null;
+  ma_don: string | null;
+  tag: string | null;
+  da_tra_lai: boolean;
+  ly_do_tra_lai: string | null;
+  thu_tuc: ThuTucChuan | null;
+  khoa_nguoi: string[];
+  nguoi_nhap: string | null;
+  ngay_nhan: string | null;
+}
+
 export interface TrungFact {
   day_du: boolean;
   mot_phan: boolean;
@@ -236,6 +250,9 @@ export interface Facts {
   qua_3_nam: boolean | null;
   qua_5_nam: boolean | null;
   don_lien_quan_thu_ly_moi: DonLienQuanThuLyMoiFact[];
+  don_lien_quan_da_tra_lai: DonLienQuanDaTraLaiFact[];
+  co_don_lien_quan_da_tra_lai: boolean;
+  trung_don_da_tra_lai: boolean;
   trung: TrungFact;
   cung_ban_an_khac_nguoi: boolean;
   da_tung_nop_trong_nam_dau: boolean;
@@ -320,6 +337,8 @@ export interface FactsTomTat {
   qua_3_nam: boolean | null;
   qua_5_nam: boolean | null;
   so_don_lien_quan_thu_ly_moi: number;
+  so_don_lien_quan_da_tra_lai?: number;
+  trung_don_da_tra_lai?: boolean;
   trung: {
     day_du: boolean;
     mot_phan: boolean;
@@ -379,13 +398,46 @@ export type ThucTeNhan =
   | 'chua_du_dieu_kien'
   | 'thu_ly_moi'
   | 'khac'
+  | 'chua_phan_loai'
   | 'chua_xu_ly'
-  | 'loai_tru';
+  | 'loai_tru'
+  | 'di_san_he_cu';
 
 export interface NhanXacNhanEntry {
-  nhan: Exclude<ThucTeNhan, 'khac' | 'chua_xu_ly'>;
+  nhan: Exclude<ThucTeNhan, 'khac' | 'chua_phan_loai' | 'chua_xu_ly'>;
   ly_do: string;
   chi_tiet?: string | null;
+}
+
+export interface TruthTomTatRule {
+  id: string;
+  prefixFold: string;
+  nhan: ThucTeNhan;
+  chiTiet?: string;
+  lyDo?: string;
+}
+
+export interface TruthNoiChuyenRule {
+  id: string;
+  valuesFold: string[];
+  nhan: ThucTeNhan;
+  chiTiet?: string;
+  chiTietTu?: 'lyDoTraLaiDon';
+  lyDo?: string;
+}
+
+export interface TruthMapConfig {
+  phienBan: string;
+  ghiChu?: string;
+  theoTomTatKetQua: TruthTomTatRule[];
+  theoNoiChuyenDen: TruthNoiChuyenRule[];
+  noiBo: {
+    valuesFold: string[];
+    trangThaiKhongDuDieuKienFold: string[];
+    trangThaiDuDieuKienFold: string[];
+    trangThaiThuLyMoiFold: string[];
+    trangThaiDaThuLyFold: string[];
+  };
 }
 
 export interface ThucTeKetQua {
