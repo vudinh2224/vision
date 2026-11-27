@@ -71,10 +71,9 @@ export const liet_ke_ca_da_luu: StepFn = async (ctx, params) => {
 export const luu_ho_so: StepFn = async (ctx, params) => {
   const don = ctx.vars.don; const lq = ctx.vars.lienQuan;
   if (!don || !don.urlDonId) throw new WorkError('no_don', 'Chưa có dữ liệu đơn để lưu hồ sơ (cần read_don trước).', undefined, 'error');
-  const isOverwrite = Boolean(ctx.vars.openedDon?.viaUrl || params.ghiDe);
-  if (isOverwrite && !String(don.thongTinChung?.soHieuDon ?? '').trim()) {
-    throw new WorkError('incomplete_don', 'Hồ sơ đọc thiếu Số hiệu đơn (soHieuDon); không ghi đè bản cũ.', undefined, 'error');
-  }
+  // Ghi đè chỉ khi flow yêu cầu rõ (ghiDe). Mở đơn bằng URL KHÔNG có nghĩa là ghi đè (M2a/M2b mở thẳng bằng URL cho mọi đơn).
+  const isOverwrite = Boolean(params.ghiDe);
+  const soHieuMoi = String(don.thongTinChung?.soHieuDon ?? '').trim();
 
   const dir = path.join(dirs.runs, ctx.runId, 'don'); fs.mkdirSync(dir, { recursive: true });
   const canhBao = [...(don.canhBao ?? []), ...(lq?.canhBao ?? [])];
@@ -92,14 +91,20 @@ export const luu_ho_so: StepFn = async (ctx, params) => {
     const caseFile = path.join(casesDir, `${don.urlDonId}.json`);
     let prevSoCa: Record<string, unknown> | null = null;
     let prevDocLuc: string | null = null;
+    let prevSoHieu = '';
 
     if (fs.existsSync(caseFile)) {
       try {
         const old = JSON.parse(fs.readFileSync(caseFile, 'utf8'));
         if (old && typeof old.soCa === 'object' && old.soCa) prevSoCa = old.soCa;
         if (typeof old?.meta?.docLuc === 'string') prevDocLuc = old.meta.docLuc;
+        prevSoHieu = String(old?.don?.thongTinChung?.soHieuDon ?? '').trim();
       } catch (err) {
         ctx.log.warn(`Không đọc được soCa cũ của ${donLabel(don)}: ${(err as Error).message}`, undefined, 'work');
+      }
+      // Chỉ chặn khi bản cũ CÓ số hiệu mà lần đọc mới mất số hiệu (đọc hỏng). Đơn hệ cũ vốn không có số hiệu thì cho qua.
+      if (isOverwrite && prevSoHieu && !soHieuMoi) {
+        throw new WorkError('incomplete_don', 'Hồ sơ đọc thiếu Số hiệu đơn (soHieuDon) trong khi bản cũ có; không ghi đè bản cũ.', undefined, 'error');
       }
       if (isOverwrite) {
         const backupDir = path.join(casesDir, '_cu');
