@@ -150,17 +150,12 @@ function buildRuleReasons(rule: Rule, facts: Facts, nguoiCanNhap?: string[], chi
   return reasons;
 }
 
-/** Đề xuất hướng xử lý cho một hồ sơ ca dựa trên bộ luật và tham số (không ném lỗi khi thiếu dữ liệu). */
-export function suggest(
-  record: CaRecord,
+function suggestCore(
+  facts: Facts,
+  facts_tom_tat: FactsTomTat,
   rules: Rule[],
-  params: Params,
-  opts: { phien_ban_luat?: string } = {},
+  phien_ban_luat: string,
 ): Suggestion {
-  const facts = computeFacts(record, params);
-  const facts_tom_tat = summarizeFacts(facts);
-  const phien_ban_luat = opts.phien_ban_luat ?? 'rules/2';
-
   const matched = rules.filter((r) => evalWhen(r.when, facts as Record<string, any>, r.id));
   const luat_khop = matched.map((r) => r.id);
 
@@ -262,5 +257,61 @@ export function suggest(
     canh_bao_hoi: facts.canh_bao_hoi,
     facts_tom_tat,
     phien_ban_luat,
+  };
+}
+
+function suggestApprovedWithDraftNotice(
+  facts: Facts,
+  facts_tom_tat: FactsTomTat,
+  rules: Rule[],
+  phien_ban_luat: string,
+): Suggestion {
+  const approvedRules = rules.filter((r) => r.trang_thai === 'da_duyet');
+  const res = suggestCore(facts, facts_tom_tat, approvedRules, phien_ban_luat);
+  if (res.huong === 'can_hoi' && res.luat_khop.length === 0) {
+    const matchedDrafts = rules.filter((r) => r.trang_thai !== 'da_duyet' && evalWhen(r.when, facts as Record<string, any>, r.id));
+    if (matchedDrafts.length > 0) {
+      const draftNote = matchedDrafts.map((r) => `luật ${r.id} chưa được duyệt`).join('; ');
+      const rest = res.ly_do.filter((l) => l !== 'Không có luật nào khớp với dữ kiện hiện tại.');
+      res.ly_do = [`Không áp dụng tự động: ${draftNote}.`, ...rest];
+    }
+  }
+  return res;
+}
+
+/**
+ * Đề xuất hướng xử lý cho một hồ sơ ca dựa trên bộ luật và tham số (không ném lỗi khi thiếu dữ liệu).
+ * Mặc định CHỈ dùng luật đã duyệt (`trang_thai === 'da_duyet'`); truyền `baoGomLuatNhap: true` khi cần chạy cả luật nháp.
+ */
+export function suggest(
+  record: CaRecord,
+  rules: Rule[],
+  params: Params,
+  opts: { phien_ban_luat?: string; baoGomLuatNhap?: boolean } = {},
+): Suggestion {
+  const facts = computeFacts(record, params);
+  const facts_tom_tat = summarizeFacts(facts);
+  const phien_ban_luat = opts.phien_ban_luat ?? 'rules/3';
+
+  if (opts.baoGomLuatNhap) {
+    return suggestCore(facts, facts_tom_tat, rules, phien_ban_luat);
+  }
+  return suggestApprovedWithDraftNotice(facts, facts_tom_tat, rules, phien_ban_luat);
+}
+
+/** Chạy song song cả luật đã duyệt (`goi_y`) và toàn bộ luật kể cả nháp (`goi_y_ca_luat_nhap`) trên cùng dữ kiện. */
+export function suggestWithDrafts(
+  record: CaRecord,
+  rules: Rule[],
+  params: Params,
+  opts: { phien_ban_luat?: string } = {},
+): { goi_y: Suggestion; goi_y_ca_luat_nhap: Suggestion; facts: Facts } {
+  const facts = computeFacts(record, params);
+  const facts_tom_tat = summarizeFacts(facts);
+  const phien_ban_luat = opts.phien_ban_luat ?? 'rules/3';
+  return {
+    goi_y: suggestApprovedWithDraftNotice(facts, facts_tom_tat, rules, phien_ban_luat),
+    goi_y_ca_luat_nhap: suggestCore(facts, facts_tom_tat, rules, phien_ban_luat),
+    facts,
   };
 }

@@ -81,6 +81,12 @@ export interface LienQuanBanAnRecord {
   trangThaiBanAn?: string | null;
 }
 
+export interface BanScanInfo {
+  coKhungXem: boolean;
+  soPhanTu: number;
+  coThongBaoKhongTaiDuoc: boolean;
+}
+
 export interface CaRecord {
   meta?: {
     docLuc?: string | null;
@@ -154,6 +160,7 @@ export interface CaRecord {
       idDonTrung?: string | null;
       thongTinDonTrung?: string | null;
     } | null;
+    banScan?: BanScanInfo | null;
     canhBao?: string[] | null;
   } | null;
   lienQuan?: {
@@ -256,6 +263,8 @@ export interface Rule {
   nguoi_can_nhap?: string[] | { path: string };
   bangChung: string[];
   trang_thai: 'nhap' | 'da_duyet';
+  duyet_boi?: string;
+  duyet_ngay?: string;
 }
 
 export interface Params {
@@ -332,6 +341,34 @@ export interface Suggestion {
   canh_bao_hoi: CanhBaoHoiCode[];
   facts_tom_tat: FactsTomTat;
   phien_ban_luat: string;
+}
+
+export interface SuggestionSummaryItem {
+  huong: HuongXuLy;
+  chi_tiet?: string;
+  nguoi_can_nhap?: string[];
+  ly_do: string[];
+  luat_khop: string[];
+  canh_bao_hoi: CanhBaoHoiCode[];
+}
+
+export interface SuggestionHistoryEntry {
+  luc: string;
+  runId: string;
+  huong: HuongXuLy;
+  chi_tiet: string | null;
+  luat_khop: string[];
+}
+
+export interface SuggestionFile {
+  urlDonId: string;
+  maDon: string | null;
+  tab: string | null;
+  goi_y: SuggestionSummaryItem;
+  goi_y_ca_luat_nhap: SuggestionSummaryItem;
+  facts_tom_tat: FactsTomTat;
+  phien_ban_luat: string;
+  lich_su: SuggestionHistoryEntry[];
 }
 
 export type ThucTeNhan =

@@ -1,8 +1,8 @@
 {
   "id": "m2a-dang-xu-ly",
-  "version": 1,
-  "name": "M2a · Lấy ca ĐANG XỬ LÝ (đơn TN-, bỏ qua đơn đã lấy)",
-  "description": "Tab Đang xử lý: lấy tối đa 50 đơn nền tảng mới (TN-) chưa có trong sổ ca, đọc trang Chi tiết (nút Xem), lưu vào data/cases.",
+  "version": 2,
+  "name": "M2a · Lấy ca ĐANG XỬ LÝ (mọi số hiệu, bỏ qua đơn đã lấy)",
+  "description": "Tab Đang xử lý: lấy tối đa 50 đơn (mọi số hiệu, gồm cả TN- và số hiệu số) chưa có trong sổ ca, đọc trang Chi tiết (nút Xem), lưu vào data/cases.",
   "steps": [
     {
       "id": "dang_nhap",
@@ -49,7 +49,7 @@
       },
       "params": {
         "maxPages": 15,
-        "soHieuPrefix": "TN-",
+        "soHieuPrefix": "",
         "stopAfterKept": 60,
         "boQuaDaLay": true
       }

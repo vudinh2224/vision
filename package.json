@@ -15,7 +15,8 @@
     "test:e2e:win": "node --import tsx test/run-e2e.mjs",
     "test:watch": "tsx test/watch.unit.ts && tsx test/ten.unit.ts",
     "test:rules": "tsx test/rules.unit.ts",
-    "backtest": "tsx src/rules/backtest-cli.ts"
+    "backtest": "tsx src/rules/backtest-cli.ts",
+    "so-sanh": "tsx src/rules/so-sanh.ts"
   },
   "dependencies": {
     "playwright": "^1.49.0"

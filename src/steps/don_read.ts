@@ -4,7 +4,7 @@ import { WorkError, type RunContext, type StepFn } from '../engine/types';
 import { chuanHoaTen } from '../util/ten';
 import { PAGE_DUMP_JS, type RawField, type RawPage } from './don_dom';
 
-export const PHIEN_BAN_BO_DOC = 'don-read/2';
+export const PHIEN_BAN_BO_DOC = 'don-read/3';
 
 export interface Ngay { iso: string | null; raw: string }
 export const parseNgay = (raw: string | null | undefined): Ngay | null => {
@@ -115,6 +115,7 @@ export function parseDon(raw: RawPage): { outcome: 'ok' | 'unsupported_form'; fo
       isXinHoanThiHanhAn: checked('thongTinChuyenDonVO_isXinHoanThiHanhAn'), coNoiDungToCao: checked('thongTinChuyenDonVO_coNoiDungToCao'), yKienChiDao: text('thongTinChiTietDon_yKienChiDao'),
     },
     nguoiThamGiaToTung: { nguyenDon: thamGia(/^Nguyên đơn/), biDon: thamGia(/^Bị đơn/), nguoiCoQuyenLoiNghiaVu: thamGia(/^Người có quyền lợi/) },
+    banScan: raw.banScan ?? { coKhungXem: false, soPhanTu: 0, coThongBaoKhongTaiDuoc: false },
     canhBao,
   };
   const toa = text('thongTinBanAn_maToaXetXu') ?? val('thongTinBanAn_tenToaXetXu');

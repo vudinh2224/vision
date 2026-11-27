@@ -3,13 +3,15 @@ import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { runBacktest } from '../src/rules/backtest';
-import { suggest } from '../src/rules/engine';
+import { runBacktest, formatCoBanScanLabel, getCoBanScan } from '../src/rules/backtest';
+import { suggest, suggestWithDrafts } from '../src/rules/engine';
 import { addCalendarYears, computeFacts, diffCalendar } from '../src/rules/facts';
 import { loadNhanXacNhan, loadParams, loadRules, validateNhanXacNhan, validateParams, validateRules } from '../src/rules/loader';
+import { runSoSanh } from '../src/rules/so-sanh';
 import { thucTe } from '../src/rules/truth';
-import type { CaRecord, NguoiDungDonRecord, Rule } from '../src/rules/types';
+import type { CaRecord, NguoiDungDonRecord, Rule, SuggestionFile } from '../src/rules/types';
 import { evalWhen } from '../src/rules/when';
+import { mergeDefaultTelegramCommands } from '../src/settings';
 import { chuanHoaTen } from '../src/util/ten';
 
 const params = loadParams();
@@ -219,7 +221,7 @@ assert.deepEqual(diffCalendar('2025-07-21', '2026-11-18'), { nam: 1, thang: 3, n
     nguoi: ['Nguyễn Văn A', 'Trần Thị B', 'Lê Văn C', 'Phạm Thị D', 'Hoàng Văn E'],
     lienQuanDon: [makeRelatedDon({ soHieu: '09D00004', nguoi: 'Nguyễn Văn A' })],
   });
-  const s = suggest(ca, rules, params);
+  const s = suggest(ca, rules, params, { baoGomLuatNhap: true });
   assert.equal(s.huong, 'thu_ly_moi');
   assert.equal(s.chi_tiet, 'trung_tham_phan');
   assert.deepEqual(s.luat_khop, ['R02']);
@@ -232,7 +234,7 @@ assert.deepEqual(diffCalendar('2025-07-21', '2026-11-18'), { nam: 1, thang: 3, n
     nguoi: ['Trần Thị B', 'Lê Văn C'],
     lienQuanDon: [makeRelatedDon({ soHieu: '09D00005', nguoi: 'Nguyễn Văn A, Trần Thị B' })],
   });
-  const s = suggest(ca, rules, params);
+  const s = suggest(ca, rules, params, { baoGomLuatNhap: true });
   assert.equal(s.huong, 'thu_ly_moi');
   assert.equal(s.chi_tiet, 'trung_tham_phan');
   assert.deepEqual(s.luat_khop, ['R02']);
@@ -247,7 +249,7 @@ assert.deepEqual(diffCalendar('2025-07-21', '2026-11-18'), { nam: 1, thang: 3, n
     ngayBuuDien: '2026-01-10',
     lienQuanDon: [makeRelatedDon({ soHieu: '09D00006', nguoi: 'Nguyễn Văn A' })],
   });
-  const s = suggest(ca, rules, params);
+  const s = suggest(ca, rules, params, { baoGomLuatNhap: true });
   assert.equal(s.huong, 'can_hoi');
   assert.ok(s.canh_bao_hoi.includes('cung_ban_an_khac_nguoi'));
   assert.deepEqual(s.luat_khop, ['R05']);
@@ -257,13 +259,13 @@ assert.deepEqual(diffCalendar('2025-07-21', '2026-11-18'), { nam: 1, thang: 3, n
 // (7) Quá hạn 1 năm -> R05; quá 3 năm lần đầu -> R06; nộp năm đầu rồi nộp lại >3 năm & <5 năm -> can_hoi; quá 5 năm -> R06
 {
   const caQua1 = makeCa({ ngayBanAn: '2025-01-10', ngayBuuDien: '2026-06-01' });
-  const s1 = suggest(caQua1, rules, params);
+  const s1 = suggest(caQua1, rules, params, { baoGomLuatNhap: true });
   assert.equal(s1.huong, 'tra_lai');
   assert.equal(s1.chi_tiet, 'dieu_327_qua_1_nam');
   assert.deepEqual(s1.luat_khop, ['R05']);
 
   const caQua3LanDau = makeCa({ ngayBanAn: '2022-01-10', ngayBuuDien: '2025-06-01' });
-  const s2 = suggest(caQua3LanDau, rules, params);
+  const s2 = suggest(caQua3LanDau, rules, params, { baoGomLuatNhap: true });
   assert.equal(s2.huong, 'tra_lai');
   assert.equal(s2.chi_tiet, 'dieu_334_het_thoi_han_khang_nghi');
   assert.deepEqual(s2.luat_khop, ['R06']);
@@ -274,7 +276,7 @@ assert.deepEqual(diffCalendar('2025-07-21', '2026-11-18'), { nam: 1, thang: 3, n
     ngayBuuDien: '2026-06-01',
     lienQuanDon: [makeRelatedDon({ nguoi: 'Nguyễn Văn A', ngayNhan: '2022-09-01', tag: 'Đã trả lại' })],
   });
-  const s3 = suggest(caGiaHanConHan, rules, params);
+  const s3 = suggest(caGiaHanConHan, rules, params, { baoGomLuatNhap: true });
   assert.equal(s3.facts_tom_tat.da_tung_nop_trong_nam_dau, true);
   assert.equal(s3.huong, 'can_hoi');
   assert.deepEqual(s3.luat_khop, []);
@@ -285,7 +287,7 @@ assert.deepEqual(diffCalendar('2025-07-21', '2026-11-18'), { nam: 1, thang: 3, n
     ngayBuuDien: '2026-06-01',
     lienQuanDon: [makeRelatedDon({ nguoi: 'Nguyễn Văn A', ngayNhan: '2020-09-01', tag: 'Đã trả lại' })],
   });
-  const s4 = suggest(caGiaHanQua5, rules, params);
+  const s4 = suggest(caGiaHanQua5, rules, params, { baoGomLuatNhap: true });
   assert.equal(s4.huong, 'tra_lai');
   assert.equal(s4.chi_tiet, 'dieu_334_het_thoi_han_khang_nghi');
   assert.deepEqual(s4.luat_khop, ['R06']);
@@ -354,7 +356,7 @@ assert.deepEqual(diffCalendar('2025-07-21', '2026-11-18'), { nam: 1, thang: 3, n
     mo_ta: 'Luật thử xung đột với R04',
     when: { path: 'trong_han_1_nam', op: 'eq', value: true },
     bangChung: [],
-    trang_thai: 'nhap',
+    trang_thai: 'da_duyet',
   };
   const s = suggest(makeCa({ ngayBanAn: '2025-07-21', ngayBuuDien: '2026-01-10' }), [...rules, extraRule], params);
   assert.equal(s.huong, 'can_hoi');
@@ -450,7 +452,7 @@ assert.deepEqual(diffCalendar('2025-07-21', '2026-11-18'), { nam: 1, thang: 3, n
     const r03 = mergedRules.rules.find((r) => r.id === 'R03');
     assert.equal(r03?.trang_thai, 'da_duyet');
     assert.equal(r03?.mo_ta, 'R03 đã sửa bởi người dùng');
-    assert.equal(mergedRules.phien_ban_luat, 'rules/2+user');
+    assert.equal(mergedRules.phien_ban_luat, 'rules/3+user');
 
     assert.equal(loadNhanXacNhan(nhanFile)['09D00001'].nhan, 'loai_tru');
   } finally {
@@ -490,7 +492,7 @@ assert.deepEqual(diffCalendar('2025-07-21', '2026-11-18'), { nam: 1, thang: 3, n
       makeNguoi('Phạm Thị D', { coCccd: false }),
     ],
   });
-  const sR07 = suggest(ca4ThieuCccd, rules, params);
+  const sR07 = suggest(ca4ThieuCccd, rules, params, { baoGomLuatNhap: true });
   assert.equal(sR07.huong, 'chua_du_dieu_kien');
   assert.equal(sR07.chi_tiet, 'thieu_cccd');
   assert.deepEqual(sR07.luat_khop, ['R07']);
@@ -501,7 +503,7 @@ assert.deepEqual(diffCalendar('2025-07-21', '2026-11-18'), { nam: 1, thang: 3, n
     ngayBanAn: '2025-10-01',
     ngayBuuDien: '2026-01-15',
   });
-  const sR08 = suggest(caVks, rules, params);
+  const sR08 = suggest(caVks, rules, params, { baoGomLuatNhap: true });
   assert.equal(sR08.huong, 'chuyen_ngoai');
   assert.equal(sR08.chi_tiet, 'ngoai_toa_an');
   assert.deepEqual(sR08.luat_khop, ['R08']);
@@ -661,6 +663,7 @@ assert.deepEqual(diffCalendar('2025-07-21', '2026-11-18'), { nam: 1, thang: 3, n
     // Kiểm tra CLI gộp 2 thư mục (có khoảng trắng)
     execFileSync(process.execPath, ['--import', 'tsx', 'src/rules/backtest-cli.ts', dir1, dir2, '--ra', outDir], {
       cwd: path.resolve(import.meta.dirname, '..'),
+      env: { ...process.env, QLTA_DATA: tmpRoot },
       stdio: 'pipe',
     });
 
@@ -693,6 +696,10 @@ assert.deepEqual(diffCalendar('2025-07-21', '2026-11-18'), { nam: 1, thang: 3, n
     assert.ok(reportText.includes('nhãn do Phong xác nhận'));
 
     const rawKq = fs.readFileSync(path.join(outDir, 'ketqua.json'), 'utf8');
+    assert.equal(report.tom_tat.so_luat_da_duyet, 3);
+    assert.equal(report.tom_tat.so_luat_nhap, 5);
+    assert.ok(reportText.includes('3 đã duyệt, 5 nháp'), 'báo cáo backtest phải ghi rõ số luật đã duyệt');
+    assert.ok(reportText.includes('coBanScan='), 'báo cáo backtest phải ghi nhãn coBanScan của từng ca');
     assert.ok(!reportText.includes(secretContent) && !rawKq.includes(secretContent), 'báo cáo không được chứa nội dung đơn');
     for (const fullName of sampleNames) {
       assert.ok(!reportText.includes(fullName) && !reportText.includes(fullName.toLowerCase()), `bao-cao.txt bị lọt họ tên: ${fullName}`);
@@ -700,6 +707,121 @@ assert.deepEqual(diffCalendar('2025-07-21', '2026-11-18'), { nam: 1, thang: 3, n
     }
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+}
+
+// (T-11 3.1/3.5/3.6/3.7) Chế độ chỉ luật đã duyệt vs nháp, banScan, gộp lệnh Telegram, và so-sanh
+{
+  // (a) Nhánh luật đã duyệt (R01, R03, R04) vs nhánh luật nháp chưa được duyệt (R05, R02)
+  assert.deepEqual(
+    rules.filter((r) => r.trang_thai === 'da_duyet').map((r) => r.id),
+    ['R01', 'R03', 'R04'],
+  );
+  for (const id of ['R01', 'R03', 'R04']) {
+    const rule = rules.find((r) => r.id === id)!;
+    assert.equal(rule.duyet_boi, 'Phong');
+    assert.equal(rule.duyet_ngay, '2026-11-27');
+  }
+
+  const caApproved = makeCa({ ngayBanAn: '2025-10-01', ngayBuuDien: '2026-01-15' });
+  const bothApproved = suggestWithDrafts(caApproved, rules, params, { phien_ban_luat });
+  assert.equal(bothApproved.goi_y.huong, 'thu_ly_moi');
+  assert.deepEqual(bothApproved.goi_y.luat_khop, ['R04']);
+  assert.equal(bothApproved.goi_y_ca_luat_nhap.huong, 'thu_ly_moi');
+
+  const caDraftOnly = makeCa({ ngayBanAn: '2024-06-01', ngayBuuDien: '2026-01-15' }); // R05 (nhap) khớp, luật đã duyệt không khớp
+  const bothDraft = suggestWithDrafts(caDraftOnly, rules, params, { phien_ban_luat });
+  assert.equal(bothDraft.goi_y.huong, 'can_hoi');
+  assert.deepEqual(bothDraft.goi_y.luat_khop, []);
+  assert.ok(bothDraft.goi_y.ly_do.some((l) => /luật R05 chưa được duyệt/i.test(l)));
+  assert.equal(bothDraft.goi_y_ca_luat_nhap.huong, 'tra_lai');
+  assert.deepEqual(bothDraft.goi_y_ca_luat_nhap.luat_khop, ['R05']);
+
+  // (b) Nhãn coBanScan
+  assert.equal(getCoBanScan(makeCa()), null);
+  assert.equal(formatCoBanScanLabel(null), 'chưa rõ');
+  const caScanOk = makeCa();
+  caScanOk.don!.banScan = { coKhungXem: true, soPhanTu: 2, coThongBaoKhongTaiDuoc: false };
+  assert.equal(getCoBanScan(caScanOk), true);
+  assert.equal(formatCoBanScanLabel(true), 'có');
+  const caScanErr = makeCa();
+  caScanErr.don!.banScan = { coKhungXem: true, soPhanTu: 1, coThongBaoKhongTaiDuoc: true };
+  assert.equal(getCoBanScan(caScanErr), false);
+  assert.equal(formatCoBanScanLabel(false), 'không');
+
+  // (c) Gộp lệnh Telegram mặc định không ghi đè/xóa lệnh tùy chỉnh của người dùng
+  const oldCustom = [
+    { triggers: ['/rieng', 'lệnh riêng'], flowId: 'custom-flow', label: 'Lệnh riêng' },
+    { triggers: ['/don', '/tonghop_don'], flowId: 'tg-kiem-tra-cho-xu-ly', label: 'Tùy chỉnh đơn' },
+  ];
+  const mergedCmds = mergeDefaultTelegramCommands(oldCustom);
+  assert.ok(mergedCmds.some((c) => c.flowId === 'custom-flow' && c.triggers.includes('/rieng')));
+  assert.equal(mergedCmds.find((c) => c.flowId === 'tg-kiem-tra-cho-xu-ly')?.label, 'Tùy chỉnh đơn');
+  assert.ok(mergedCmds.some((c) => c.flowId === 'm2b-goi-y-cho-xu-ly' && c.triggers.includes('/goiy')));
+
+  // (d) runSoSanh trên gợi ý + ca giả lập
+  const tmpSs = fs.mkdtempSync(path.join(os.tmpdir(), 'vision-sosanh-'));
+  try {
+    const sugDir = path.join(tmpSs, 'suggestions');
+    const caseDir = path.join(tmpSs, 'cases');
+    const outSs = path.join(tmpSs, 'out');
+    fs.mkdirSync(sugDir, { recursive: true });
+    fs.mkdirSync(caseDir, { recursive: true });
+
+    const mkSug = (id: string, ma: string, entries: Array<{ huong: any; chi_tiet?: string | null; luat_khop?: string[] }>) => {
+      const last = entries[entries.length - 1];
+      const payload: SuggestionFile = {
+        urlDonId: id,
+        maDon: ma,
+        tab: 'cho-xu-ly',
+        goi_y: { huong: last.huong, ...(last.chi_tiet ? { chi_tiet: last.chi_tiet } : {}), ly_do: ['Lý do số liệu'], luat_khop: last.luat_khop ?? [], canh_bao_hoi: [] },
+        goi_y_ca_luat_nhap: { huong: last.huong, ly_do: ['Lý do số liệu'], luat_khop: last.luat_khop ?? [], canh_bao_hoi: [] },
+        facts_tom_tat: suggest(makeCa({ ngayBanAn: '2025-10-01', ngayBuuDien: '2026-01-15' }), rules, params).facts_tom_tat,
+        phien_ban_luat,
+        lich_su: entries.map((e, i) => ({
+          luc: `2026-11-27T0${i}:00:00.000Z`,
+          runId: `r-${i + 1}`,
+          huong: e.huong,
+          chi_tiet: e.chi_tiet ?? null,
+          luat_khop: e.luat_khop ?? [],
+        })),
+      };
+      fs.writeFileSync(path.join(sugDir, `${id}.json`), JSON.stringify(payload, null, 2));
+    };
+
+    const caSs1 = makeCa({ urlDonId: 's-1', maDon: '99001', nguoi: ['Nguyễn Bí Mật'], noiDungText: 'NỘI DUNG BÍ MẬT', xuLy: { noiChuyenDen: 'Nội bộ', trangThaiDon: 'Đơn đủ điều kiện', trangThaiThuLyDon: 'Thụ lý mới' } });
+    caSs1.don!.banScan = { coKhungXem: true, soPhanTu: 1, coThongBaoKhongTaiDuoc: false };
+    const caSs2 = makeCa({ urlDonId: 's-2', maDon: '99002', nguoi: ['Trần Bí Mật'], xuLy: { noiChuyenDen: 'Lưu theo dõi' } }); // lệch
+    const caSs3 = makeCa({ urlDonId: 's-3', maDon: '99003', nguoi: ['Lê Bí Mật'], xuLy: { noiChuyenDen: 'Lưu theo dõi' } }); // đúng chỗ cần hỏi
+    const caSs4 = makeCa({ urlDonId: 's-4', maDon: '99004', nguoi: ['Phạm Bí Mật'], xuLy: null, daXuLy: false }); // chờ Phong xử lý
+
+    for (const [id, rec] of [['s-1', caSs1], ['s-2', caSs2], ['s-3', caSs3], ['s-4', caSs4]] as const) {
+      fs.writeFileSync(path.join(caseDir, `${id}.json`), JSON.stringify(rec, null, 2));
+    }
+    mkSug('s-1', '99001', [{ huong: 'can_hoi' }, { huong: 'thu_ly_moi', luat_khop: ['R04'] }]); // lấy gợi ý CUỐI CÙNG -> khớp
+    mkSug('s-2', '99002', [{ huong: 'thu_ly_moi', luat_khop: ['R04'] }]); // lệch
+    mkSug('s-3', '99003', [{ huong: 'can_hoi' }]); // dung_cho_can_hoi
+    mkSug('s-4', '99004', [{ huong: 'thu_ly_moi', luat_khop: ['R04'] }]); // chua_xu_ly
+
+    const nhanSsPath = path.join(tmpSs, 'nhan-xac-nhan.json');
+    fs.writeFileSync(nhanSsPath, '{}', 'utf8');
+    const { report, reportText } = runSoSanh({ suggestionsDir: sugDir, casesDir: caseDir, outDir: outSs, rulesLoadOpts: { nhanXacNhanPath: nhanSsPath } });
+    assert.equal(report.tom_tat.tong_file_goi_y, 4);
+    assert.equal(report.tom_tat.so_cho_phong_xu_ly, 1);
+    assert.equal(report.tom_tat.tong_ca_doi_chieu, 3);
+    assert.equal(report.tom_tat.khop, 1);
+    assert.equal(report.tom_tat.lech, 1);
+    assert.equal(report.tom_tat.dung_cho_can_hoi, 1);
+    assert.equal(report.tom_tat.bo_sot, 0);
+    assert.equal(report.tom_tat.co_ban_scan.co, 1);
+    assert.ok(reportText.includes('Làm mới ca đã lưu'));
+    assert.ok(reportText.includes('npm run so-sanh'));
+    assert.ok(reportText.includes('coBanScan=có'));
+    for (const pii of ['Nguyễn Bí Mật', 'Trần Bí Mật', 'Lê Bí Mật', 'Phạm Bí Mật', 'NỘI DUNG BÍ MẬT']) {
+      assert.ok(!reportText.includes(pii), `so-sanh bao-cao.txt lộ dữ liệu: ${pii}`);
+    }
+  } finally {
+    fs.rmSync(tmpSs, { recursive: true, force: true });
   }
 }
 

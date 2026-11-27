@@ -701,12 +701,14 @@ if (include('don_read')) {
   assert.match(d.thanhTienTrinh.tomTatKetQuaDaLuu, /Nội bộ · Đơn đủ điều kiện · Đã thụ lý/); assert.equal(d.thanhTienTrinh.daXuLy, true);
   assert.equal(d.nguoiThamGiaToTung.nguyenDon.length, 1); assert.equal(d.nguoiThamGiaToTung.biDon.length, 1); assert.equal(d.nguoiThamGiaToTung.nguoiCoQuyenLoiNghiaVu.length, 0);
   assert.equal(d.nguoiDungDon.length, 1); assert.equal(d.nguoiDungDon[0].hoTenChuanHoa, 'Lê Văn Mẫu A'); assert.equal(d.canhBao.length, 0);
+  assert.equal(d.banScan?.coKhungXem, true); assert.ok((d.banScan?.soPhanTu ?? 0) >= 1); assert.equal(d.banScan?.coThongBaoKhongTaiDuoc, true);
   ok('don_read a: fixture GĐT/TT đọc đúng các trường tối thiểu');
   // b. tra-lai
   const tl = await fixturePage('tra-lai', async (pg) => parseDon(await dumpPage(pg)));
   assert.equal(tl.outcome, 'ok'); const t = tl.don;
   assert.equal(t.loaiForm, 'khieu_nai_to_cao'); assert.equal(t.khieuNai.loaiDonKNTC.value, 'DON_KHIEUNAI'); assert.equal(t.khieuNai.lanGiaiQuyetKhieuNai.value, '2');
   assert.equal(t.xuLy.noiChuyenDen, 'Trả lại đơn'); assert.equal(t.xuLy.lyDoTraLaiDon, 'Trả lại khiếu nại cuối cùng (lần 2)'); assert.match(t.thanhTienTrinh.tomTatKetQuaDaLuu, /Trả lại đơn/);
+  assert.equal(t.banScan?.coThongBaoKhongTaiDuoc, true);
   ok('don_read b: fixture khiếu nại tố cáo đọc đúng, nhận ra Trả lại đơn');
   // c. lưu noiDung.text vào hồ sơ cục bộ, không lộ số điện thoại và không rò nội dung ra ngoài hồ sơ
   const MARK = 'NOIDUNGBIMAT-XYZ-123';
@@ -837,7 +839,7 @@ if (include('m2a_flow')) {
     const u1 = '11111111-1111-4111-8111-111111111101';
     const u2 = '11111111-1111-4111-8111-111111111102';
     const u3 = '11111111-1111-4111-8111-111111111103';
-    const u4 = '11111111-1111-4111-8111-111111111104'; // ca mới sẵn (don-read/2 + có text)
+    const u4 = '11111111-1111-4111-8111-111111111104'; // ca mới sẵn (don-read/3 + có text)
     const oldCase = (id: string, ma: string, tab: string) => ({
       meta: { docLuc: '2026-11-20T00:00:00.000Z', phienBanBoDoc: 'don-read/1' },
       don: { urlDonId: id, tieuDe: { maDon: ma }, noiDung: { doDai: 10, co: true, hashSha256: 'a'.repeat(64) } },
@@ -850,7 +852,7 @@ if (include('m2a_flow')) {
       fs.writeFileSync(path.join(dirs.cases, `${id}.json`), JSON.stringify(oldCase(id, ma, tab), null, 2));
     }
     fs.writeFileSync(path.join(dirs.cases, `${u4}.json`), JSON.stringify({
-      meta: { docLuc: '2026-11-26T00:00:00.000Z', phienBanBoDoc: 'don-read/2' },
+      meta: { docLuc: '2026-11-26T00:00:00.000Z', phienBanBoDoc: 'don-read/3' },
       don: { urlDonId: u4, tieuDe: { maDon: '98904' }, noiDung: { doDai: 8, co: true, hashSha256: 'b'.repeat(64), text: 'đã mới' } },
       soCa: { tab: 'da-xu-ly', laySauTuRun: 'run-moi-san' },
     }, null, 2));
@@ -866,7 +868,7 @@ if (include('m2a_flow')) {
     for (const id of [u1, u2, u3]) {
       const updated = JSON.parse(fs.readFileSync(path.join(dirs.cases, `${id}.json`), 'utf8'));
       const backup = JSON.parse(fs.readFileSync(path.join(dirs.cases, '_cu', `${id}.json`), 'utf8'));
-      assert.equal(updated.meta.phienBanBoDoc, 'don-read/2');
+      assert.equal(updated.meta.phienBanBoDoc, 'don-read/3');
       assert.equal(updated.don.noiDung.text, '[nội dung đơn đã bỏ]');
       assert.equal(updated.soCa.tab, id === u2 ? 'dang-xu-ly' : 'da-xu-ly');
       assert.equal(updated.soCa.ghiChuGoc, 'giữ nguyên');
@@ -914,8 +916,8 @@ if (include('m2a_flow')) {
     assert.equal(itemsMissing.filter((x: any) => x.status === 'skipped_error').length, 1);
     assert.equal(itemsMissing.filter((x: any) => x.status === 'ok').length, 2);
     assert.equal(JSON.parse(fs.readFileSync(path.join(dirs.cases, `${u2}.json`), 'utf8')).meta.phienBanBoDoc, 'don-read/1', 'ca lỗi không bị ghi đè');
-    assert.equal(JSON.parse(fs.readFileSync(path.join(dirs.cases, `${u1}.json`), 'utf8')).meta.phienBanBoDoc, 'don-read/2');
-    assert.equal(JSON.parse(fs.readFileSync(path.join(dirs.cases, `${u3}.json`), 'utf8')).meta.phienBanBoDoc, 'don-read/2');
+    assert.equal(JSON.parse(fs.readFileSync(path.join(dirs.cases, `${u1}.json`), 'utf8')).meta.phienBanBoDoc, 'don-read/3');
+    assert.equal(JSON.parse(fs.readFileSync(path.join(dirs.cases, `${u3}.json`), 'utf8')).meta.phienBanBoDoc, 'don-read/3');
     ok('m2a_flow e2: UUID không tồn tại → skipped_error không ghi đè, 2 ca còn lại làm mới bình thường');
 
     // (c) + (d) hết phiên giữa chừng + popup "Hệ thống vừa gặp lỗi" -> đăng nhập lại & bấm đúng "Bỏ qua"
@@ -935,7 +937,7 @@ if (include('m2a_flow')) {
     assert.ok(cPopup.some((x) => x.modal && x.text === 'Bỏ qua'), 'popup hệ thống phải bấm đúng Bỏ qua');
     assert.ok(!cPopup.some((x) => x.text === 'Gửi lỗi'), 'không được bấm Gửi lỗi');
     for (const id of [u1, u2, u3]) {
-      assert.equal(JSON.parse(fs.readFileSync(path.join(dirs.cases, `${id}.json`), 'utf8')).meta.phienBanBoDoc, 'don-read/2');
+      assert.equal(JSON.parse(fs.readFileSync(path.join(dirs.cases, `${id}.json`), 'utf8')).meta.phienBanBoDoc, 'don-read/3');
     }
     ok('m2a_flow e3: hết phiên giữa chừng đăng nhập lại + popup hệ thống bấm đúng "Bỏ qua", đủ 3 ca');
 
@@ -952,6 +954,316 @@ if (include('m2a_flow')) {
     assert.ok(has(m, (e) => /readOnlyGuard/.test(e.msg)));
     ok('m2a_flow e4: tắt readOnlyGuard → m2a-lam-moi-ca từ chối chạy');
     resetCases();
+  }
+}
+
+if (include('m2b')) {
+  const { dirs } = await import('../src/paths');
+  const { resetSettingsCache } = await import('../src/settings');
+  const { listFlows, seedFlows } = await import('../src/flows');
+  const { splitTelegramMessage, buildSuggestionSummaryText } = await import('../src/steps/don_suggest');
+  const { runSoSanh } = await import('../src/rules/so-sanh');
+  const { telegramBot } = await import('../src/telegram');
+  seedFlows();
+
+  assert.ok(listFlows().some((f) => f.id === 'm2b-goi-y-cho-xu-ly' && f.valid), 'm2b-goi-y-cho-xu-ly phải hợp lệ');
+  const m2aDaXuLy = JSON.parse(fs.readFileSync(path.join(dirs.flows, 'm2a-da-xu-ly.json'), 'utf8'));
+  const m2aDangXuLy = JSON.parse(fs.readFileSync(path.join(dirs.flows, 'm2a-dang-xu-ly.json'), 'utf8'));
+  assert.ok(m2aDaXuLy.version >= 5 && m2aDaXuLy.steps.find((s: any) => s.action === 'collect_rows')?.params?.soHieuPrefix === '');
+  assert.ok(m2aDangXuLy.version >= 2 && m2aDangXuLy.steps.find((s: any) => s.action === 'collect_rows')?.params?.soHieuPrefix === '');
+
+  const baseFx = fs.readFileSync(path.join(import.meta.dirname, 'fixtures', 'edit-don-trung.html'), 'utf8');
+  const makeWaitingFx = (opts: { maDon: string; ten: string; thuTuc?: string; ngayBanAn?: string; clearRelatedThuLyMoi?: boolean; addCccd?: boolean }) => {
+    let html = baseFx;
+    html = html.replace('Nội bộ · Đơn đủ điều kiện · Đã thụ lý · 19/11/2026', '');
+    html = html.replace('title="Chưa xác định">Chưa xác định', `title="${opts.thuTuc ?? 'Giám đốc thẩm'}">${opts.thuTuc ?? 'Giám đốc thẩm'}`);
+    html = html.replace('Mã đơn: 100001', `Mã đơn: ${opts.maDon}`);
+    if (opts.ten !== 'Lê Văn Mẫu A') {
+      html = html.replace('id="nguoiLienQuan_dsNguoiDungDon_0_tenDoiTuongLienQuan" maxlength="200" placeholder="Nhập họ và tên" type="text" value="Lê Văn Mẫu A"', `id="nguoiLienQuan_dsNguoiDungDon_0_tenDoiTuongLienQuan" maxlength="200" placeholder="Nhập họ và tên" type="text" value="${opts.ten}"`);
+      html = html.replace('id="thongTinChiTietDon_nguoiGuiDon" placeholder="Nhập người gửi/ đơn vị gửi" type="text" value="LÊ VĂN MẪU A"', `id="thongTinChiTietDon_nguoiGuiDon" placeholder="Nhập người gửi/ đơn vị gửi" type="text" value="${opts.ten.toUpperCase()}"`);
+    }
+    if (opts.addCccd) {
+      html = html.replace('id="nguoiLienQuan_dsNguoiDungDon_0_soCccd" maxlength="12" placeholder="Nhập số CCCD" type="text" value=""', 'id="nguoiLienQuan_dsNguoiDungDon_0_soCccd" maxlength="12" placeholder="Nhập số CCCD" type="text" value="001099000111"');
+    }
+    if (opts.ngayBanAn) {
+      html = html.replace('id="thongTinBanAn_ngayBanAnQd" placeholder="Chọn ngày" size="12" value="10/12/2025"', `id="thongTinBanAn_ngayBanAnQd" placeholder="Chọn ngày" size="12" value="${opts.ngayBanAn}"`);
+    }
+    if (opts.clearRelatedThuLyMoi) {
+      html = html.replaceAll('Thụ lý mới trùng thẩm phán', 'Đã trả lại').replaceAll('Thụ lý mới', 'Đã trả lại');
+    }
+    return html;
+  };
+
+  const resetM2bDirs = () => {
+    fs.rmSync(dirs.suggestions, { recursive: true, force: true });
+    fs.rmSync(dirs.cases, { recursive: true, force: true });
+    fs.mkdirSync(dirs.suggestions, { recursive: true });
+    fs.mkdirSync(dirs.cases, { recursive: true });
+  };
+
+  const M2B_TOKEN = '998877:FAKE-M2B-TG-TOKEN';
+  const M2B_CHAT = '55443322';
+  const tgUpdatesM2b: any[] = [];
+  const tgMsgsM2b: Array<{ chatId: string; text: string }> = [];
+  let nextM2bUpd = 1;
+  const tgServerM2b = http.createServer(async (req, res) => {
+    const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+    const chunks: Buffer[] = [];
+    for await (const c of req) chunks.push(c as Buffer);
+    const raw = Buffer.concat(chunks);
+    if (!url.pathname.startsWith(`/bot${M2B_TOKEN}/`)) { res.writeHead(401).end('{}'); return; }
+    const method = url.pathname.slice(`/bot${M2B_TOKEN}/`.length);
+    if (method === 'getUpdates') {
+      const off = Number(JSON.parse(raw.toString('utf8') || '{}').offset ?? 0);
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ ok: true, result: tgUpdatesM2b.filter((u) => u.update_id >= off) }));
+      return;
+    }
+    if (method === 'sendMessage') {
+      const body = JSON.parse(raw.toString('utf8') || '{}');
+      tgMsgsM2b.push({ chatId: String(body.chat_id), text: String(body.text ?? '') });
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ ok: true, result: { message_id: Date.now() } }));
+      return;
+    }
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ ok: true, result: true }));
+  });
+  await new Promise<void>((r) => tgServerM2b.listen(0, '127.0.0.1', () => r()));
+  const tgM2bPort = (tgServerM2b.address() as { port: number }).port;
+  process.env.QLTA_TG_POLL_SEC = '0';
+
+  try {
+    const prepM2bList = async (count = 3, mixed = true) => {
+      await resetMockEdit();
+      mock.setWaitingCount(count);
+      mock.setMixedSoHieu(mixed);
+    };
+
+    mock.setWaitingCount(3);
+    const waiting3 = mock.getWaitingRows();
+    assert.equal(waiting3.length, 3);
+
+    const piiNames = [
+      'Lê Văn Mẫu A',
+      'Trần Văn Giả Mới',
+      'Phạm Văn Giả Ủy Quyền',
+      'Nguyễn Thị Giả C',
+      'Đinh Thị Mẫu M',
+      'Khu phố Xóm Mẫu',
+      '0900.000.000',
+    ];
+    mock.clearUuidFixtures();
+    mock.setUuidFixture(waiting3[0].id, makeWaitingFx({ maDon: waiting3[0].ma, ten: 'Lê Văn Mẫu A' })); // R01 trùng
+    mock.setUuidFixture(waiting3[1].id, makeWaitingFx({ maDon: waiting3[1].ma, ten: 'Trần Văn Giả Mới', addCccd: true, clearRelatedThuLyMoi: true })); // R04 thụ lý mới
+    mock.setUuidFixture(waiting3[2].id, makeWaitingFx({ maDon: waiting3[2].ma, ten: 'Phạm Văn Giả Ủy Quyền (đại diện theo ủy quyền của bà Nguyễn Thị Giả C)', clearRelatedThuLyMoi: true })); // cần hỏi (ủy quyền)
+
+    updateSettings({
+      username: MOCK_USER,
+      password: MOCK_PASS,
+      keepBrowserOpenAfterRun: false,
+      stepTimeoutMs: 8000,
+      noticeRetryDelaysMs: [200, 400, 800],
+      telegramEnabled: true,
+      telegramBotToken: M2B_TOKEN,
+      telegramChatId: M2B_CHAT,
+      telegramApiBaseUrl: `http://127.0.0.1:${tgM2bPort}`,
+    });
+    resetBadLogins();
+    await prepM2bList(3, true);
+
+    // (a) + (c) + (h) + (k): Lần chạy 1 (3 đơn) + Telegram 1 tin không PII + kiểm tra số hiệu hỗn hợp + không click nút ghi
+    resetM2bDirs();
+    tgMsgsM2b.length = 0;
+    await ctl('__clicks_reset');
+    const m1 = mark();
+    let st = await runFlow('m2b-goi-y-cho-xu-ly');
+    assert.equal(st.last?.status, 'ok', JSON.stringify(st.last));
+
+    // (k) doc_danh_sach soHieuPrefix rỗng lấy cả TN- lẫn số hiệu số
+    const rowsRead = lastRows().rows as Array<{ soHieu: string }>;
+    assert.ok(rowsRead.some((r) => r.soHieu.startsWith('TN-')), 'phải lấy được đơn TN-');
+    assert.ok(rowsRead.some((r) => /^\d+$/.test(r.soHieu)), 'phải lấy được đơn có số hiệu số');
+
+    const sugFiles1 = fs.readdirSync(dirs.suggestions).filter((f) => f.endsWith('.json'));
+    assert.equal(sugFiles1.length, 3, 'phải tạo đúng 3 file suggestions');
+    const s0 = JSON.parse(fs.readFileSync(path.join(dirs.suggestions, `${waiting3[0].id}.json`), 'utf8'));
+    const s1 = JSON.parse(fs.readFileSync(path.join(dirs.suggestions, `${waiting3[1].id}.json`), 'utf8'));
+    const s2 = JSON.parse(fs.readFileSync(path.join(dirs.suggestions, `${waiting3[2].id}.json`), 'utf8'));
+    assert.equal(s0.goi_y.huong, 'trung'); assert.equal(s0.lich_su.length, 1);
+    assert.equal(s1.goi_y.huong, 'thu_ly_moi'); assert.equal(s1.lich_su.length, 1);
+    assert.equal(s2.goi_y.huong, 'can_hoi'); assert.ok(s2.goi_y.canh_bao_hoi.includes('co_uy_quyen')); assert.equal(s2.lich_su.length, 1);
+    for (const sObj of [s0, s1, s2]) {
+      const txt = JSON.stringify(sObj);
+      for (const secret of piiNames) assert.ok(!txt.includes(secret), `suggestions không được chứa ${secret}`);
+    }
+    const c0 = JSON.parse(fs.readFileSync(path.join(dirs.cases, `${waiting3[0].id}.json`), 'utf8'));
+    assert.equal(c0.soCa.tab, 'cho-xu-ly');
+    const firstLayLanDau = c0.soCa.layLanDau;
+    assert.ok(firstLayLanDau);
+
+    // (c) Đúng 1 tin Telegram, không PII, tách tin dài >3500 ký tự
+    assert.equal(tgMsgsM2b.length, 1, `chỉ gửi 1 tin tóm tắt, nhận được ${tgMsgsM2b.length}`);
+    const tgText = tgMsgsM2b[0].text;
+    assert.ok(tgText.includes('Gợi ý xử lý đơn chờ xử lý: 3 đơn (2 gợi ý tự động, 1 cần hỏi)'));
+    assert.ok(tgText.includes('Trùng (chuyển vụ'));
+    assert.ok(tgText.includes('Thụ lý mới'));
+    assert.ok(tgText.includes('CẦN HỎI:'));
+    for (const secret of piiNames) assert.ok(!tgText.includes(secret), `tin Telegram lộ PII: ${secret}`);
+    const longList = Array.from({ length: 120 }, (_, i) => ({
+      urlDonId: `u-${i}`, maDon: String(90000 + i),
+      goi_y: { huong: 'thu_ly_moi' as const, chi_tiet: 'trung_tham_phan', nguoi_can_nhap: ['người #2', 'người #3'], ly_do: ['R02'], luat_khop: ['R02'], canh_bao_hoi: [] },
+      goi_y_ca_luat_nhap: { huong: 'thu_ly_moi' as const, ly_do: ['R02'], luat_khop: ['R02'], canh_bao_hoi: [] },
+      facts_tom_tat: s1.facts_tom_tat,
+    }));
+    const longSummary = buildSuggestionSummaryText(longList);
+    assert.ok(longSummary.includes('người cần nhập: người #2, #3'));
+    const chunks = splitTelegramMessage(longSummary, 3500);
+    assert.ok(chunks.length > 1 && chunks.every((c) => c.length <= 3500));
+
+    // (h) Không bấm nút ghi nào
+    const clicks1 = await clicksNow();
+    assert.equal(clicks1.filter((x) => /Lưu|Xóa|Chuyển cho|Chọn làm đơn trùng|Hủy trùng|Lấy thông tin|Sửa/.test(x.text + x.aria)).length, 0);
+    assert.ok(!since(m1).some((e) => piiNames.some((s) => e.msg.includes(s))), 'nhật ký không được chứa PII');
+
+    // (a) Lần chạy 2 -> lich_su có 2 dòng, không nhân đôi file, giữ soCa.layLanDau
+    await new Promise((r) => setTimeout(r, 20));
+    st = await runFlow('m2b-goi-y-cho-xu-ly');
+    assert.equal(st.last?.status, 'ok');
+    assert.equal(fs.readdirSync(dirs.suggestions).filter((f) => f.endsWith('.json')).length, 3);
+    assert.equal(JSON.parse(fs.readFileSync(path.join(dirs.suggestions, `${waiting3[0].id}.json`), 'utf8')).lich_su.length, 2);
+    assert.equal(JSON.parse(fs.readFileSync(path.join(dirs.cases, `${waiting3[0].id}.json`), 'utf8')).soCa.layLanDau, firstLayLanDau);
+    ok('m2b a+c+h+k: 3 đơn chờ xử lý (trùng, thụ lý mới, ủy quyền), lần 2 giữ layLanDau & 2 dòng lich_su, 1 tin TG không PII, lấy cả TN- & số hiệu số');
+
+    // (b) Luật nháp khớp (R05 quá 1 năm) mà luật duyệt không khớp -> can_hoi + goi_y_ca_luat_nhap
+    resetM2bDirs();
+    await prepM2bList(1, false);
+    mock.setUuidFixture(waiting3[0].id, makeWaitingFx({ maDon: waiting3[0].ma, ten: 'Trần Văn Giả Nháp', ngayBanAn: '10/01/2024', addCccd: true, clearRelatedThuLyMoi: true }));
+    st = await runFlow('m2b-goi-y-cho-xu-ly');
+    assert.equal(st.last?.status, 'ok');
+    const sDraft = JSON.parse(fs.readFileSync(path.join(dirs.suggestions, `${waiting3[0].id}.json`), 'utf8'));
+    assert.equal(sDraft.goi_y.huong, 'can_hoi');
+    assert.ok(sDraft.goi_y.ly_do.some((l: string) => /luật R05 chưa được duyệt/i.test(l)));
+    assert.equal(sDraft.goi_y_ca_luat_nhap.huong, 'tra_lai');
+    assert.deepEqual(sDraft.goi_y_ca_luat_nhap.luat_khop, ['R05']);
+    ok('m2b b: luật nháp khớp → goi_y=can_hoi kèm "chưa được duyệt", goi_y_ca_luat_nhap=tra_lai');
+
+    // Khôi phục 3 đơn mẫu ban đầu
+    await prepM2bList(3, true);
+    mock.setUuidFixture(waiting3[0].id, makeWaitingFx({ maDon: waiting3[0].ma, ten: 'Lê Văn Mẫu A' }));
+
+    // (d) Telegram chưa cấu hình -> flow vẫn thành công + log
+    updateSettings({ telegramEnabled: false });
+    const mNoTg = mark();
+    st = await runFlow('m2b-goi-y-cho-xu-ly');
+    assert.equal(st.last?.status, 'ok');
+    assert.ok(has(mNoTg, (e) => /Chưa cấu hình Telegram/i.test(e.msg)));
+    ok('m2b d: Telegram chưa cấu hình → flow vẫn thành công');
+
+    // (e) Một đơn lỗi -> skipped_error, 2 đơn khác vẫn có gợi ý, Telegram liệt kê đơn lỗi
+    updateSettings({ telegramEnabled: true });
+    resetM2bDirs();
+    tgMsgsM2b.length = 0;
+    await prepM2bList(3, true);
+    await ctl('__edit_broken?n=1');
+    st = await runFlow('m2b-goi-y-cho-xu-ly');
+    assert.equal(st.last?.status, 'ok', JSON.stringify(st.last));
+    assert.equal(fs.readdirSync(dirs.suggestions).filter((f) => f.endsWith('.json')).length, 2);
+    assert.equal(tgMsgsM2b.length, 1);
+    assert.ok(tgMsgsM2b[0].text.includes('Đơn lỗi khi đọc (1):'));
+    ok('m2b e: một đơn lỗi → skipped_error, 2 đơn còn lại có gợi ý, Telegram liệt kê đơn lỗi');
+
+    // (f) + (g) Hết phiên giữa chừng + popup "Hệ thống vừa gặp lỗi" -> đăng nhập lại & bấm Bỏ qua
+    resetM2bDirs();
+    await prepM2bList(3, true);
+    await ctl('__clicks_reset');
+    await ctl('__edit_expire?value=1');
+    await ctl('__err_popup_on_load?value=1');
+    const loginsBeforeM2b = mock.stats.logins;
+    st = await runFlow('m2b-goi-y-cho-xu-ly');
+    assert.equal(st.last?.status, 'ok', JSON.stringify(st.last));
+    assert.ok(mock.stats.logins > loginsBeforeM2b, 'hết phiên phải đăng nhập lại');
+    const cPop = await clicksNow();
+    assert.ok(cPop.some((x) => x.modal && x.text === 'Bỏ qua'));
+    assert.ok(!cPop.some((x) => x.text === 'Gửi lỗi'));
+    assert.equal(fs.readdirSync(dirs.suggestions).filter((f) => f.endsWith('.json')).length, 3);
+    ok('m2b f+g: hết phiên đăng nhập lại + popup hệ thống bấm Bỏ qua, đủ 3 gợi ý');
+
+    // (h2) readOnlyGuard tắt -> từ chối chạy
+    loadSettings().readOnlyGuard = false;
+    const mGuard = mark();
+    const denied = runner.start('m2b-goi-y-cho-xu-ly');
+    assert.ok(denied.ok);
+    for (let i = 0; i < 600 && runner.getStatus().state === 'running'; i++) await new Promise((x) => setTimeout(x, 100));
+    loadSettings().readOnlyGuard = true;
+    assert.equal(runner.getStatus().state, 'needs_attention');
+    assert.ok(has(mGuard, (e) => /readOnlyGuard/.test(e.msg)));
+    ok('m2b h2: tắt readOnlyGuard → từ chối chạy');
+
+    // (i) so-sanh trên bộ dữ liệu vừa thu + giả lập Phong xử lý 2 ca & 1 ca chưa xử lý
+    const ssOut = path.join(dirs.backtest, 'e2e-so-sanh');
+    const c0File = path.join(dirs.cases, `${waiting3[0].id}.json`);
+    const c1File = path.join(dirs.cases, `${waiting3[1].id}.json`);
+    const c2File = path.join(dirs.cases, `${waiting3[2].id}.json`);
+    const c0Obj = JSON.parse(fs.readFileSync(c0File, 'utf8'));
+    c0Obj.don.xuLy = { noiChuyenDen: 'Nội bộ', trangThaiThuLyDon: 'Đã thụ lý' }; // khớp R01 trùng
+    fs.writeFileSync(c0File, JSON.stringify(c0Obj, null, 2));
+    const c1Obj = JSON.parse(fs.readFileSync(c1File, 'utf8'));
+    c1Obj.don.xuLy = { noiChuyenDen: 'Lưu theo dõi' }; // lệch với R04 thu_ly_moi
+    fs.writeFileSync(c1File, JSON.stringify(c1Obj, null, 2));
+    const c2Obj = JSON.parse(fs.readFileSync(c2File, 'utf8'));
+    c2Obj.don.xuLy = null;
+    c2Obj.don.thanhTienTrinh = { daXuLy: false, tomTatKetQuaDaLuu: null }; // chưa xử lý
+    fs.writeFileSync(c2File, JSON.stringify(c2Obj, null, 2));
+    const nhanSs = path.join(dirs.data, 'nhan-ss-e2e.json');
+    fs.writeFileSync(nhanSs, '{}', 'utf8');
+    const ssRes = runSoSanh({ outDir: ssOut, rulesLoadOpts: { nhanXacNhanPath: nhanSs } });
+    assert.equal(ssRes.report.tom_tat.tong_file_goi_y, 3);
+    assert.equal(ssRes.report.tom_tat.so_cho_phong_xu_ly, 1);
+    assert.equal(ssRes.report.tom_tat.tong_ca_doi_chieu, 2);
+    assert.equal(ssRes.report.tom_tat.khop, 1);
+    assert.equal(ssRes.report.tom_tat.lech, 1);
+    assert.ok(ssRes.reportText.includes('Làm mới ca đã lưu'));
+    for (const secret of piiNames) assert.ok(!ssRes.reportText.includes(secret));
+    ok('m2b i: so-sanh tính đúng số liệu, bỏ qua ca chưa xử lý, không lộ PII');
+
+    // (j) Lệnh Telegram "gợi ý đơn" + giữ lệnh tùy chỉnh cũ khi nâng cấp cài đặt
+    const legacyCmds = [{ triggers: ['/rieng_cua_phong'], flowId: 'custom-rieng', label: 'Lệnh riêng cũ' }];
+    updateSettings({ telegramCommands: legacyCmds });
+    const rawSettings = JSON.parse(fs.readFileSync(files.settings, 'utf8'));
+    rawSettings.telegramCommands = legacyCmds;
+    fs.writeFileSync(files.settings, JSON.stringify(rawSettings, null, 2));
+    resetSettingsCache();
+    const reloaded = loadSettings();
+    assert.ok(reloaded.telegramCommands.some((c) => c.flowId === 'custom-rieng'));
+    assert.ok(reloaded.telegramCommands.some((c) => c.flowId === 'm2b-goi-y-cho-xu-ly' && c.triggers.includes('gợi ý đơn')));
+
+    resetM2bDirs();
+    tgMsgsM2b.length = 0;
+    telegramBot.resetForTest();
+    telegramBot.start();
+    const pushM2bMsg = (text: string) => { const id = nextM2bUpd++; tgUpdatesM2b.push({ update_id: id, message: { message_id: id, text, chat: { id: M2B_CHAT } } }); };
+    pushM2bMsg('/help');
+    pushM2bMsg('gợi ý đơn');
+    const endWait = Date.now() + 50000;
+    while (Date.now() < endWait) {
+      if (
+        tgMsgsM2b.some((x) => x.text.includes('/goiy')) &&
+        tgMsgsM2b.some((x) => x.text.includes('Gợi ý xử lý đơn chờ xử lý: 3 đơn')) &&
+        runner.getStatus().state === 'idle'
+      ) break;
+      await new Promise((r) => setTimeout(r, 150));
+    }
+    assert.ok(tgMsgsM2b.some((x) => x.text.includes('/goiy')), '/help phải hiển thị lệnh /goiy');
+    assert.ok(tgMsgsM2b.some((x) => x.text.includes('Gợi ý xử lý đơn chờ xử lý: 3 đơn')), 'lệnh "gợi ý đơn" phải chạy m2b-goi-y-cho-xu-ly');
+    ok('m2b j: lệnh Telegram "gợi ý đơn" chạy flow, /help có /goiy, và lệnh tùy chỉnh cũ vẫn được giữ');
+  } finally {
+    await telegramBot.stop();
+    telegramBot.resetForTest();
+    mock.clearUuidFixtures();
+    mock.resetListScenario();
+    updateSettings({ telegramEnabled: false, keepBrowserOpenAfterRun: false });
+    await new Promise<void>((r) => { tgServerM2b.closeAllConnections?.(); tgServerM2b.close(() => r()); });
   }
 }
 

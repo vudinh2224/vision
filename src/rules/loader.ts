@@ -139,6 +139,12 @@ export function validateRules(input: unknown): string[] {
     if (!VALID_TRANG_THAI.has(String(r.trang_thai))) {
       errors.push(`Luật "${label}": "trang_thai" phải là "nhap" hoặc "da_duyet".`);
     }
+    if ('duyet_boi' in r && r.duyet_boi !== undefined && typeof r.duyet_boi !== 'string') {
+      errors.push(`Luật "${label}": "duyet_boi" phải là chuỗi.`);
+    }
+    if ('duyet_ngay' in r && r.duyet_ngay !== undefined && typeof r.duyet_ngay !== 'string') {
+      errors.push(`Luật "${label}": "duyet_ngay" phải là chuỗi.`);
+    }
     if ('bangChung' in r && r.bangChung !== undefined) {
       if (!Array.isArray(r.bangChung) || !r.bangChung.every((x) => typeof x === 'string')) {
         errors.push(`Luật "${label}": "bangChung" phải là mảng chuỗi mã đơn.`);
@@ -271,6 +277,6 @@ export function loadRules(opts: RulesLoadOptions = {}): { rules: Rule[]; phien_b
 
   return {
     rules: [...byId.values()],
-    phien_ban_luat: hasUser ? 'rules/2+user' : 'rules/2',
+    phien_ban_luat: hasUser ? 'rules/3+user' : 'rules/3',
   };
 }

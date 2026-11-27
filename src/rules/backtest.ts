@@ -40,6 +40,7 @@ export interface BacktestCaseResult {
   };
   ket_qua_so: LoaiKetQuaSo;
   chi_tiet_khop: boolean | null;
+  coBanScan: boolean | null;
   canh_bao_du_lieu: string[];
   canh_bao_doc: string[];
 }
@@ -61,6 +62,8 @@ export interface BacktestSummary {
   thu_muc_ca: string[];
   thu_muc_ra: string;
   phien_ban_luat: string;
+  so_luat_da_duyet: number;
+  so_luat_nhap: number;
   tong_file_json: number;
   so_file_hong: number;
   so_trung_lap_url_don_id: number;
@@ -73,6 +76,7 @@ export interface BacktestSummary {
   lech: number;
   dung_cho_can_hoi: number;
   bo_sot: number;
+  co_ban_scan: { co: number; khong: number; chua_ro: number };
 }
 
 export interface BacktestReport {
@@ -121,7 +125,17 @@ function inc(map: Record<string, number>, val: string | null | undefined): void 
   map[key] = (map[key] ?? 0) + 1;
 }
 
-function compareCase(truth: ThucTeKetQua, huong: HuongXuLy, goiYChiTiet?: string): { loai: LoaiKetQuaSo; chiTietKhop: boolean | null } {
+export function getCoBanScan(record: CaRecord | null | undefined): boolean | null {
+  const bs = record?.don?.banScan;
+  if (!bs || typeof bs !== 'object') return null;
+  return Boolean(bs.coKhungXem && !bs.coThongBaoKhongTaiDuoc);
+}
+
+export function formatCoBanScanLabel(v: boolean | null): string {
+  return v === true ? 'có' : v === false ? 'không' : 'chưa rõ';
+}
+
+export function compareCase(truth: ThucTeKetQua, huong: HuongXuLy, goiYChiTiet?: string): { loai: LoaiKetQuaSo; chiTietKhop: boolean | null } {
   if (truth.nhan === 'chua_xu_ly') return { loai: 'chua_xu_ly', chiTietKhop: null };
   if (truth.nhan === 'loai_tru') return { loai: 'loai_tru', chiTietKhop: null };
   if (COVERED_TRUTH.has(truth.nhan)) {
@@ -165,7 +179,7 @@ function formatCaseLine(c: BacktestCaseResult): string[] {
   const thucTeText = (c.thuc_te.chi_tiet ? `${c.thuc_te.nhan} (${c.thuc_te.chi_tiet})` : c.thuc_te.nhan) + xacNhan;
   const goiYText = c.goi_y.chi_tiet ? `${c.goi_y.huong} (${c.goi_y.chi_tiet})` : c.goi_y.huong;
   const lines = [
-    `  * Mã đơn: ${ma} [${c.file}]`,
+    `  * Mã đơn: ${ma} [${c.file}] (coBanScan=${formatCoBanScanLabel(c.coBanScan)})`,
     `    - Thật: ${thucTeText}${c.thuc_te.ly_do ? ` — ${c.thuc_te.ly_do}` : ''}`,
     `    - Gợi ý: ${goiYText} | Luật khớp: ${c.goi_y.luat_khop.join(', ') || '(không có)'}`,
     `    - Lý do: ${c.goi_y.ly_do.join(' ; ') || '(không có)'}`,
@@ -207,6 +221,7 @@ export function renderBaoCao(report: BacktestReport, rules: Rule[]): string {
     `  - LỆCH (cần xem gấp)      : ${s.lech}`,
     `  - Đúng chỗ cần hỏi        : ${s.dung_cho_can_hoi}`,
     `  - Bỏ sót (cần hỏi)        : ${s.bo_sot}`,
+    `  - Nhãn coBanScan          : có=${s.co_ban_scan.co}, không=${s.co_ban_scan.khong}, chưa rõ=${s.co_ban_scan.chua_ro}`,
     '',
     '2. MA TRẬN ĐỐI CHIẾU (HÀNG = THẬT, CỘT = GỢI Ý)',
     ...formatMatrix(report.ma_tran).map((l) => `  ${l}`),
@@ -239,7 +254,7 @@ export function renderBaoCao(report: BacktestReport, rules: Rule[]): string {
           const ma = c.ma_don ?? c.url_don_id ?? c.file;
           const xacNhan = c.thuc_te.xac_nhan_boi_phong ? ' | nhãn do Phong xác nhận' : '';
           const giaHan = c.goi_y.facts_tom_tat.da_tung_nop_trong_nam_dau ? ' | có đơn năm đầu' : '';
-          return `  * ${ma}: thật=${c.thuc_te.nhan}${c.thuc_te.chi_tiet ? `(${c.thuc_te.chi_tiet})` : ''} → gợi ý=${c.goi_y.huong}${c.goi_y.chi_tiet ? `(${c.goi_y.chi_tiet})` : ''} [${c.goi_y.luat_khop.join(',')}${giaHan}${xacNhan}]`;
+          return `  * ${ma}: thật=${c.thuc_te.nhan}${c.thuc_te.chi_tiet ? `(${c.thuc_te.chi_tiet})` : ''} → gợi ý=${c.goi_y.huong}${c.goi_y.chi_tiet ? `(${c.goi_y.chi_tiet})` : ''} [${c.goi_y.luat_khop.join(',')}${giaHan}${xacNhan}] (coBanScan=${formatCoBanScanLabel(c.coBanScan)})`;
         })
       : ['  (Chưa có ca khớp)']),
     ...(loaiTruCases.length
@@ -400,8 +415,9 @@ export function runBacktest(opts: {
 
       const facts = computeFacts(record, params);
       const truth = thucTe(record, nhanXacNhanMap);
-      const s = suggest(record, rules, params, { phien_ban_luat });
+      const s = suggest(record, rules, params, { phien_ban_luat, baoGomLuatNhap: true });
       const cmp = compareCase(truth, s.huong, s.chi_tiet);
+      const coBanScan = getCoBanScan(record);
 
       if (cmp.loai === 'chua_xu_ly') {
         soChuaXuLy++;
@@ -444,6 +460,7 @@ export function runBacktest(opts: {
         },
         ket_qua_so: cmp.loai,
         chi_tiet_khop: cmp.chiTietKhop,
+        coBanScan,
         canh_bao_du_lieu: facts.canh_bao_du_lieu,
         canh_bao_doc: rawReadWarns,
       });
@@ -476,12 +493,21 @@ export function runBacktest(opts: {
   }
 
   const tongDoiChieu = evaluatedCases.length;
+  const duyetCount = rules.filter((r) => r.trang_thai === 'da_duyet').length;
+  const nhapCount = rules.length - duyetCount;
+  const coBanScanCounts = {
+    co: caResults.filter((c) => c.coBanScan === true).length,
+    khong: caResults.filter((c) => c.coBanScan === false).length,
+    chua_ro: caResults.filter((c) => c.coBanScan === null).length,
+  };
   const report: BacktestReport = {
     tom_tat: {
       thoi_gian: new Date().toISOString(),
       thu_muc_ca: inputDirs,
       thu_muc_ra: outDir,
       phien_ban_luat,
+      so_luat_da_duyet: duyetCount,
+      so_luat_nhap: nhapCount,
       tong_file_json: tongFileJson,
       so_file_hong: fileHong.length,
       so_trung_lap_url_don_id: soTrungLap,
@@ -494,6 +520,7 @@ export function runBacktest(opts: {
       lech,
       dung_cho_can_hoi: dungChoCanHoi,
       bo_sot: boSot,
+      co_ban_scan: coBanScanCounts,
     },
     ma_tran: matrix,
     do_chinh_xac_theo_luat: doChinhXacTheoLuat,

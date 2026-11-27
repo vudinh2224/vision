@@ -7,6 +7,7 @@ import { open_don, open_don_url, back_to_list } from './don';
 import { read_don } from './don_read';
 import { read_related } from './don_related';
 import { liet_ke_ca_da_luu, luu_ho_so } from './don_save';
+import { bao_cao_goi_y, goi_y_don } from './don_suggest';
 import { read_tab_count, telegram_report } from './telegram';
 
 /** Danh sách hành động có thể dùng trong quy trình. Thêm hành động mới = thêm vào đây. */
@@ -32,6 +33,8 @@ export const actions: Record<string, StepFn> = {
   read_related,
   liet_ke_ca_da_luu,
   luu_ho_so,
+  goi_y_don,
+  bao_cao_goi_y,
 };
 
 /** Tất cả action hiện có chỉ đọc; action ghi bắt buộc phải khai báo rõ khi được bổ sung ở TASK sau. */
@@ -90,6 +93,8 @@ export const actionDocs: Record<string, { title: string; params: string; outcome
   read_related: { title: 'Đọc 3 bảng liên quan: bản án, kết quả giải quyết, đơn liên quan (chỉ đọc).', params: '{}', outcomes: 'ok · error' },
   liet_ke_ca_da_luu: { title: 'Liệt kê các ca trong data/cases cần làm mới (chỉ đọc).', params: '{ "thuMuc":"data/cases", "chiCaCu":true, "max":60 }', outcomes: 'ok · error' },
   luu_ho_so: { title: 'Ghi hồ sơ đã đọc vào data/runs/<lượt>/don/<mã>.json (cục bộ; có thể ghi đè sổ ca và sao lưu _cu).', params: '{ "soCa":true, "ghiDe":false }', outcomes: 'ok · error' },
+  goi_y_don: { title: 'Chạy bộ luật gợi ý xử lý cho đơn vừa đọc và lưu vào data/suggestions/<uuid>.json (chỉ đọc, không chứa tên/nội dung).', params: '{}', outcomes: 'ok · error' },
+  bao_cao_goi_y: { title: 'Gửi MỘT tin tóm tắt các gợi ý xử lý trong lượt chạy về Telegram (không gửi họ tên/địa chỉ/nội dung).', params: '{}', outcomes: 'ok' },
   back_to_list: { title: 'Quay lại danh sách đã mở, đúng tab và trang (chỉ đọc).', params: '{}', outcomes: 'ok · error' },
   read_tab_count: { title: 'Đọc số lượng ở tab hiện tại (chỉ đọc).', params: '{ "tab": "cho-ky", "label": "Chờ ký", "varName": "count" }', outcomes: 'ok · error' },
   telegram_report: { title: 'Chụp ảnh màn hình và gửi số lượng về Telegram Bot (chỉ đọc).', params: '{ "title": "Văn bản chờ ký", "unit": "văn bản", "countVar": "count", "label": "cho-ky" }', outcomes: 'ok · error' },

@@ -29,7 +29,24 @@ export const DEFAULT_TELEGRAM_COMMANDS: TelegramCommandRule[] = [
     flowId: 'tg-kiem-tra-cho-xu-ly',
     label: 'Kiểm tra đơn chờ xử lý',
   },
+  {
+    triggers: ['/goiy', 'gợi ý đơn', 'goi y don'],
+    flowId: 'm2b-goi-y-cho-xu-ly',
+    label: 'Gợi ý xử lý đơn chờ xử lý',
+  },
 ];
+
+/** Gộp các lệnh mặc định mới (theo flowId) vào danh sách lệnh đã lưu mà không xóa/sửa lệnh của người dùng. */
+export function mergeDefaultTelegramCommands(cmds: TelegramCommandRule[]): TelegramCommandRule[] {
+  const existing = new Set(cmds.map((c) => c.flowId));
+  const merged = cmds.map((c) => ({ ...c, triggers: [...c.triggers] }));
+  for (const def of DEFAULT_TELEGRAM_COMMANDS) {
+    if (!existing.has(def.flowId)) {
+      merged.push({ ...def, triggers: [...def.triggers] });
+    }
+  }
+  return merged;
+}
 
 export interface Settings {
   /** Địa chỉ gốc của ứng dụng (có / ở cuối). Truy cập địa chỉ này sẽ được chuyển sang SSO nếu chưa đăng nhập. */
@@ -118,6 +135,10 @@ export function normalizeBaseUrl(u: string): string {
 
 let cache: Settings | null = null;
 
+export function resetSettingsCache(): void {
+  cache = null;
+}
+
 export function loadSettings(): Settings {
   if (cache) return cache;
   let s: Settings = {
@@ -128,11 +149,12 @@ export function loadSettings(): Settings {
   try {
     if (fs.existsSync(files.settings)) {
       const raw = JSON.parse(fs.readFileSync(files.settings, 'utf8')) as Partial<Settings>;
+      const parsedCmds = sanitizeCommands(raw.telegramCommands);
       s = {
         ...s,
         ...raw,
         loginSelectors: { ...s.loginSelectors, ...(raw.loginSelectors ?? {}) },
-        telegramCommands: sanitizeCommands(raw.telegramCommands) ?? s.telegramCommands,
+        telegramCommands: parsedCmds ? mergeDefaultTelegramCommands(parsedCmds) : s.telegramCommands,
       };
     }
   } catch { /* file hỏng: dùng mặc định */ }

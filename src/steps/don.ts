@@ -22,13 +22,14 @@ async function waitEditForm(ctx: Parameters<StepFn>[0], pageKind: 'them-moi' | '
     const okUrl = new URL(ctx.page.url()).pathname.endsWith(`/qla/quan-ly-don/${pageKind}/${wanted}`);
     if (!okUrl || (await ctx.page.locator('[id="thongTinChiTietDon_nguoiGuiDon"], [id="thongTinChiTietDon_soHieuDon"]').count()) === 0) return false;
     if (view) {
-      // Trang xem: thanh tiến trình có dòng tóm tắt VÀ ô "Số hiệu" đã có giá trị (dữ liệu đã nạp); quá 8 giây vẫn rỗng thì cho qua (đơn có thể thật sự trống).
+      // Trang xem: thanh tiến trình có dòng tóm tắt VÀ ô "Số hiệu" đã có giá trị (dữ liệu đã nạp); quá 2 giây chưa có tóm tắt (vd đơn Chờ xử lý) vẫn kiểm tra Số hiệu; quá 8 giây vẫn rỗng thì cho qua.
       const st = await ctx.page.evaluate(() => ({
         phu: (document.querySelector('.htd-buoc__phu')?.textContent || '').trim().length > 0,
         so: ((document.getElementById('thongTinChiTietDon_soHieuDon') as HTMLInputElement | null)?.value || '').length > 0,
       })).catch(() => ({ phu: false, so: false }));
-      if (!st.phu) return false;
-      const ready = st.so || (Date.now() - (viewSince ??= Date.now()) > 8000);
+      const elapsed = Date.now() - (viewSince ??= Date.now());
+      if (!st.phu && elapsed <= 2000) return false;
+      const ready = st.so || elapsed > 8000;
       if (!ready) return false;
       await clearModals(ctx);
       return true;
@@ -80,7 +81,7 @@ export const open_don: StepFn = async (ctx, params) => {
       let edit: ReturnType<typeof row.locator>;
       if (view) {
         // Nút "Xem" nằm trong menu ẩn (biểu tượng ba chấm ở cuối hàng), chỉ hiện khi rê chuột vào. Menu còn có "Xóa", "Chuyển cho cán bộ"…: chỉ bấm đúng mục "Xem".
-        const more = row.locator('[data-icon="more"]').first();
+        const more = row.locator('[data-icon="more"], .anticon-more, .ant-dropdown-trigger').first();
         if (!(await more.count())) return { outcome: 'not_found', message: 'Không thấy biểu tượng menu (ba chấm) ở cuối hàng.' };
         const menu = ctx.page.locator('.ant-dropdown:not(.ant-dropdown-hidden)');
         await more.hover();

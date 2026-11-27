@@ -202,4 +202,25 @@ MỤC: LÀM MỚI CÁC CA ĐÃ LƯU ("M2a · Làm mới các ca đã lưu (chỉ
 - Sao lưu an toàn: trước khi ghi đè lần đầu, bản ca cũ được chép sang data\cases\_cu\<uuid>.json (không ghi đè bản sao lưu đã có).
 - Sau khi làm mới xong: chạy lại `npm run backtest` để kiểm chứng bộ luật trên dữ liệu đầy đủ mới.
 
+MỤC: GỢI Ý ĐƠN CHỜ XỬ LÝ ("M2b · Gợi ý đơn Chờ xử lý (chỉ đọc)")
+- Mục đích: với mỗi đơn đang ở tab "Chờ xử lý", Vision mở ở chế độ Xem (CHỈ ĐỌC), lưu hồ sơ vào data\cases, chạy bộ luật đã duyệt để sinh GỢI Ý xử lý kèm lý do vào data\suggestions\<uuid>.json và gửi MỘT tin tóm tắt qua Telegram. Vision KHÔNG tự bấm Lưu/Gửi/Chuyển/Trả lại.
+- Hai cách chạy:
+  + Trên giao diện web: mở tab "Quy trình" (hoặc "Điều khiển") → chọn "M2b · Gợi ý đơn Chờ xử lý (chỉ đọc)" → bấm Chạy.
+  + Qua Telegram: nhắn "gợi ý đơn" hoặc "/goiy" (xem đủ lệnh bằng /help). Các lệnh tùy chỉnh cũ của bạn vẫn được giữ nguyên khi cập nhật.
+- Cách đọc tin Telegram:
+  + Dòng tiêu đề ghi tổng số đơn, số đơn có gợi ý tự động và số đơn "CẦN HỎI".
+  + Mỗi đơn một dòng gồm: mã đơn · hướng (chi tiết) · lý do ngắn (chỉ dùng mã đơn/số liệu/ngày/cờ, KHÔNG chứa họ tên, địa chỉ hay nội dung đơn).
+  + Hướng "Thụ lý mới (trùng thẩm phán)" sẽ ghi thêm "người cần nhập: người #2, #3" (xem thứ tự người đứng đơn trên e-QLTA).
+  + Các mục "Trùng (chuyển vụ trưởng)" (đơn trùng đã có kết quả giải quyết) và "Trùng (chuyển vụ giám đốc)" (đơn trùng chưa có kết quả) chỉ là gợi ý để bạn kiểm tra và tự thao tác.
+  + Đơn bị lỗi khi đọc được liệt kê riêng ở cuối tin.
+- Cách duyệt luật (bật tự động cho một luật đang ở trạng thái nháp):
+  + Mặc định chỉ các luật có "trang_thai": "da_duyet" mới dùng cho gợi ý chính thức (những luật còn "nhap" sẽ báo "CẦN HỎI: luật <mã> chưa được duyệt" nhưng vẫn lưu kết quả chạy thử ở mục goi_y_ca_luat_nhap).
+  + Khi đã kiểm chứng kỹ và muốn bật một luật nháp: sửa "trang_thai": "da_duyet" (kèm "duyet_boi", "duyet_ngay") trong rules\rules.default.json hoặc tạo/sửa mục có cùng "id" trong data\rules\rules.user.json.
+- Quy trình đo tỷ lệ khớp sau khi bạn xử lý xong các đơn trên e-QLTA:
+  1) Mở tab "Quy trình" → chạy "M2a · Làm mới các ca đã lưu (chỉ đọc)" (để Vision đọc lại kết quả xử lý thật mới nhất vào data\cases).
+  2) Mở cửa sổ dòng lệnh tại thư mục Vision và chạy:
+       npm run so-sanh
+  3) Xem báo cáo tại data\backtest\so-sanh-<thời gian>\bao-cao.txt (không chứa họ tên/nội dung đơn; ghi rõ tỷ lệ khớp từng hướng, từng luật, danh sách ca lệch và nhãn coBanScan).
+- Lưu ý thu thập ca học: hai quy trình "M2a · Lấy ca ĐÃ XỬ LÝ" và "M2a · Lấy ca ĐANG XỬ LÝ" nay lấy mọi số hiệu (cả "TN-" lẫn số hiệu bắt đầu bằng số), giữ cơ chế bỏ qua ca đã lưu (tối đa 60 ca mới mỗi lượt).
+
 

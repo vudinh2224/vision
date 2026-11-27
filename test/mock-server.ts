@@ -32,12 +32,12 @@ function makeData(): Don[] {
   return out;
 }
 
-function renderRow(d: Don, stt: number): string {
+function renderRow(d: Don, stt: number, mixedSoHieu = false): string {
   const late = d.i % 3 === 0;
   const dd = (n: number) => `${String(1 + (n % 27)).padStart(2, '0')}/0${1 + (n % 9)}/2026`;
   const map: Record<string, string> = {
     rowKey: d.id, stt: String(stt), nguoiGui: d.ten, diaChi: `Số ${d.i + 1}, Phố Thử, Hà Nội`,
-    ngayTrenDon: dd(d.i), ngayToaNhan: dd(d.i + 1), maDon: d.ma, soHieu: `TN-20261117-${(0xa0000 + d.i * 977).toString(16).toUpperCase()}`,
+    ngayTrenDon: dd(d.i), ngayToaNhan: dd(d.i + 1), maDon: d.ma, soHieu: mixedSoHieu && d.i % 2 === 1 ? String(20260000 + d.i) : `TN-20261117-${(0xa0000 + d.i * 977).toString(16).toUpperCase()}`,
     hinhThucDon: 'Đơn đề nghị GĐT/TT', hinhThucTiepNhan: d.i % 2 ? 'Bưu điện' : 'Điện tử',
     quaHanTag: late ? '<span class="ant-tag ant-tag-red"><span>⚠</span><span>Đơn đã vượt quá hạn giải quyết</span></span>' : '',
     han: `${dd(d.i + 2).replace('/2026', '/2029')} (còn ${800 + d.i} ngày)`,
@@ -116,6 +116,10 @@ window.__leaveNow=()=>{ if(window.__fromList) history.back(); else { history.pus
 document.addEventListener('click',async(e)=>{
   const eb=e.target.closest('button[aria-label="Sửa đơn"]');
   if(eb){ const tr=eb.closest('tr[data-row-key]'); if(tr&&tr.closest('.keepalive-cache-div.active')){ window.__fromList=true; history.pushState({},'','/qla/quan-ly-don/them-moi/'+tr.dataset.rowKey); render(); return; } }
+  const mr=e.target.closest('.ant-dropdown-trigger,.anticon-more');
+  if(mr){ const tr=mr.closest('tr[data-row-key]'); if(tr&&tr.closest('.keepalive-cache-div.active')){ document.querySelectorAll('.ant-dropdown.mock-row-menu').forEach(x=>x.remove()); const dd=document.createElement('div'); dd.className='ant-dropdown mock-row-menu'; dd.dataset.rowKey=tr.dataset.rowKey; dd.innerHTML='<ul class="ant-dropdown-menu"><li class="ant-dropdown-menu-item">Xem</li><li class="ant-dropdown-menu-item">Xóa</li></ul>'; document.body.appendChild(dd); return; } }
+  const vx=e.target.closest('.ant-dropdown.mock-row-menu .ant-dropdown-menu-item');
+  if(vx){ const dd=vx.closest('.ant-dropdown.mock-row-menu'); const rk=dd&&dd.dataset.rowKey; document.querySelectorAll('.ant-dropdown.mock-row-menu').forEach(x=>x.remove()); if(rk&&(vx.innerText||'').trim()==='Xem'){ window.__fromList=true; history.pushState({},'','/qla/quan-ly-don/chi-tiet/'+rk); render(); } return; }
   const bk=e.target.closest('button[aria-label="Quay lại"]');
   if(bk&&bk.closest('.edit-page')){
     const flags=await (await fetch('/__edit_flags')).json();
@@ -214,6 +218,10 @@ export interface Mock {
   resetListScenario(): void;
   injectToast(level: string, text: string, ms?: number): void;
   failApi(n: number, status?: number): void;
+  setMixedSoHieu(b: boolean): void;
+  setUuidFixture(uuid: string, html: string): void;
+  clearUuidFixtures(): void;
+  getWaitingRows(): Array<{ id: string; ma: string }>;
   close(): Promise<void>;
 }
 
@@ -226,9 +234,11 @@ export function startMock(port = 0): Promise<Mock> {
   let hideMenu: 'none' | 'toggle' | 'hard' = 'none';
   let apiFailures = 0; let apiFailureStatus = 503; const toasts: Array<{ level: string; text: string; ms: number }> = [];
   let listDelayMs = 250; let emptyButCounter: number | null = null; let counterMissing = false; let waitingCount = 22; let vanBanWaitingCount = 0;
+  let mixedSoHieu = false;
   let editBrokenN = 0; let editExpireOnce = false; let editFailN = 0; let editToastText = ''; let blankAfterEdit = false;
   let editFixture: 'trung' | 'tra-lai' = 'trung'; let leaveModal = false; let errPopup = false; let errPopupOnLoad = false; let noBackButton = false; let noHistory = false;
   const missingUuids = new Set<string>();
+  const uuidFixtures = new Map<string, string>();
   const clicks: Array<{ text: string; aria: string; at: number; modal: boolean }> = [];
 
   const sid = (req: http.IncomingMessage) => /(?:^|;\s*)mock_sid=([\w-]+)/.exec(req.headers.cookie ?? '')?.[1];
@@ -302,7 +312,7 @@ export function startMock(port = 0): Promise<Mock> {
       res.end(JSON.stringify({
         total: list.length,
         counters: { all: counterMissing ? null : 294318, mine: counterMissing ? null : 4634, wait: counterMissing ? null : (emptyButCounter ?? (blank ? 0 : waitingCount)), doing: counterMissing ? null : 8 },
-        rows: slice.map((d, k) => renderRow(d, (page - 1) * PAGE_SIZE + k + 1)),
+        rows: slice.map((d, k) => renderRow(d, (page - 1) * PAGE_SIZE + k + 1, mixedSoHieu)),
       }));
       return;
     }
@@ -335,7 +345,8 @@ export function startMock(port = 0): Promise<Mock> {
       const uuid = url.searchParams.get('uuid') ?? '';
       if (missingUuids.has(uuid)) { res.writeHead(404, { 'content-type': 'application/json' }); res.end('{"error":"not_found"}'); return; }
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
-      res.end(fixtureBody(editFixture === 'trung' ? editTrung : editTraLai).replace(/[0-9a-f]{8}-[0-9a-f-]{27,}/gi, uuid));
+      const rawBody = uuidFixtures.get(uuid) ?? (editFixture === 'trung' ? editTrung : editTraLai);
+      res.end(fixtureBody(rawBody).replace(/[0-9a-f]{8}-[0-9a-f-]{27,}/gi, uuid));
       return;
     }
 
@@ -363,9 +374,13 @@ export function startMock(port = 0): Promise<Mock> {
         setVanBanWaitingCount: (n) => { vanBanWaitingCount = Math.max(0, Math.min(20, n)); },
         setEmptyButCounter: (n) => { emptyButCounter = n; },
         setCounterMissing: (b) => { counterMissing = b; },
-        resetListScenario: () => { blank = false; emptyButCounter = null; counterMissing = false; listDelayMs = 250; waitingCount = 22; },
+        resetListScenario: () => { blank = false; emptyButCounter = null; counterMissing = false; listDelayMs = 250; waitingCount = 22; mixedSoHieu = false; },
         injectToast: (level, text, ms = 3000) => { toasts.push({ level, text, ms }); },
         failApi: (n, status = 503) => { apiFailures = n; apiFailureStatus = status; },
+        setMixedSoHieu: (b) => { mixedSoHieu = b; },
+        setUuidFixture: (uuid, htmlText) => { uuidFixtures.set(uuid, htmlText); },
+        clearUuidFixtures: () => { uuidFixtures.clear(); },
+        getWaitingRows: () => data.filter((d) => d.status === 'CHO_XU_LY' && d.i < waitingCount).map((d) => ({ id: d.id, ma: d.ma })),
         close: () => new Promise<void>((r) => { server.closeAllConnections?.(); server.close(() => r()); }),
       });
     });

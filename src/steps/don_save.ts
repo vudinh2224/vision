@@ -90,25 +90,38 @@ export const luu_ho_so: StepFn = async (ctx, params) => {
     fs.mkdirSync(casesDir, { recursive: true });
     const caseFile = path.join(casesDir, `${don.urlDonId}.json`);
     let prevSoCa: Record<string, unknown> | null = null;
+    let prevDocLuc: string | null = null;
 
-    if (isOverwrite && fs.existsSync(caseFile)) {
+    if (fs.existsSync(caseFile)) {
       try {
         const old = JSON.parse(fs.readFileSync(caseFile, 'utf8'));
         if (old && typeof old.soCa === 'object' && old.soCa) prevSoCa = old.soCa;
+        if (typeof old?.meta?.docLuc === 'string') prevDocLuc = old.meta.docLuc;
       } catch (err) {
         ctx.log.warn(`Không đọc được soCa cũ của ${don.urlDonId}: ${(err as Error).message}`, undefined, 'work');
       }
-      const backupDir = path.join(casesDir, '_cu');
-      const backupFile = path.join(backupDir, `${don.urlDonId}.json`);
-      if (!fs.existsSync(backupFile)) {
-        fs.mkdirSync(backupDir, { recursive: true });
-        fs.copyFileSync(caseFile, backupFile);
+      if (isOverwrite) {
+        const backupDir = path.join(casesDir, '_cu');
+        const backupFile = path.join(backupDir, `${don.urlDonId}.json`);
+        if (!fs.existsSync(backupFile)) {
+          fs.mkdirSync(backupDir, { recursive: true });
+          fs.copyFileSync(caseFile, backupFile);
+        }
       }
     }
 
-    const soCa = isOverwrite
-      ? { ...(prevSoCa ?? { tab: ctx.vars.openedDon?.tab ?? null }), lamMoiLuc: new Date().toISOString(), laySauTuRun: ctx.runId }
-      : { tab: ctx.vars.openedDon?.tab ?? null, laySauTuRun: ctx.runId };
+    const nowIso = record.meta.docLuc;
+    const layLanDau = typeof prevSoCa?.layLanDau === 'string' && prevSoCa.layLanDau
+      ? prevSoCa.layLanDau
+      : (prevDocLuc ?? nowIso);
+    const tab = ctx.vars.openedDon?.tab ?? (prevSoCa?.tab as string | null | undefined) ?? null;
+    const soCa = {
+      ...(prevSoCa ?? {}),
+      tab,
+      layLanDau,
+      laySauTuRun: ctx.runId,
+      ...(isOverwrite ? { lamMoiLuc: nowIso } : {}),
+    };
     fs.writeFileSync(caseFile, JSON.stringify({ ...record, soCa }, null, 2));
   }
 

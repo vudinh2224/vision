@@ -10,6 +10,7 @@ export interface RawTable { header: string[]; rows: RawRow[]; heading: string | 
 export interface RawPage {
   title: string; saved: string[]; fields: Record<string, RawField>; radiosByName: Record<string, RawField['radios']>;
   hanKhangNghi: string | null; tables: RawTable[];
+  banScan?: { coKhungXem: boolean; soPhanTu: number; coThongBaoKhongTaiDuoc: boolean };
 }
 
 export const PAGE_DUMP_JS = `(() => {
@@ -56,5 +57,12 @@ export const PAGE_DUMP_JS = `(() => {
     const nextLi = holder.querySelector('li.ant-pagination-next:not(.ant-pagination-disabled)');
     return { header, rows, heading, hasNextPage: !!nextLi };
   });
-  return { title: flat(titleEl), saved, fields, radiosByName, hanKhangNghi: han, tables };
+  const pdfEls = root.querySelectorAll('iframe, embed, object, canvas, [class*="pdf" i]');
+  const msgTxt = txt(document.querySelector('.ant-message'));
+  const banScan = {
+    coKhungXem: pdfEls.length > 0,
+    soPhanTu: pdfEls.length,
+    coThongBaoKhongTaiDuoc: /Không thể tải file/i.test(txt(root)) || /Không thể tải file/i.test(msgTxt),
+  };
+  return { title: flat(titleEl), saved, fields, radiosByName, hanKhangNghi: han, tables, banScan };
 })()`;
