@@ -270,7 +270,7 @@ export interface Facts {
   trung: TrungFact;
   cung_ban_an_khac_nguoi: boolean;
   da_tung_nop_trong_nam_dau: boolean;
-  ket_qua_vks_dang_giai_quyet: false;
+  ket_qua_vks_dang_giai_quyet: boolean;
   canh_bao_hoi: CanhBaoHoiCode[];
   canh_bao_du_lieu: string[];
 }
@@ -372,7 +372,7 @@ export interface FactsTomTat {
   };
   cung_ban_an_khac_nguoi: boolean;
   da_tung_nop_trong_nam_dau: boolean;
-  ket_qua_vks_dang_giai_quyet: false;
+  ket_qua_vks_dang_giai_quyet: boolean;
 }
 
 export interface Suggestion {

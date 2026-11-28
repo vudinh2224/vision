@@ -713,8 +713,8 @@ assert.deepEqual(diffCalendar('2025-07-21', '2026-11-18'), { nam: 1, thang: 3, n
 
     const rawKq = fs.readFileSync(path.join(outDir, 'ketqua.json'), 'utf8');
     assert.equal(report.tom_tat.so_luat_da_duyet, 3);
-    assert.equal(report.tom_tat.so_luat_nhap, 9);
-    assert.ok(reportText.includes('3 đã duyệt, 9 nháp'), 'báo cáo backtest phải ghi rõ số luật đã duyệt');
+    assert.equal(report.tom_tat.so_luat_nhap, 10);
+    assert.ok(reportText.includes('3 đã duyệt, 10 nháp'), 'báo cáo backtest phải ghi rõ số luật đã duyệt');
     assert.ok(reportText.includes('coBanScan='), 'báo cáo backtest phải ghi nhãn coBanScan của từng ca');
     assert.ok(!reportText.includes(secretContent) && !rawKq.includes(secretContent), 'báo cáo không được chứa nội dung đơn');
     for (const fullName of sampleNames) {
@@ -1287,4 +1287,22 @@ for (const thuTuc of ['Chưa xác định', 'Giám đốc thẩm - Tái thẩm']
   assert.deepEqual(s.luat_khop, ['R01']);
 }
 
+
+// ==================== T-15: VKS đang giải quyết -> R11 trả lại ====================
+{
+  const lq = makeRelatedDon({ rowKey: 'vks-1', tag: 'Đã thụ lý', ketQua: 'Viện kiểm sát đang giải quyết số: 2612 - Ngày: 04/08/2026' });
+  (lq as any).baQd = { so: '10/2025/DS-PT', ngay: { iso: '2025-07-21', raw: '' } };
+  const ca = makeCa({ lienQuanDon: [lq] });
+  const f = computeFacts(ca, params);
+  assert.equal(f.ket_qua_vks_dang_giai_quyet, true);
+  const s = suggest(ca, rules, params, { baoGomLuatNhap: true });
+  assert.equal(s.huong, 'tra_lai');
+  assert.equal(s.chi_tiet, 'vks_dang_giai_quyet');
+  assert.ok(s.luat_khop.includes('R11'));
+  assert.ok(!s.luat_khop.includes('R01'), 'R01 không khớp khi VKS đang giải quyết');
+  // đơn liên quan thụ lý nhưng KQ là kết quả khác -> không bật
+  const lq2 = makeRelatedDon({ rowKey: 'kq-2', tag: 'Đã thụ lý', ketQua: 'Quyết định kháng nghị' });
+  (lq2 as any).baQd = { so: '10/2025/DS-PT', ngay: { iso: '2025-07-21', raw: '' } };
+  assert.equal(computeFacts(makeCa({ lienQuanDon: [lq2] }), params).ket_qua_vks_dang_giai_quyet, false);
+}
 console.log(`[UNIT] rules (${phien_ban_luat}): tất cả ca kiểm thử bộ luật & backtest đạt.`);
