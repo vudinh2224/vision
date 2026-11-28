@@ -59,6 +59,18 @@ export function normalizeIso(iso: string | null | undefined): string | null {
 }
 
 /** Cộng số năm theo lịch dương; ngày 29/02 sang năm không nhuận được ghìm về 28/02. */
+/** Văn bản kết quả giải quyết ghi Viện kiểm sát đang giải quyết (thông báo của VKS, chưa phải kết quả của Tòa). */
+export function laVksDangGiaiQuyet(kq: string | null): boolean {
+  return Boolean(kq) && fold(kq as string).includes('vien kiem sat dang giai quyet');
+}
+
+/** Lấy ngày thông báo VKS dạng ISO từ chuỗi "... số: 524 - Ngày: 23/06/2026 - ...". Không đọc được -> null. */
+export function layNgayThongBaoVks(kq: string | null): string | null {
+  const m = kq ? /ng[àa]y:\s*(\d{1,2})\/(\d{1,2})\/(\d{4})/i.exec(kq) : null;
+  if (!m) return null;
+  return `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
+}
+
 export function addCalendarYears(iso: string, years: number): string {
   const p = parseIsoParts(iso);
   if (!p) throw new Error(`Ngày ISO không hợp lệ: ${iso}`);
@@ -368,7 +380,7 @@ export function computeFacts(
       tag,
       thu_tuc: chuanHoaThuTuc(d?.thuTucGiaiQuyet),
       khoa_nguoi: keys,
-      co_ket_qua: Boolean(nonEmpty(d?.ketQuaGiaiQuyetTomTat)),
+      co_ket_qua: Boolean(nonEmpty(d?.ketQuaGiaiQuyetTomTat)) && !laVksDangGiaiQuyet(nonEmpty(d?.ketQuaGiaiQuyetTomTat)), // T-17: thông báo VKS không phải kết quả giải quyết của Tòa
       nguoi_nhap: nonEmpty(d?.nguoiNhap),
       ngay_nhan: normalizeIso(d?.ngayNhan?.iso),
     });
@@ -455,22 +467,29 @@ export function computeFacts(
 
   // T-15: đơn liên quan đã thụ lý của cùng người + cùng bản án mà kết quả giải quyết ghi "Viện kiểm sát đang giải quyết"
   // (Phong chốt 28/11: -> trả lại, lý do VKS đang giải quyết; nếu đơn nộp lại kèm kết quả của VKS thì thụ lý mới -> cần đọc PDF, chưa tự động).
+  // T-17: chữ "Viện kiểm sát đang giải quyết" chỉ chặn khi chưa có đơn thụ lý mới nhận SAU ngày thông báo VKS
+  // (backtest 111688: nộp lại sau thông báo VKS đã được thụ lý mới -> đơn hiện tại là trùng với đơn đó, không trả lại).
   let ket_qua_vks_dang_giai_quyet = false;
   if (nguoi.length > 0) {
+    const vksNgay: (string | null)[] = [];
+    const thuLyMoiNgayNhan: string[] = [];
     for (const { raw: d, keys } of relatedParsed) {
       if (currentUrlIdForRel && nonEmpty(d?.rowKey) === currentUrlIdForRel) continue;
       if (!keys.some((k) => nguoiSeen.has(k))) continue;
       const tag = nonEmpty(d?.tag);
-      if (!tag || !tagSet.has(fold(tag))) continue; // T-16: chỉ đơn có tag Thụ lý mới (backtest 111688: tag "Đã thụ lý" mang chữ VKS nhưng thật là trùng)
+      if (!tag || !tagSet.has(fold(tag))) continue;
       const relSoBa = nonEmpty(d?.baQd?.so);
       if (curSoBaFold && relSoBa && fold(relSoBa) !== curSoBaFold) continue;
       const relNgayBa = normalizeIso(d?.baQd?.ngay?.iso);
       if (curNgayBa && relNgayBa && relNgayBa !== curNgayBa) continue;
+      const ngayNhan = normalizeIso(d?.ngayNhan?.iso);
+      if (ngayNhan) thuLyMoiNgayNhan.push(ngayNhan);
       const kq = nonEmpty(d?.ketQuaGiaiQuyetTomTat);
-      if (kq && fold(kq).includes('vien kiem sat dang giai quyet')) {
-        ket_qua_vks_dang_giai_quyet = true;
-        break;
-      }
+      if (laVksDangGiaiQuyet(kq)) vksNgay.push(layNgayThongBaoVks(kq));
+    }
+    if (vksNgay.length > 0) {
+      const moc = vksNgay.filter((x): x is string => x !== null).sort().pop() ?? null;
+      ket_qua_vks_dang_giai_quyet = moc === null || !thuLyMoiNgayNhan.some((n) => n > moc);
     }
   }
 
