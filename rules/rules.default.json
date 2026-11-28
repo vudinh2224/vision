@@ -109,7 +109,7 @@
     "id": "R06",
     "huong": "tra_lai",
     "chi_tiet": "dieu_334_het_thoi_han_khang_nghi",
-    "mo_ta": "Đơn đề nghị Giám đốc thẩm bản án phúc thẩm gửi quá 3 năm (chưa nộp năm đầu) hoặc quá 5 năm (đã nộp năm đầu), đủ CCCD cá nhân, không gửi VKS, không vướng ủy quyền/tổ chức, không trùng -> trả lại đơn.",
+    "mo_ta": "Đơn đề nghị Giám đốc thẩm bản án phúc thẩm gửi quá 3 năm và chưa từng nộp đơn trong năm đầu, đủ CCCD cá nhân, không gửi VKS, không vướng ủy quyền/tổ chức, không trùng -> trả lại đơn.",
     "when": {
       "all": [
         { "path": "loai_form", "op": "eq", "value": "gdt_tt" },
@@ -117,17 +117,7 @@
         { "path": "thu_tuc", "op": "eq", "value": "giam_doc_tham" },
         { "path": "cap_xet_xu", "op": "eq", "value": "phuc_tham" },
         { "path": "qua_3_nam", "op": "eq", "value": true },
-        {
-          "any": [
-            { "path": "da_tung_nop_trong_nam_dau", "op": "eq", "value": false },
-            {
-              "all": [
-                { "path": "da_tung_nop_trong_nam_dau", "op": "eq", "value": true },
-                { "path": "qua_5_nam", "op": "eq", "value": true }
-              ]
-            }
-          ]
-        },
+        { "path": "da_tung_nop_trong_nam_dau", "op": "eq", "value": false },
         { "path": "noi_dung_gui_vks", "op": "ne", "value": true },
         { "path": "thieu_cccd_ca_nhan", "op": "eq", "value": false },
         { "path": "co_uy_quyen", "op": "eq", "value": false },
@@ -137,6 +127,31 @@
       ]
     },
     "chan_boi": ["co_don_lien_quan_cung_nguoi_cung_ban_an"],
+    "bangChung": [],
+    "trang_thai": "nhap"
+  },
+  {
+    "id": "R06b",
+    "huong": "tra_lai",
+    "chi_tiet": "dieu_334_het_thoi_han_khang_nghi",
+    "mo_ta": "Đơn đề nghị Giám đốc thẩm bản án phúc thẩm đã nộp đơn trong năm đầu nay nộp lại sau 5 năm, không có đơn thụ lý mới liên quan (đơn cũ đã trả/lưu), đủ CCCD cá nhân, không gửi VKS, không vướng ủy quyền/tổ chức, không trùng -> trả lại đơn.",
+    "when": {
+      "all": [
+        { "path": "loai_form", "op": "eq", "value": "gdt_tt" },
+        { "path": "co_ban_an", "op": "eq", "value": true },
+        { "path": "thu_tuc", "op": "eq", "value": "giam_doc_tham" },
+        { "path": "cap_xet_xu", "op": "eq", "value": "phuc_tham" },
+        { "path": "qua_5_nam", "op": "eq", "value": true },
+        { "path": "da_tung_nop_trong_nam_dau", "op": "eq", "value": true },
+        { "path": "don_lien_quan_thu_ly_moi.length", "op": "eq", "value": 0 },
+        { "path": "noi_dung_gui_vks", "op": "ne", "value": true },
+        { "path": "thieu_cccd_ca_nhan", "op": "eq", "value": false },
+        { "path": "co_uy_quyen", "op": "eq", "value": false },
+        { "path": "nguoi_dung_don_khong_doc_duoc", "op": "eq", "value": false },
+        { "path": "trung.day_du", "op": "eq", "value": false },
+        { "path": "trung.mot_phan", "op": "eq", "value": false }
+      ]
+    },
     "bangChung": [],
     "trang_thai": "nhap"
   },

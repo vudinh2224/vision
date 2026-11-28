@@ -294,10 +294,10 @@ assert.deepEqual(diffCalendar('2025-07-21', '2026-11-18'), { nam: 1, thang: 3, n
     lienQuanDon: [makeRelatedDon({ nguoi: 'Nguyễn Văn A', ngayNhan: '2020-09-01', tag: 'Đã trả lại' })],
   });
   const s4 = suggest(caGiaHanQua5, rules, params, { baoGomLuatNhap: true });
-  // Từ T-12.21/T-13: có đơn liên quan cùng người + cùng bản án -> R06 vẫn khớp điều kiện nhưng bị chan_boi -> hỏi.
-  assert.ok(s4.canh_bao_hoi.includes('co_don_lien_quan_cung_nguoi_cung_ban_an'));
-  assert.equal(s4.huong, 'can_hoi');
-  assert.deepEqual(s4.luat_khop, ['R06']);
+  // T-14 (Phong chốt 28/11): đã nộp năm đầu, nay nộp lại sau 5 năm, đơn cũ KHÔNG phải thụ lý mới -> R06b trả lại (không bị cờ cùng người/cùng bản án chặn).
+  assert.equal(s4.huong, 'tra_lai');
+  assert.equal(s4.chi_tiet, 'dieu_334_het_thoi_han_khang_nghi');
+  assert.deepEqual(s4.luat_khop, ['R06b']);
 }
 
 // (8) Trùng + quá hạn + thiếu CCCD cá nhân -> chỉ R01 (trùng đè thời hạn & CCCD)
@@ -713,8 +713,8 @@ assert.deepEqual(diffCalendar('2025-07-21', '2026-11-18'), { nam: 1, thang: 3, n
 
     const rawKq = fs.readFileSync(path.join(outDir, 'ketqua.json'), 'utf8');
     assert.equal(report.tom_tat.so_luat_da_duyet, 3);
-    assert.equal(report.tom_tat.so_luat_nhap, 8);
-    assert.ok(reportText.includes('3 đã duyệt, 8 nháp'), 'báo cáo backtest phải ghi rõ số luật đã duyệt');
+    assert.equal(report.tom_tat.so_luat_nhap, 9);
+    assert.ok(reportText.includes('3 đã duyệt, 9 nháp'), 'báo cáo backtest phải ghi rõ số luật đã duyệt');
     assert.ok(reportText.includes('coBanScan='), 'báo cáo backtest phải ghi nhãn coBanScan của từng ca');
     assert.ok(!reportText.includes(secretContent) && !rawKq.includes(secretContent), 'báo cáo không được chứa nội dung đơn');
     for (const fullName of sampleNames) {
