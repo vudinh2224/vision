@@ -26,8 +26,8 @@ const INFO_ONLY_FLAGS = new Set<CanhBaoHoiCode>([
 ]);
 
 const LEGACY_RULE_BLOCKING_FLAGS: Partial<Record<CanhBaoHoiCode, string[]>> = {
-  co_uy_quyen: ['R04', 'R05', 'R06', 'R07'],
-  nguoi_dung_don_khong_doc_duoc: ['R04', 'R05', 'R06', 'R07'],
+  co_uy_quyen: ['R04', 'R05', 'R06', 'R06b', 'R07'],
+  nguoi_dung_don_khong_doc_duoc: ['R04', 'R05', 'R06', 'R06b', 'R07'],
 };
 
 const FLAG_AFFECTED_PATHS: Partial<Record<CanhBaoHoiCode, string[]>> = {
@@ -188,7 +188,7 @@ function buildRuleReasons(
   if (facts.nguoi_gui_la_to_chuc) {
     reasons.push('Người gửi là cơ quan/tổ chức.');
   }
-  if (facts.ngay_hieu_luc && facts.ngay_gui && facts.so_nam_tu_hieu_luc_den_gui && ['R04', 'R05', 'R06'].includes(rule.id)) {
+  if (facts.ngay_hieu_luc && facts.ngay_gui && facts.so_nam_tu_hieu_luc_den_gui && ['R04', 'R05', 'R06', 'R06b'].includes(rule.id)) {
     const kq = facts.so_nam_tu_hieu_luc_den_gui;
     let hanText = 'trong hạn 1 năm';
     if (facts.qua_5_nam) hanText = 'đã quá hạn 5 năm';
@@ -214,7 +214,7 @@ function buildRuleReasons(
       reasons.push(`Đơn không có bản án đề nghị; nội dung thuộc loại: ${(facts.noi_dung_loai ?? []).join(', ') || 'chưa rõ'}.`);
     }
   }
-  if (rule.id === 'R06') {
+  if (rule.id === 'R06' || rule.id === 'R06b') {
     reasons.push(
       facts.da_tung_nop_trong_nam_dau
         ? 'Đã từng nộp đơn trong năm đầu kể từ ngày bản án có hiệu lực nhưng hiện đã quá mốc 5 năm.'
