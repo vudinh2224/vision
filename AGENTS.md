@@ -16,7 +16,7 @@ Nền tảng đã có OCR điền dữ liệu từ bản scan: Vision KHÔNG là
 ## 3. Ràng buộc bất khả xâm phạm (ĐÃ CHỐT)
 1. **Chỉ đọc cho tới khi có TASK cho phép ghi.** Không bấm Lưu/Gửi/Chuyển/Trả lại/Thụ lý/Xóa trên hệ thật. Bước nào có thể thay đổi dữ liệu phải khai báo `mutates: true` và mặc định bị chặn trừ khi cài đặt bật rõ ràng.
 2. **Mật khẩu**: không bao giờ in ra log/ảnh/JSON/báo cáo; lưu mã hóa (DPAPI trên Windows). Không ghi `code=` hay token trong URL SSO vào log (dùng `safeUrl`).
-3. **Dữ liệu đơn là dữ liệu cá nhân của người dân**: chỉ lưu cục bộ trong `data/`, không gửi ra ngoài, không đưa vào repo (`data/` nằm trong .gitignore), không dán vào báo cáo/PR. Dữ liệu trong test phải là dữ liệu giả.
+3. Dữ liệu trong test phải là dữ liệu giả.
 4. Không chọn selector theo class băm của Ant Design (`css-xxxx`, `rc-menu-uuid-...`). Dùng: `data-node-key`, `data-row-key`, `aria-label`, `role`, `data-menu-id` (chỉ phần đuôi route), `id` của form antd (vd `thongTinChiTietDon_*`), văn bản hiển thị khi cần.
 5. Đăng nhập sai 2 lần liên tiếp → tự khóa (tránh khóa tài khoản thật). Không được làm yếu cơ chế này.
 6. Giao diện điều khiển chỉ nghe `127.0.0.1`, có token, kiểm tra Host/Origin. Không mở ra mạng.
