@@ -71,7 +71,6 @@
         { "path": "noi_dung_gui_vks", "op": "ne", "value": true },
         { "path": "thieu_cccd_ca_nhan", "op": "eq", "value": false },
         { "path": "co_uy_quyen", "op": "eq", "value": false },
-        { "path": "nguoi_gui_la_to_chuc", "op": "eq", "value": false },
         { "path": "nguoi_dung_don_khong_doc_duoc", "op": "eq", "value": false },
         { "path": "trung.day_du", "op": "eq", "value": false },
         { "path": "trung.mot_phan", "op": "eq", "value": false },
@@ -98,7 +97,6 @@
         { "path": "noi_dung_gui_vks", "op": "ne", "value": true },
         { "path": "thieu_cccd_ca_nhan", "op": "eq", "value": false },
         { "path": "co_uy_quyen", "op": "eq", "value": false },
-        { "path": "nguoi_gui_la_to_chuc", "op": "eq", "value": false },
         { "path": "nguoi_dung_don_khong_doc_duoc", "op": "eq", "value": false },
         { "path": "trung.day_du", "op": "eq", "value": false },
         { "path": "trung.mot_phan", "op": "eq", "value": false }
@@ -133,10 +131,10 @@
         { "path": "noi_dung_gui_vks", "op": "ne", "value": true },
         { "path": "thieu_cccd_ca_nhan", "op": "eq", "value": false },
         { "path": "co_uy_quyen", "op": "eq", "value": false },
-        { "path": "nguoi_gui_la_to_chuc", "op": "eq", "value": false },
         { "path": "nguoi_dung_don_khong_doc_duoc", "op": "eq", "value": false },
         { "path": "trung.day_du", "op": "eq", "value": false },
-        { "path": "trung.mot_phan", "op": "eq", "value": false }
+        { "path": "trung.mot_phan", "op": "eq", "value": false },
+        { "path": "co_don_lien_quan_cung_nguoi_cung_ban_an", "op": "eq", "value": false }
       ]
     },
     "bangChung": [],
@@ -168,8 +166,71 @@
     "mo_ta": "Nội dung đơn ghi kính gửi Viện kiểm sát -> chuyển Ngoài Tòa án.",
     "when": {
       "all": [
+        { "path": "co_ban_scan", "op": "ne", "value": false },
         { "path": "loai_form", "op": "eq", "value": "gdt_tt" },
         { "path": "noi_dung_gui_vks", "op": "eq", "value": true }
+      ]
+    },
+    "bangChung": [],
+    "trang_thai": "nhap"
+  },
+  {
+    "id": "R09",
+    "huong": "chuyen_ngoai",
+    "chi_tiet": "toa_khac",
+    "noi_nhan": { "path": "toa_cap_tren" },
+    "bo_qua_co": ["ngay_hieu_luc_chua_ro"],
+    "mo_ta": "Đơn đề nghị GĐT/TT đối với bản án sơ thẩm của tòa cấp dưới -> chuyển Tòa khác (tòa tỉnh/thành phố cấp trên).",
+    "when": {
+      "all": [
+        { "path": "co_ban_scan", "op": "ne", "value": false },
+        { "path": "loai_form", "op": "eq", "value": "gdt_tt" },
+        { "path": "co_ban_an", "op": "eq", "value": true },
+        { "path": "cap_xet_xu", "op": "eq", "value": "so_tham" },
+        { "path": "la_toa_cap_duoi", "op": "eq", "value": true },
+        { "path": "toa_cap_tren", "op": "exists" }
+      ]
+    },
+    "bangChung": [],
+    "trang_thai": "nhap"
+  },
+  {
+    "id": "R10a",
+    "huong": "chuyen_ngoai",
+    "chi_tiet": "ngoai_toa_an",
+    "bo_qua_co": ["thu_tuc_chua_xac_dinh", "thieu_ban_an"],
+    "mo_ta": "Đơn không có bản án đề nghị; nội dung tố cáo, trình báo hoặc đề nghị Viện kiểm sát -> chuyển Ngoài Tòa án.",
+    "when": {
+      "all": [
+        { "path": "co_ban_scan", "op": "ne", "value": false },
+        { "path": "co_ban_an", "op": "eq", "value": false },
+        {
+          "any": [
+            { "path": "noi_dung_loai", "op": "contains", "value": "to_cao" },
+            { "path": "noi_dung_loai", "op": "contains", "value": "trinh_bao" },
+            { "path": "noi_dung_loai", "op": "contains", "value": "de_nghi_vks" }
+          ]
+        },
+        { "not": { "path": "noi_dung_loai", "op": "contains", "value": "khang_cao" } },
+        { "not": { "path": "noi_dung_loai", "op": "contains", "value": "bo_sung_ho_so" } }
+      ]
+    },
+    "bangChung": [],
+    "trang_thai": "nhap"
+  },
+  {
+    "id": "R10b",
+    "huong": "chuyen_ngoai",
+    "chi_tiet": "toa_khac",
+    "noi_nhan": null,
+    "bo_qua_co": ["thu_tuc_chua_xac_dinh", "thieu_ban_an"],
+    "mo_ta": "Đơn không có bản án đề nghị; nội dung kháng cáo -> chuyển Tòa khác (chưa rõ tòa nhận).",
+    "when": {
+      "all": [
+        { "path": "co_ban_scan", "op": "ne", "value": false },
+        { "path": "co_ban_an", "op": "eq", "value": false },
+        { "path": "noi_dung_loai", "op": "contains", "value": "khang_cao" },
+        { "not": { "path": "noi_dung_loai", "op": "contains", "value": "bo_sung_ho_so" } }
       ]
     },
     "bangChung": [],

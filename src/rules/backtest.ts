@@ -15,7 +15,7 @@ import type {
   ThucTeNhan,
 } from './types';
 
-export type LoaiKetQuaSo = 'khop' | 'lech' | 'dung_cho_can_hoi' | 'bo_sot' | 'chua_xu_ly' | 'loai_tru' | 'di_san_he_cu';
+export type LoaiKetQuaSo = 'khop' | 'lech' | 'dung_cho_can_hoi' | 'bo_sot' | 'chua_xu_ly' | 'loai_tru' | 'di_san_he_cu' | 'he_cu_khong_scan';
 
 export interface BacktestCaseResult {
   file: string;
@@ -70,6 +70,7 @@ export interface BacktestSummary {
   so_chua_xu_ly: number;
   so_loai_tru: number;
   so_di_san_he_cu: number;
+  so_he_cu_khong_scan: number;
   so_chua_phan_loai: number;
   tong_ca_doi_chieu: number;
   khop: number;
@@ -148,6 +149,9 @@ export function compareCase(truth: ThucTeKetQua, huong: HuongXuLy, goiYChiTiet?:
       if (truth.nhan === 'trung' && truth.chi_tiet && truth.chi_tiet !== 'khong_ro_ket_qua') {
         chiTietKhop = truth.chi_tiet === goiYChiTiet;
       }
+      if (truth.nhan === 'chuyen_ngoai' && truth.chi_tiet) {
+        chiTietKhop = truth.chi_tiet === goiYChiTiet;
+      }
       return { loai: 'khop', chiTietKhop };
     }
     if (huong === 'can_hoi') return { loai: 'bo_sot', chiTietKhop: null };
@@ -178,12 +182,14 @@ function formatMatrix(matrix: Record<string, Record<HuongXuLy, number>>): string
 }
 
 function formatCaseLine(c: BacktestCaseResult): string[] {
-  const ma = c.ma_don ?? c.url_don_id ?? c.file;
+  // Mã đơn: "<số hiệu hoặc 'không số hiệu'> [8 ký tự uuid]"
+  const shortUuid = c.url_don_id ? c.url_don_id.slice(0, 8) : c.file.slice(0, 8);
+  const maDonDisplay = c.ma_don ? `${c.ma_don} [${shortUuid}]` : `không số hiệu [${shortUuid}]`;
   const xacNhan = c.thuc_te.xac_nhan_boi_phong ? ' [nhãn do Phong xác nhận]' : '';
   const thucTeText = (c.thuc_te.chi_tiet ? `${c.thuc_te.nhan} (${c.thuc_te.chi_tiet})` : c.thuc_te.nhan) + xacNhan;
   const goiYText = c.goi_y.chi_tiet ? `${c.goi_y.huong} (${c.goi_y.chi_tiet})` : c.goi_y.huong;
   const lines = [
-    `  * Mã đơn: ${ma} [${c.file}] (coBanScan=${formatCoBanScanLabel(c.coBanScan)})`,
+    `  * ${maDonDisplay} (coBanScan=${formatCoBanScanLabel(c.coBanScan)})`,
     `    - Thật: ${thucTeText}${c.thuc_te.ly_do ? ` — ${c.thuc_te.ly_do}` : ''}`,
     `    - Gợi ý: ${goiYText} | Luật khớp: ${c.goi_y.luat_khop.join(', ') || '(không có)'}`,
     `    - Lý do: ${c.goi_y.ly_do.join(' ; ') || '(không có)'}`,
@@ -208,9 +214,37 @@ export function renderBaoCao(report: BacktestReport, rules: Rule[]): string {
   const khopCases = report.ca.filter((c) => c.ket_qua_so === 'khop');
   const loaiTruCases = report.ca.filter((c) => c.ket_qua_so === 'loai_tru');
   const diSanCases = report.ca.filter((c) => c.ket_qua_so === 'di_san_he_cu');
+  const heCuCases = report.ca.filter((c) => c.coBanScan === false);
   const unclassifiedCases = report.ca.filter((c) => c.thuc_te.nhan === 'chua_phan_loai');
   const uncoveredTruths = TRUTH_ORDER.filter((t) => !COVERED_TRUTH.has(t));
   const giaHanCases = report.ca.filter((c) => c.goi_y.facts_tom_tat.da_tung_nop_trong_nam_dau);
+
+  // Tính mẫu số KHÔNG tính đơn hệ cũ (coBanScan === false)
+  const evaluatedExclHeCu = report.ca.filter(
+    (c) => c.ket_qua_so !== 'chua_xu_ly' && c.ket_qua_so !== 'loai_tru' && c.ket_qua_so !== 'di_san_he_cu' && c.coBanScan !== false,
+  );
+
+  // Ma trận chuyển ngoài chi tiết
+  const chuyenNgoaiThuc = report.ca.filter(
+    (c) => c.thuc_te.nhan === 'chuyen_ngoai' && c.ket_qua_so !== 'chua_xu_ly' && c.ket_qua_so !== 'loai_tru' && c.ket_qua_so !== 'di_san_he_cu',
+  );
+  const toaKhacThuc = chuyenNgoaiThuc.filter((c) => c.thuc_te.chi_tiet === 'toa_khac');
+  const ngoaiToaAnThuc = chuyenNgoaiThuc.filter((c) => c.thuc_te.chi_tiet === 'ngoai_toa_an');
+
+  // Cờ chặn trong ca bỏ sót
+  const cochansBoSot: Record<string, number> = {};
+  const cochansThucTeHuong: Record<string, Record<string, number>> = {};
+  for (const c of boSotCases) {
+    for (const co of c.goi_y.canh_bao_hoi) {
+      cochansBoSot[co] = (cochansBoSot[co] ?? 0) + 1;
+      if (!cochansThucTeHuong[co]) cochansThucTeHuong[co] = {};
+      const h = c.thuc_te.nhan;
+      cochansThucTeHuong[co][h] = (cochansThucTeHuong[co][h] ?? 0) + 1;
+    }
+  }
+
+  const fold = (s: string) =>
+    s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'd').replace(/\s+/g, ' ').trim().toLowerCase();
 
   const out: string[] = [
     'BÁO CÁO BACKTEST BỘ LUẬT GỢI Ý XỬ LÝ ĐƠN (OFFLINE)',
@@ -224,18 +258,19 @@ export function renderBaoCao(report: BacktestReport, rules: Rule[]): string {
     `  - Đơn chưa xử lý (loại)   : ${s.so_chua_xu_ly}`,
     `  - Đơn loại trừ (xác nhận) : ${s.so_loai_tru}`,
     `  - Di sản hệ cũ (loại mẫu) : ${s.so_di_san_he_cu}`,
+    `  - Đơn hệ cũ (không scan)  : ${heCuCases.length} ca — KHÔNG tính vào khớp/lệch/bỏ sót`,
     `  - Ca chưa phân loại truth : ${s.so_chua_phan_loai}`,
-    `  - Tổng ca đã đối chiếu    : ${s.tong_ca_doi_chieu}`,
+    `  - Tổng ca đã đối chiếu    : ${s.tong_ca_doi_chieu} (mẫu số bỏ hệ cũ: ${evaluatedExclHeCu.length})`,
     `  - Khớp hướng              : ${s.khop}${s.tong_trung_khop_huong ? ` (trong đó trùng khớp chi tiết: ${s.khop_chi_tiet_trung}/${s.tong_trung_khop_huong})` : ''}`,
     `  - LỆCH (cần xem gấp)      : ${s.lech}`,
-    `  - Đúng chỗ cần hỏi        : ${s.dung_cho_can_hoi}`,
+    `  - Đúng chỗ cần hỏi (định nghĩa: thật ∉ COVERED_TRUTH và engine nói can_hoi) : ${s.dung_cho_can_hoi}`,
     `  - Bỏ sót (cần hỏi)        : ${s.bo_sot}`,
     `  - Nhãn coBanScan          : có=${s.co_ban_scan.co}, không=${s.co_ban_scan.khong}, chưa rõ=${s.co_ban_scan.chua_ro}`,
     '',
     '2. MA TRẬN ĐỐI CHIẾU (HÀNG = THẬT, CỘT = GỢI Ý)',
     ...formatMatrix(report.ma_tran).map((l) => `  ${l}`),
     '',
-    '2b. ĐỘ CHÍNH XÁC THEO TỪNG LUẬT',
+    '2b. ĐỘ CHÍNH XÁC THEO TỪNG LUẬT (mẫu số bỏ ca hệ cũ)',
     ...report.do_chinh_xac_theo_luat.map((r) => {
       const pct = r.ti_le_dung_phan_tram === null ? 'n/a' : `${r.ti_le_dung_phan_tram}%`;
       const saiList = r.ma_don_sai.length ? ` | mã đơn sai: ${r.ma_don_sai.join(', ')}` : '';
@@ -251,19 +286,56 @@ export function renderBaoCao(report: BacktestReport, rules: Rule[]): string {
         : `  - ${t}: ${info.so_ca} ca`;
     }),
     '',
+    '2d. NHÓM THẬT CHUYỂN NGOÀI (chi tiết)',
+    `  - Tổng chuyen_ngoai thật  : ${chuyenNgoaiThuc.length}`,
+    `  - Nhóm toa_khac           : ${toaKhacThuc.length} ca`,
+    ...(toaKhacThuc.length > 0 ? [`    + Engine đúng hướng  : ${toaKhacThuc.filter((c) => c.ket_qua_so === 'khop').length}`,
+      `    + Engine sai           : ${toaKhacThuc.filter((c) => c.ket_qua_so === 'lech').length}`,
+      `    + Engine hỏi (bỏ sót) : ${toaKhacThuc.filter((c) => c.ket_qua_so === 'bo_sot').length}`,
+      ...(() => {
+        const wrongNoi: string[] = [];
+        for (const c of toaKhacThuc.filter((c) => c.ket_qua_so === 'khop')) {
+          const thucNoiNhan = (c.thuc_te as any).noi_nhan as string | undefined;
+          const goiNoiNhan = (c.goi_y as any).noi_nhan as string | undefined;
+          if (thucNoiNhan && goiNoiNhan && fold(thucNoiNhan) !== fold(goiNoiNhan)) {
+            wrongNoi.push(`      * ${c.ma_don ?? c.url_don_id}: gợi ý="${goiNoiNhan}" ≠ thật="${thucNoiNhan}"`);
+          }
+        }
+        return wrongNoi.length > 0 ? [`    + Khớp hướng nhưng sai tên tòa nhận:`, ...wrongNoi] : [];
+      })(),
+    ] : []),
+    `  - Nhóm ngoai_toa_an       : ${ngoaiToaAnThuc.length} ca`,
+    ...(ngoaiToaAnThuc.length > 0 ? [
+      `    + Engine đúng hướng  : ${ngoaiToaAnThuc.filter((c) => c.ket_qua_so === 'khop').length}`,
+      `    + Engine sai           : ${ngoaiToaAnThuc.filter((c) => c.ket_qua_so === 'lech').length}`,
+      `    + Engine hỏi (bỏ sót) : ${ngoaiToaAnThuc.filter((c) => c.ket_qua_so === 'bo_sot').length}`,
+    ] : []),
+    '',
     `3. DANH SÁCH CA LỆCH (${lechCases.length})`,
     ...(lechCases.length ? lechCases.flatMap(formatCaseLine) : ['  (Không có ca lệch)']),
     '',
     `4. DANH SÁCH CA BỎ SÓT — ENGINE NÓI CẦN HỎI (${boSotCases.length})`,
     ...(boSotCases.length ? boSotCases.flatMap(formatCaseLine) : ['  (Không có ca bỏ sót)']),
     '',
+    `4b. CỜ CHẶN NHIỀU NHẤT TRONG CÁC CA BỎ SÓT`,
+    ...(() => {
+      const sorted = Object.entries(cochansBoSot).sort((a, b) => b[1] - a[1]);
+      if (sorted.length === 0) return ['  (Không có ca bỏ sót)'];
+      return sorted.map(([co, cnt]) => {
+        const theoHuong = cochansThucTeHuong[co] ?? {};
+        const huongStr = Object.entries(theoHuong).map(([h, n]) => `${h}:${n}`).join(', ');
+        return `  - ${co}: ${cnt} ca (thật → ${huongStr || '?'})`;
+      });
+    })(),
+    '',
     `5. TÓM TẮT CA KHỚP (${khopCases.length})`,
     ...(khopCases.length
       ? khopCases.map((c) => {
-          const ma = c.ma_don ?? c.url_don_id ?? c.file;
+          const shortUuid = c.url_don_id ? c.url_don_id.slice(0, 8) : c.file.slice(0, 8);
+          const maDonDisplay = c.ma_don ? `${c.ma_don} [${shortUuid}]` : `không số hiệu [${shortUuid}]`;
           const xacNhan = c.thuc_te.xac_nhan_boi_phong ? ' | nhãn do Phong xác nhận' : '';
           const giaHan = c.goi_y.facts_tom_tat.da_tung_nop_trong_nam_dau ? ' | có đơn năm đầu' : '';
-          return `  * ${ma}: thật=${c.thuc_te.nhan}${c.thuc_te.chi_tiet ? `(${c.thuc_te.chi_tiet})` : ''} → gợi ý=${c.goi_y.huong}${c.goi_y.chi_tiet ? `(${c.goi_y.chi_tiet})` : ''} [${c.goi_y.luat_khop.join(',')}${giaHan}${xacNhan}] (coBanScan=${formatCoBanScanLabel(c.coBanScan)})`;
+          return `  * ${maDonDisplay}: thật=${c.thuc_te.nhan}${c.thuc_te.chi_tiet ? `(${c.thuc_te.chi_tiet})` : ''} → gợi ý=${c.goi_y.huong}${c.goi_y.chi_tiet ? `(${c.goi_y.chi_tiet})` : ''} [${c.goi_y.luat_khop.join(',')}${giaHan}${xacNhan}] (coBanScan=${formatCoBanScanLabel(c.coBanScan)})`;
         })
       : ['  (Chưa có ca khớp)']),
     ...(loaiTruCases.length
@@ -271,9 +343,25 @@ export function renderBaoCao(report: BacktestReport, rules: Rule[]): string {
           '',
           `5b. CA LOẠI TRỪ KHỎI MẪU SỐ (${loaiTruCases.length})`,
           ...loaiTruCases.map((c) => {
-            const ma = c.ma_don ?? c.url_don_id ?? c.file;
-            return `  * ${ma}: nhãn do Phong xác nhận = loai_tru — ${c.thuc_te.ly_do ?? ''}`;
+            const shortUuid = c.url_don_id ? c.url_don_id.slice(0, 8) : c.file.slice(0, 8);
+            const maDonDisplay = c.ma_don ? `${c.ma_don} [${shortUuid}]` : `không số hiệu [${shortUuid}]`;
+            return `  * ${maDonDisplay}: nhãn do Phong xác nhận = loai_tru — ${c.thuc_te.ly_do ?? ''}`;
           }),
+        ]
+      : []),
+    ...(heCuCases.length
+      ? [
+          '',
+          `5c. ĐƠN HỆ CŨ KHÔNG SCAN (${heCuCases.length} ca, không tính vào khớp/lệch/bỏ sót)`,
+          ...(() => {
+            const heCuByTruth: Record<string, number> = {};
+            for (const c of heCuCases) {
+              heCuByTruth[c.thuc_te.nhan] = (heCuByTruth[c.thuc_te.nhan] ?? 0) + 1;
+            }
+            return Object.entries(heCuByTruth)
+              .sort((a, b) => b[1] - a[1])
+              .map(([h, n]) => `  - ${h}: ${n} ca`);
+          })(),
         ]
       : []),
     '',
@@ -298,10 +386,12 @@ export function renderBaoCao(report: BacktestReport, rules: Rule[]): string {
     `  - Cờ da_tung_nop_trong_nam_dau (nộp trong 1 năm đầu để xét mốc 5 năm): kích hoạt ở ${giaHanCases.length} ca (${giaHanCases.map((c) => c.ma_don ?? c.url_don_id ?? c.file).join(', ') || 'không có'}).`,
     '',
     `7b. CA CHƯA ĐƯỢC PHÂN LOẠI (${unclassifiedCases.length})`,
+    '  Ghi chú: cần Phong cho nghĩa của trangThaiThuLyDon chưa có trong bảng ánh xạ.',
     ...(unclassifiedCases.length
       ? unclassifiedCases.map((c) => {
-          const ma = c.url_don_id ?? c.ma_don ?? c.file;
-          return `  * ${ma}: chi_tiet=${c.thuc_te.chi_tiet ?? '(rỗng)'}${c.thuc_te.ly_do ? ` — ${c.thuc_te.ly_do}` : ''}`;
+          const shortUuid = c.url_don_id ? c.url_don_id.slice(0, 8) : c.file.slice(0, 8);
+          const maDonDisplay = c.ma_don ? `${c.ma_don} [${shortUuid}]` : `không số hiệu [${shortUuid}]`;
+          return `  * ${maDonDisplay}: chi_tiet=${c.thuc_te.chi_tiet ?? '(rỗng)'}${c.thuc_te.ly_do ? ` — ${c.thuc_te.ly_do}` : ''}`;
         })
       : ['  (Không có ca chưa phân loại)']),
     '',
@@ -328,9 +418,10 @@ export function renderBaoCao(report: BacktestReport, rules: Rule[]): string {
   if (dataWarns.length) {
     out.push(`  - Ca có cảnh báo dữ liệu/đọc đơn (${dataWarns.length}):`);
     for (const c of dataWarns) {
-      const ma = c.ma_don ?? c.url_don_id ?? c.file;
+      const shortUuid = c.url_don_id ? c.url_don_id.slice(0, 8) : c.file.slice(0, 8);
+      const maDonDisplay = c.ma_don ? `${c.ma_don} [${shortUuid}]` : `không số hiệu [${shortUuid}]`;
       const tags = [...c.canh_bao_du_lieu, ...c.canh_bao_doc.map((w) => `[đọc] ${w}`)];
-      out.push(`      + ${ma}: ${tags.join(' | ')}`);
+      out.push(`      + ${maDonDisplay}: ${tags.join(' | ')}`);
     }
   } else {
     out.push('  - Cảnh báo dữ liệu/đọc đơn: không có.');
@@ -499,12 +590,15 @@ export function runBacktest(opts: {
     }
   }
 
+  const soHeCuKhongScan = caResults.filter((c) => c.coBanScan === false).length;
   const evaluatedCases = caResults.filter(
     (c) => c.ket_qua_so !== 'chua_xu_ly' && c.ket_qua_so !== 'loai_tru' && c.ket_qua_so !== 'di_san_he_cu',
   );
+  // Mẫu số độ chính xác theo luật: bỏ đơn hệ cũ
+  const evaluatedExclHeCuForLuat = evaluatedCases.filter((c) => c.coBanScan !== false);
   const doChinhXacTheoLuat: RuleAccuracyStat[] = rules.map((r) => {
-    const fired = evaluatedCases.filter((c) => c.goi_y.huong === r.huong && c.goi_y.luat_khop.includes(r.id));
-    const blocked = evaluatedCases.filter((c) => c.goi_y.huong === 'can_hoi' && c.goi_y.luat_khop.includes(r.id));
+    const fired = evaluatedExclHeCuForLuat.filter((c) => c.goi_y.huong === r.huong && c.goi_y.luat_khop.includes(r.id));
+    const blocked = evaluatedExclHeCuForLuat.filter((c) => c.goi_y.huong === 'can_hoi' && c.goi_y.luat_khop.includes(r.id));
     const right = fired.filter((c) => c.thuc_te.nhan === r.huong);
     const wrong = fired.filter((c) => c.thuc_te.nhan !== r.huong);
     return {
@@ -519,7 +613,6 @@ export function runBacktest(opts: {
       ma_don_sai: wrong.map((c) => c.ma_don ?? c.url_don_id ?? c.file),
     };
   });
-
   const mauTheoHuong: Record<string, { so_ca: number; mau_nho: boolean }> = {};
   for (const t of TRUTH_ORDER) {
     const soCa = SUGGEST_ORDER.reduce((acc, col) => acc + (matrix[t][col] ?? 0), 0);
@@ -548,6 +641,7 @@ export function runBacktest(opts: {
       so_chua_xu_ly: soChuaXuLy,
       so_loai_tru: soLoaiTru,
       so_di_san_he_cu: soDiSanHeCu,
+      so_he_cu_khong_scan: soHeCuKhongScan,
       so_chua_phan_loai: soChuaPhanLoai,
       tong_ca_doi_chieu: tongDoiChieu,
       khop,

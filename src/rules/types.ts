@@ -227,19 +227,32 @@ export type CanhBaoHoiCode =
   | 'co_uy_quyen'
   | 'nguoi_gui_la_to_chuc'
   | 'nguoi_dung_don_khong_doc_duoc'
-  | 'noi_dung_chua_co_text';
+  | 'noi_dung_chua_co_text'
+  | 'don_he_cu'
+  | 'chua_ro_ban_scan'
+  | 'nhieu_toa_so_tham'
+  | 'khong_suy_ra_toa_tinh'
+  | 'so_tham_toa_tinh'
+  | 'bo_sung_ho_so_can_xem'
+  | 'chua_biet_toa_nhan'
+  | 'co_don_lien_quan_cung_nguoi_cung_ban_an';
 
 export interface Facts {
   loai_form: 'gdt_tt' | 'khieu_nai_to_cao' | null;
+  co_ban_scan: boolean | null;
   thu_tuc: ThuTucChuan | null;
   cap_xet_xu: CapXetXuChuan | null;
   co_ban_an: boolean;
+  toa_so_tham: string | null;
+  la_toa_cap_duoi: boolean | null;
+  toa_cap_tren: string | null;
   nguoi: string[];
   nguoi_thieu_ten: boolean;
   thieu_cccd_ca_nhan: boolean;
   nguoi_dung_don_khong_doc_duoc: boolean;
   co_uy_quyen: boolean;
   nguoi_gui_la_to_chuc: boolean;
+  noi_dung_loai: string[] | null;
   noi_dung_gui_vks: boolean | null;
   ngay_hieu_luc: string | null;
   ngay_gui: string | null;
@@ -253,6 +266,7 @@ export interface Facts {
   don_lien_quan_da_tra_lai: DonLienQuanDaTraLaiFact[];
   co_don_lien_quan_da_tra_lai: boolean;
   trung_don_da_tra_lai: boolean;
+  co_don_lien_quan_cung_nguoi_cung_ban_an: boolean;
   trung: TrungFact;
   cung_ban_an_khac_nguoi: boolean;
   da_tung_nop_trong_nam_dau: boolean;
@@ -261,7 +275,7 @@ export interface Facts {
   canh_bao_du_lieu: string[];
 }
 
-export type RuleOp = 'eq' | 'ne' | 'in' | 'gt' | 'gte' | 'lt' | 'lte' | 'exists';
+export type RuleOp = 'eq' | 'ne' | 'in' | 'contains' | 'gt' | 'gte' | 'lt' | 'lte' | 'exists';
 
 export type WhenCondition =
   | { path: string; op: RuleOp; value?: unknown }
@@ -275,6 +289,8 @@ export interface Rule {
   id: string;
   huong: HuongXuLy;
   chi_tiet?: string | { path: string };
+  noi_nhan?: string | null | { path: string };
+  bo_qua_co?: CanhBaoHoiCode[];
   mo_ta: string;
   when: WhenCondition;
   nguoi_can_nhap?: string[] | { path: string };
@@ -317,9 +333,13 @@ export interface Params {
 
 export interface FactsTomTat {
   loai_form: Facts['loai_form'];
+  co_ban_scan: boolean | null;
   thu_tuc: Facts['thu_tuc'];
   cap_xet_xu: Facts['cap_xet_xu'];
   co_ban_an: boolean;
+  toa_so_tham: string | null;
+  la_toa_cap_duoi: boolean | null;
+  toa_cap_tren: string | null;
   so_nguoi: number;
   nguoi_nhan_dang: string[];
   nguoi_thieu_ten: boolean;
@@ -327,6 +347,7 @@ export interface FactsTomTat {
   nguoi_dung_don_khong_doc_duoc: boolean;
   co_uy_quyen: boolean;
   nguoi_gui_la_to_chuc: boolean;
+  noi_dung_loai: string[] | null;
   noi_dung_gui_vks: boolean | null;
   ngay_hieu_luc: string | null;
   ngay_gui: string | null;
@@ -339,6 +360,7 @@ export interface FactsTomTat {
   so_don_lien_quan_thu_ly_moi: number;
   so_don_lien_quan_da_tra_lai?: number;
   trung_don_da_tra_lai?: boolean;
+  co_don_lien_quan_cung_nguoi_cung_ban_an: boolean;
   trung: {
     day_du: boolean;
     mot_phan: boolean;
@@ -354,6 +376,7 @@ export interface FactsTomTat {
 export interface Suggestion {
   huong: HuongXuLy;
   chi_tiet?: string;
+  noi_nhan?: string | null;
   nguoi_can_nhap?: string[];
   ly_do: string[];
   luat_khop: string[];
@@ -365,10 +388,28 @@ export interface Suggestion {
 export interface SuggestionSummaryItem {
   huong: HuongXuLy;
   chi_tiet?: string;
+  noi_nhan?: string | null;
   nguoi_can_nhap?: string[];
   ly_do: string[];
   luat_khop: string[];
   canh_bao_hoi: CanhBaoHoiCode[];
+}
+
+export interface ToaCapTrenConfig {
+  phienBan: string;
+  ghiChu?: string;
+  thanh_pho_truc_thuoc_tw: {
+    xacNhanBoi?: string;
+    ghiChu?: string;
+    giaTri: string[];
+  };
+  bang: Record<string, string>;
+}
+
+export interface TuKhoaNoiDungConfig {
+  phienBan: string;
+  ghiChu?: string;
+  loai: Record<string, string[]>;
 }
 
 export interface SuggestionHistoryEntry {

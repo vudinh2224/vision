@@ -1,0 +1,22 @@
+{
+  "phienBan": "toa-cap-tren/1",
+  "ghiChu": "Bảng ánh xạ tòa án cấp dưới -> tòa án tỉnh/thành phố cấp trên trực tiếp. Sửa/bổ sung bằng cách tạo data/rules/toa-cap-tren.user.json.",
+  "thanh_pho_truc_thuoc_tw": {
+    "xacNhanBoi": "cần Phong xác nhận",
+    "ghiChu": "Danh sách thành phố trực thuộc trung ương hiện hành để suy ra 'Tòa án nhân dân thành phố <Tên>' từ mẫu 'khu vực <N> - <Tên>'.",
+    "giaTri": [
+      "Hà Nội",
+      "Hồ Chí Minh",
+      "Hải Phòng",
+      "Đà Nẵng",
+      "Cần Thơ",
+      "Huế"
+    ]
+  },
+  "bang": {
+    "tòa án nhân dân quận 11": "Tòa án nhân dân thành phố Hồ Chí Minh",
+    "quận 11": "Tòa án nhân dân thành phố Hồ Chí Minh",
+    "tòa án nhân dân huyện chư sê": "Tòa án nhân dân tỉnh Gia Lai",
+    "huyện chư sê": "Tòa án nhân dân tỉnh Gia Lai"
+  }
+}

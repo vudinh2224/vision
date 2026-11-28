@@ -1,4 +1,6 @@
 import { chuanHoaTen } from '../util/ten';
+import { loadToaCapTren, loadTuKhoaNoiDung } from './loader';
+import { chuanHoaTenToa, laToaCapCaoHoacToaiCao, laToaTinhThanhPhoTw, lamSachTenToa, traCuuToaCapTren } from './toa';
 import type {
   CaRecord,
   CanhBaoHoiCode,
@@ -9,7 +11,14 @@ import type {
   KhoangThoiGianFact,
   Params,
   ThuTucChuan,
+  ToaCapTrenConfig,
+  TuKhoaNoiDungConfig,
 } from './types';
+
+let cachedToaCapTren: ToaCapTrenConfig | null = null;
+let cachedTuKhoaNoiDung: TuKhoaNoiDungConfig | null = null;
+const getDefaultToaCapTren = () => (cachedToaCapTren ??= loadToaCapTren());
+const getDefaultTuKhoaNoiDung = () => (cachedTuKhoaNoiDung ??= loadTuKhoaNoiDung());
 
 const foldPreserveNewline = (s: string) =>
   s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/gi, 'd').toLowerCase();
@@ -158,10 +167,19 @@ function extractRelatedPersonKeys(nguoi: { goc?: string | null; hoTenChuanHoa?: 
 }
 
 /** Tính toàn bộ dữ kiện (`Facts`) thuần bằng code từ hồ sơ ca `don-read/1` hoặc `don-read/2` và tham số. Không dùng "gợi ý của hệ thống". */
-export function computeFacts(record: CaRecord, params: Params): Facts {
+export function computeFacts(
+  record: CaRecord,
+  params: Params,
+  extra: { toaCapTren?: ToaCapTrenConfig; tuKhoaNoiDung?: TuKhoaNoiDungConfig } = {},
+): Facts {
+  const toaCapTrenCfg = extra.toaCapTren ?? getDefaultToaCapTren();
+  const tuKhoaCfg = extra.tuKhoaNoiDung ?? getDefaultTuKhoaNoiDung();
   const don = record?.don ?? null;
   const rawForm = don?.loaiForm ?? null;
   const loai_form: Facts['loai_form'] = rawForm === 'gdt_tt' || rawForm === 'khieu_nai_to_cao' ? rawForm : null;
+  const bs = don?.banScan;
+  const co_ban_scan: boolean | null =
+    bs && typeof bs === 'object' && typeof bs.coKhungXem === 'boolean' ? bs.coKhungXem : null;
   const thu_tuc = chuanHoaThuTuc(don?.thongTinChung?.thuTucGiaiQuyet);
 
   const ba = don?.banAn ?? null;
@@ -169,6 +187,39 @@ export function computeFacts(record: CaRecord, params: Params): Facts {
   const co_ban_an = Boolean(
     ba && (nonEmpty(ba.soBanAnQd) || normalizeIso(ba.ngayBanAnQd?.iso) || nonEmpty(ba.capXetXu) || nonEmpty(ba.toaXetXu) || nonEmpty(ba.loaiQdBa))
   );
+
+  // Tòa xét xử sơ thẩm & tra cứu tòa tỉnh/thành phố cấp trên
+  let toa_so_tham: string | null = null;
+  let la_toa_cap_duoi: boolean | null = null;
+  let toa_cap_tren: string | null = null;
+  let nhieuToaSoTham = false;
+  if (cap_xet_xu === 'so_tham') {
+    const primaryToa = nonEmpty(ba?.toaXetXu);
+    const lqBanAn = Array.isArray(record?.lienQuan?.banAn) ? record!.lienQuan!.banAn! : [];
+    const lqToas = lqBanAn
+      .filter((b) => b?.deNghiXemXet === true)
+      .map((b) => nonEmpty(b?.toaRaBanAn))
+      .filter((x): x is string => x !== null);
+    const rawToas = primaryToa ? [primaryToa] : lqToas;
+    const distinctNorm = new Map<string, string>();
+    for (const t of rawToas) {
+      const k = chuanHoaTenToa(t);
+      if (k && !distinctNorm.has(k)) distinctNorm.set(k, t);
+    }
+    if (distinctNorm.size > 1) {
+      nhieuToaSoTham = true;
+    } else if (distinctNorm.size === 1) {
+      const onlyRaw = [...distinctNorm.values()][0];
+      toa_so_tham = lamSachTenToa(onlyRaw);
+      if (laToaTinhThanhPhoTw(onlyRaw, toaCapTrenCfg) || laToaCapCaoHoacToaiCao(onlyRaw)) {
+        la_toa_cap_duoi = false;
+        toa_cap_tren = null;
+      } else {
+        la_toa_cap_duoi = true;
+        toa_cap_tren = traCuuToaCapTren(onlyRaw, toaCapTrenCfg);
+      }
+    }
+  }
 
   // Người đứng đơn hiện tại: lấy khoaSoSanh + khóa của người được ủy quyền + cờ CCCD / ủy quyền / tổ chức / dự phòng.
   const nguoi: string[] = [];
@@ -210,19 +261,33 @@ export function computeFacts(record: CaRecord, params: Params): Facts {
     }
   }
 
-  // Nội dung kính gửi VKS
-  const noiDungText = typeof don?.noiDung?.text === 'string' && don.noiDung.text.trim() ? don.noiDung.text : null;
+  // Phân loại nội dung đơn (noi_dung_loai) và kính gửi VKS (noi_dung_gui_vks)
+  const hasNoiDungText = don?.noiDung?.co !== false && typeof don?.noiDung?.text === 'string' && don.noiDung.text.trim().length > 0;
+  const noiDungText = hasNoiDungText ? don!.noiDung!.text! : null;
+  let noi_dung_loai: string[] | null = null;
   let noi_dung_gui_vks: boolean | null = null;
   if (noiDungText !== null) {
-    const patterns = params.bieuThucNoiDungGuiVks?.giaTri ?? ['kính gửi[^\\n]{0,120}Viện kiểm sát'];
-    const foldedText = foldPreserveNewline(noiDungText);
-    noi_dung_gui_vks = patterns.some((pat) => {
-      try {
-        return new RegExp(foldPreserveNewline(pat), 'i').test(foldedText);
-      } catch {
-        return false;
+    const normSpaceText = noiDungText.replace(/\s+/g, ' ').trim().toLowerCase();
+    const matchedTypes: string[] = [];
+    for (const [loaiKey, phrases] of Object.entries(tuKhoaCfg.loai ?? {})) {
+      if (phrases.some((p) => normSpaceText.includes(p.replace(/\s+/g, ' ').trim().toLowerCase()))) {
+        matchedTypes.push(loaiKey);
       }
-    });
+    }
+    if (!matchedTypes.includes('de_nghi_vks')) {
+      const patterns = params.bieuThucNoiDungGuiVks?.giaTri ?? [];
+      const foldedText = foldPreserveNewline(noiDungText);
+      const regexMatched = patterns.some((pat) => {
+        try {
+          return new RegExp(foldPreserveNewline(pat), 'i').test(foldedText);
+        } catch {
+          return false;
+        }
+      });
+      if (regexMatched) matchedTypes.push('de_nghi_vks');
+    }
+    noi_dung_loai = matchedTypes;
+    noi_dung_gui_vks = matchedTypes.includes('de_nghi_vks');
   }
 
   // Mốc ngày hiệu lực & ngày gửi
@@ -369,16 +434,44 @@ export function computeFacts(record: CaRecord, params: Params): Facts {
     }
   }
 
+  // Có đơn liên quan cùng người đứng đơn và cùng bản án (bất kể tag) — dùng chặn R06
+  const curSoBa = nonEmpty(ba?.soBanAnQd);
+  const curSoBaFold = curSoBa ? fold(curSoBa) : null;
+  const curNgayBa = normalizeIso(ba?.ngayBanAnQd?.iso);
+  const currentUrlIdForRel = nonEmpty(don?.urlDonId);
+  let co_don_lien_quan_cung_nguoi_cung_ban_an = false;
+  if (nguoi.length > 0) {
+    for (const { raw: d, keys } of relatedParsed) {
+      if (currentUrlIdForRel && nonEmpty(d?.rowKey) === currentUrlIdForRel) continue;
+      if (!keys.some((k) => nguoiSeen.has(k))) continue;
+      const relSoBa = nonEmpty(d?.baQd?.so);
+      if (curSoBaFold && relSoBa && fold(relSoBa) !== curSoBaFold) continue;
+      const relNgayBa = normalizeIso(d?.baQd?.ngay?.iso);
+      if (curNgayBa && relNgayBa && relNgayBa !== curNgayBa) continue;
+      co_don_lien_quan_cung_nguoi_cung_ban_an = true;
+      break;
+    }
+  }
+
   // Cờ cần hỏi tự động
   const canh_bao_hoi: CanhBaoHoiCode[] = [];
   const pushFlag = (c: CanhBaoHoiCode) => {
     if (!canh_bao_hoi.includes(c)) canh_bao_hoi.push(c);
   };
 
+  if (co_ban_scan === false) pushFlag('don_he_cu');
+  if (co_ban_scan === null) pushFlag('chua_ro_ban_scan');
   if (loai_form !== 'gdt_tt') pushFlag('loai_don_chua_ho_tro');
   if (loai_form === 'gdt_tt' && (thu_tuc === null || thu_tuc === 'chua_xac_dinh')) pushFlag('thu_tuc_chua_xac_dinh');
   if (thu_tuc === 'ket_hop') pushFlag('thu_tuc_ket_hop');
   if (loai_form === 'gdt_tt' && !co_ban_an) pushFlag('thieu_ban_an');
+  if (nhieuToaSoTham) pushFlag('nhieu_toa_so_tham');
+  if (loai_form === 'gdt_tt' && cap_xet_xu === 'so_tham' && la_toa_cap_duoi === true && toa_cap_tren === null && co_ban_scan !== false) {
+    pushFlag('khong_suy_ra_toa_tinh');
+  }
+  if (loai_form === 'gdt_tt' && cap_xet_xu === 'so_tham' && la_toa_cap_duoi === false) {
+    pushFlag('so_tham_toa_tinh');
+  }
   if (
     loai_form === 'gdt_tt' &&
     co_ban_an &&
@@ -390,25 +483,36 @@ export function computeFacts(record: CaRecord, params: Params): Facts {
   }
   if (nguoi_thieu_ten) pushFlag('nguoi_thieu_ten');
   if (cung_ban_an_khac_nguoi) pushFlag('cung_ban_an_khac_nguoi');
+  if (co_don_lien_quan_cung_nguoi_cung_ban_an && !day_du && !mot_phan) {
+    pushFlag('co_don_lien_quan_cung_nguoi_cung_ban_an');
+  }
   if (!co_ngay_gui_chac_chan) pushFlag('ngay_gui_khong_chac_chan');
   if (co_uy_quyen) pushFlag('co_uy_quyen');
-  if (nguoi_gui_la_to_chuc) pushFlag('nguoi_gui_la_to_chuc');
   if (nguoi_dung_don_khong_doc_duoc) pushFlag('nguoi_dung_don_khong_doc_duoc');
-  if (noi_dung_gui_vks === null) pushFlag('noi_dung_chua_co_text');
+  if (noi_dung_loai === null) pushFlag('noi_dung_chua_co_text');
+  if (noi_dung_loai?.includes('bo_sung_ho_so')) pushFlag('bo_sung_ho_so_can_xem');
+  if (!co_ban_an && noi_dung_loai?.includes('khang_cao') && !noi_dung_loai.includes('bo_sung_ho_so')) {
+    pushFlag('chua_biet_toa_nhan');
+  }
   const readWarnings = [...new Set([...(record?.canhBao ?? []), ...(don?.canhBao ?? [])].filter(Boolean))];
   if (readWarnings.length > 0) pushFlag('don_co_canh_bao_doc');
 
   return {
     loai_form,
+    co_ban_scan,
     thu_tuc,
     cap_xet_xu,
     co_ban_an,
+    toa_so_tham,
+    la_toa_cap_duoi,
+    toa_cap_tren,
     nguoi,
     nguoi_thieu_ten,
     thieu_cccd_ca_nhan,
     nguoi_dung_don_khong_doc_duoc,
     co_uy_quyen,
     nguoi_gui_la_to_chuc,
+    noi_dung_loai,
     noi_dung_gui_vks,
     ngay_hieu_luc,
     ngay_gui,
@@ -422,6 +526,7 @@ export function computeFacts(record: CaRecord, params: Params): Facts {
     don_lien_quan_da_tra_lai,
     co_don_lien_quan_da_tra_lai,
     trung_don_da_tra_lai,
+    co_don_lien_quan_cung_nguoi_cung_ban_an,
     trung: {
       day_du,
       mot_phan,

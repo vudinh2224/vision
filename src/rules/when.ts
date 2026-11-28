@@ -3,8 +3,8 @@ import type { WhenCondition } from './types';
 
 export { getPath };
 
-const ALLOWED_OPS = new Set(['eq', 'ne', 'in', 'gt', 'gte', 'lt', 'lte', 'exists']);
-const OPS_NEED_VALUE = new Set(['eq', 'ne', 'in', 'gt', 'gte', 'lt', 'lte']);
+const ALLOWED_OPS = new Set(['eq', 'ne', 'in', 'contains', 'gt', 'gte', 'lt', 'lte', 'exists']);
+const OPS_NEED_VALUE = new Set(['eq', 'ne', 'in', 'contains', 'gt', 'gte', 'lt', 'lte']);
 
 /** Kiểm tra cú pháp điều kiện `when` của một luật; trả về danh sách lỗi tiếng Việt có gắn id luật. */
 export function validateWhen(cond: unknown, ruleId: string, loc = 'when'): string[] {

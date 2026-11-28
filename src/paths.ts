@@ -35,6 +35,9 @@ export const files = {
   rulesUser: path.join(DATA, 'rules', 'rules.user.json'),
   truthMapUser: path.join(DATA, 'rules', 'truth-map.user.json'),
   nhanXacNhan: path.join(DATA, 'rules', 'nhan-xac-nhan.json'),
+  toaCapTrenUser: path.join(DATA, 'rules', 'toa-cap-tren.user.json'),
+  toaCapTrenDeXuat: path.join(DATA, 'rules', 'toa-cap-tren.de-xuat.json'),
+  tuKhoaNoiDungUser: path.join(DATA, 'rules', 'tu-khoa-noi-dung.user.json'),
 };
 
 export function ensureDirs(): void {

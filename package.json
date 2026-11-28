@@ -16,7 +16,8 @@
     "test:watch": "tsx test/watch.unit.ts && tsx test/ten.unit.ts",
     "test:rules": "tsx test/rules.unit.ts",
     "backtest": "tsx src/rules/backtest-cli.ts",
-    "so-sanh": "tsx src/rules/so-sanh.ts"
+    "so-sanh": "tsx src/rules/so-sanh.ts",
+    "tao-bang-toa": "tsx src/rules/tao-bang-toa.ts"
   },
   "dependencies": {
     "playwright": "^1.49.0"

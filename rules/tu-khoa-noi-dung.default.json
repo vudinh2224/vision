@@ -1,0 +1,32 @@
+{
+  "phienBan": "tu-khoa-noi-dung/1",
+  "ghiChu": "Từ khóa phân loại nội dung đơn (không phân biệt hoa/thường và khoảng trắng, GIỮ dấu tiếng Việt). Ghi đè bằng data/rules/tu-khoa-noi-dung.user.json.",
+  "loai": {
+    "to_cao": [
+      "tố cáo",
+      "có dấu hiệu vi phạm pháp luật",
+      "đơn tố cáo"
+    ],
+    "trinh_bao": [
+      "trình báo",
+      "tố giác",
+      "đơn trình báo",
+      "đơn tố giác"
+    ],
+    "khang_cao": [
+      "kháng cáo",
+      "đơn kháng cáo"
+    ],
+    "de_nghi_vks": [
+      "kính gửi viện kiểm sát",
+      "đề nghị viện kiểm sát nhân dân tối cao xem xét",
+      "viện trưởng viện kiểm sát nhân dân tối cao"
+    ],
+    "bo_sung_ho_so": [
+      "bổ sung hồ sơ",
+      "gửi bổ sung",
+      "bổ sung tài liệu, chứng cứ",
+      "bổ sung tài liệu chứng cứ"
+    ]
+  }
+}

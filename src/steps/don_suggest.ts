@@ -34,6 +34,14 @@ const FLAG_SHORT_LABELS: Record<CanhBaoHoiCode, string> = {
   nguoi_gui_la_to_chuc: 'người gửi là tổ chức',
   nguoi_dung_don_khong_doc_duoc: 'khối người đứng đơn trống',
   noi_dung_chua_co_text: 'chưa có nội dung đơn',
+  don_he_cu: 'đơn hệ cũ (không scan)',
+  chua_ro_ban_scan: 'chưa rõ bản scan',
+  nhieu_toa_so_tham: 'nhiều tòa sơ thẩm',
+  khong_suy_ra_toa_tinh: 'không suy ra tòa tỉnh',
+  so_tham_toa_tinh: 'sơ thẩm tòa tỉnh',
+  bo_sung_ho_so_can_xem: 'bổ sung hồ sơ cần xem',
+  chua_biet_toa_nhan: 'chưa biết tòa nhận',
+  co_don_lien_quan_cung_nguoi_cung_ban_an: 'có đơn liên quan cùng người cùng bản án',
 };
 
 interface RuntimeSuggestionEntry {
@@ -68,6 +76,7 @@ function toSummaryItem(s: Suggestion, facts: Facts): SuggestionSummaryItem {
   return {
     huong: s.huong,
     ...(s.chi_tiet !== undefined ? { chi_tiet: s.chi_tiet } : {}),
+    ...(s.noi_nhan !== undefined ? { noi_nhan: s.noi_nhan } : {}),
     ...(nguoi !== undefined ? { nguoi_can_nhap: nguoi } : {}),
     ly_do: s.ly_do,
     luat_khop: s.luat_khop,

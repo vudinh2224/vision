@@ -6,10 +6,11 @@ import path from 'node:path';
 import { runBacktest, formatCoBanScanLabel, getCoBanScan } from '../src/rules/backtest';
 import { suggest, suggestWithDrafts } from '../src/rules/engine';
 import { addCalendarYears, computeFacts, diffCalendar } from '../src/rules/facts';
-import { loadNhanXacNhan, loadParams, loadRules, validateNhanXacNhan, validateParams, validateRules } from '../src/rules/loader';
+import { loadNhanXacNhan, loadParams, loadRules, loadToaCapTren, validateNhanXacNhan, validateParams, validateRules } from '../src/rules/loader';
 import { runSoSanh } from '../src/rules/so-sanh';
+import { traCuuToaCapTren, laToaTinhThanhPhoTw, lamSachTenToa } from '../src/rules/toa';
 import { thucTe } from '../src/rules/truth';
-import type { CaRecord, NguoiDungDonRecord, Rule, SuggestionFile } from '../src/rules/types';
+import type { CaRecord, NguoiDungDonRecord, Rule, SuggestionFile, ToaCapTrenConfig } from '../src/rules/types';
 import { evalWhen } from '../src/rules/when';
 import { mergeDefaultTelegramCommands } from '../src/settings';
 import { chuanHoaTen } from '../src/util/ten';
@@ -66,6 +67,7 @@ function makeCa(opts: {
   loaiForm?: 'gdt_tt' | 'khieu_nai_to_cao';
   thuTuc?: string | null;
   capXetXu?: string | null;
+  toaXetXu?: string | null;
   ngayBanAn?: string | null;
   soBanAn?: string | null;
   noBanAn?: boolean;
@@ -79,6 +81,7 @@ function makeCa(opts: {
   idDonTrung?: string | null;
   daXuLy?: boolean;
   canhBao?: string[];
+  banScan?: { coKhungXem: boolean; soPhanTu: number; coThongBaoKhongTaiDuoc?: boolean } | null;
 } = {}): CaRecord {
   const nguoiList = (opts.nguoi ?? ['Ông Nguyễn Văn A']).map((n) => (typeof n === 'string' ? makeNguoi(n) : n));
   return {
@@ -109,10 +112,12 @@ function makeCa(opts: {
             soBanAnQd: opts.soBanAn === undefined ? '10/2025/DS-PT' : opts.soBanAn,
             ngayBanAnQd: opts.ngayBanAn === null ? null : { iso: opts.ngayBanAn ?? '2025-07-21', raw: '' },
             capXetXu: opts.capXetXu === undefined ? 'Phúc thẩm' : opts.capXetXu,
+            toaXetXu: opts.toaXetXu ?? null,
             idDonTrung: opts.idDonTrung ?? null,
           },
       xuLy: opts.xuLy ?? null,
       canhBao: opts.canhBao ?? [],
+      ...(opts.banScan !== undefined ? { banScan: opts.banScan === null ? null : { coKhungXem: opts.banScan.coKhungXem, soPhanTu: opts.banScan.soPhanTu ?? 0, coThongBaoKhongTaiDuoc: opts.banScan.coThongBaoKhongTaiDuoc ?? false } } : {}),
     },
     lienQuan: {
       banAn: [],
@@ -833,6 +838,354 @@ assert.deepEqual(diffCalendar('2025-07-21', '2026-11-18'), { nam: 1, thang: 3, n
   } finally {
     fs.rmSync(tmpSs, { recursive: true, force: true });
   }
+}
+
+// ==================== T-12: Cổng đơn hệ cũ ====================
+// (T-12.1) banScan.coKhungXem=false → co_ban_scan=false → don_he_cu, engine trả can_hoi bất kể luật khác
+{
+  const ca = makeCa({
+    banScan: { coKhungXem: false, soPhanTu: 0 },
+    // đủ điều kiện R04 nếu không bị chặn hệ cũ
+    ngayBanAn: '2025-10-01',
+    ngayBuuDien: '2026-01-15',
+  });
+  const f = computeFacts(ca, params);
+  assert.equal(f.co_ban_scan, false);
+  assert.ok(f.canh_bao_hoi.includes('don_he_cu'), 'banScan false → cờ don_he_cu');
+  assert.ok(!f.canh_bao_hoi.includes('chua_ro_ban_scan'), 'banScan false không sinh chua_ro_ban_scan');
+
+  const s = suggest(ca, rules, params, { baoGomLuatNhap: true });
+  assert.equal(s.huong, 'can_hoi', 'banScan false → engine trả can_hoi');
+  assert.ok(s.ly_do.some((l) => /don_he_cu/i.test(l)), 'lý do phải đề cập don_he_cu');
+  assert.ok(s.canh_bao_hoi.includes('don_he_cu'), 'canh_bao_hoi phải có don_he_cu');
+  assert.deepEqual(s.luat_khop, [], 'không có luật nào khớp khi hệ cũ');
+}
+
+// (T-12.2) banScan null → co_ban_scan=null → cờ chua_ro_ban_scan, vẫn chạy luật bình thường
+{
+  const ca = makeCa({ ngayBanAn: '2025-10-01', ngayBuuDien: '2026-01-15' }); // không set banScan
+  const f = computeFacts(ca, params);
+  assert.equal(f.co_ban_scan, null, 'không có banScan → null');
+  assert.ok(f.canh_bao_hoi.includes('chua_ro_ban_scan'), 'null → cờ chua_ro_ban_scan');
+  assert.ok(!f.canh_bao_hoi.includes('don_he_cu'), 'null không sinh don_he_cu');
+  // Vẫn chạy luật đã duyệt (R04)
+  const s = suggest(ca, rules, params);
+  assert.equal(s.huong, 'thu_ly_moi', 'null banScan vẫn chạy luật → thu_ly_moi');
+  assert.deepEqual(s.luat_khop, ['R04']);
+}
+
+// (T-12.3) banScan.coKhungXem=true → co_ban_scan=true, không sinh cờ hệ cũ
+{
+  const ca = makeCa({ banScan: { coKhungXem: true, soPhanTu: 2, coThongBaoKhongTaiDuoc: false } });
+  const f = computeFacts(ca, params);
+  assert.equal(f.co_ban_scan, true);
+  assert.ok(!f.canh_bao_hoi.includes('don_he_cu'));
+  assert.ok(!f.canh_bao_hoi.includes('chua_ro_ban_scan'));
+}
+
+// ==================== T-12: Bảng tòa cấp trên (toa.ts) ====================
+// (T-12.4) traCuuToaCapTren: mẫu khu vực → thành phố (Hà Nội, Cần Thơ thuộc thành phố TW)
+{
+  const toaCfg = loadToaCapTren();
+  assert.equal(
+    traCuuToaCapTren('Tòa án nhân dân khu vực 1 - Hà Nội', toaCfg),
+    'Tòa án nhân dân thành phố Hà Nội',
+    'khu vực Hà Nội → thành phố',
+  );
+  assert.equal(
+    traCuuToaCapTren('Tòa án nhân dân khu vực 1 - Cần Thơ', toaCfg),
+    'Tòa án nhân dân thành phố Cần Thơ',
+    'khu vực Cần Thơ → thành phố',
+  );
+}
+
+// (T-12.5) traCuuToaCapTren: tra bảng (huyện Chư Sê → Gia Lai; quận 11 → HCM)
+{
+  const toaCfg = loadToaCapTren();
+  assert.equal(
+    traCuuToaCapTren('huyện Chư Sê', toaCfg),
+    'Tòa án nhân dân tỉnh Gia Lai',
+    'huyện Chư Sê → Gia Lai theo bảng',
+  );
+  assert.equal(
+    traCuuToaCapTren('quận 11', toaCfg),
+    'Tòa án nhân dân thành phố Hồ Chí Minh',
+    'quận 11 → HCM theo bảng',
+  );
+  // Tòa không trong bảng và không phải mẫu khu vực → null
+  assert.equal(
+    traCuuToaCapTren('huyện Không Tên Trong Bảng', toaCfg),
+    null,
+    'không tra được → null',
+  );
+}
+
+// (T-12.6) lamSachTenToa: bỏ hậu tố "Trước 01/7/2025", chuẩn hóa gạch ngang
+{
+  assert.equal(
+    lamSachTenToa('Tòa án nhân dân khu vực 2 – Đà Nẵng Trước 01/7/2025'),
+    'Tòa án nhân dân khu vực 2 - Đà Nẵng',
+    'bỏ hậu tố và chuẩn hóa gạch ngang',
+  );
+  assert.equal(
+    lamSachTenToa('Tòa án nhân dân quận Hai Bà Trưng  (Trước 01/7/2025)'),
+    'Tòa án nhân dân quận Hai Bà Trưng',
+    'bỏ hậu tố có ngoặc đơn',
+  );
+}
+
+// (T-12.7) laToaTinhThanhPhoTw: phân biệt tòa tỉnh vs tòa cấp dưới
+{
+  const toaCfg = loadToaCapTren();
+  assert.equal(laToaTinhThanhPhoTw('Tòa án nhân dân thành phố Hà Nội', toaCfg), true, 'tòa TP HN → tỉnh TW');
+  assert.equal(laToaTinhThanhPhoTw('Tòa án nhân dân tỉnh Gia Lai', toaCfg), true, 'tòa tỉnh → true');
+  assert.equal(laToaTinhThanhPhoTw('Tòa án nhân dân khu vực 1 - Hà Nội', toaCfg), false, 'khu vực → false');
+  assert.equal(laToaTinhThanhPhoTw('Tòa án nhân dân quận 11', toaCfg), false, 'quận → false');
+}
+
+// ==================== T-12: R09 — sơ thẩm cấp dưới → Tòa khác ====================
+// (T-12.8) R09 khớp: bản án sơ thẩm của khu vực Hà Nội → gợi ý chuyen_ngoai toa_khac + noi_nhan đúng
+{
+  const ca = makeCa({
+    capXetXu: 'Sơ thẩm',
+    toaXetXu: 'Tòa án nhân dân khu vực 1 - Hà Nội',
+  });
+  const f = computeFacts(ca, params);
+  assert.equal(f.cap_xet_xu, 'so_tham');
+  assert.equal(f.la_toa_cap_duoi, true, 'khu vực → cấp dưới');
+  assert.equal(f.toa_cap_tren, 'Tòa án nhân dân thành phố Hà Nội');
+  assert.ok(!f.canh_bao_hoi.includes('khong_suy_ra_toa_tinh'), 'có thể suy ra → không sinh cờ');
+
+  const s = suggest(ca, rules, params, { baoGomLuatNhap: true });
+  assert.equal(s.huong, 'chuyen_ngoai', 'R09 → chuyen_ngoai');
+  assert.equal(s.chi_tiet, 'toa_khac');
+  assert.deepEqual(s.luat_khop, ['R09']);
+  assert.equal((s as any).noi_nhan, 'Tòa án nhân dân thành phố Hà Nội');
+}
+
+// (T-12.9) R09: bản án sơ thẩm của chính tòa tỉnh → R09 KHÔNG khớp + cờ so_tham_toa_tinh (thông tin)
+{
+  const ca = makeCa({
+    capXetXu: 'Sơ thẩm',
+    toaXetXu: 'Tòa án nhân dân tỉnh Gia Lai',
+  });
+  const f = computeFacts(ca, params);
+  assert.equal(f.la_toa_cap_duoi, false, 'tòa tỉnh → không phải cấp dưới');
+  assert.ok(f.canh_bao_hoi.includes('so_tham_toa_tinh'), 'tòa tỉnh sơ thẩm → cờ thông tin so_tham_toa_tinh');
+  const s = suggest(ca, rules, params, { baoGomLuatNhap: true });
+  assert.ok(!s.luat_khop.includes('R09'), 'R09 không khớp khi tòa tỉnh sơ thẩm');
+}
+
+// (T-12.10) R09: nhiều tòa sơ thẩm khác nhau → cờ nhieu_toa_so_tham → can_hoi
+{
+  const ca = makeCa({
+    capXetXu: 'Sơ thẩm',
+    toaXetXu: 'Tòa án nhân dân khu vực 1 - Hà Nội',
+  });
+  (ca as any).lienQuan.banAn = [
+    { deNghiXemXet: true, toaRaBanAn: 'Tòa án nhân dân khu vực 1 - Cần Thơ' },
+  ];
+  const f = computeFacts(ca, params);
+  assert.ok(f.canh_bao_hoi.includes('nhieu_toa_so_tham'), 'nhiều tòa → nhieu_toa_so_tham');
+  const s = suggest(ca, rules, params, { baoGomLuatNhap: true });
+  assert.equal(s.huong, 'can_hoi', 'nhiều tòa sơ thẩm → can_hoi');
+}
+
+// (T-12.11) R09: tòa cấp dưới không có trong bảng và không phải mẫu khu vực → cờ khong_suy_ra_toa_tinh → can_hoi
+{
+  const ca = makeCa({
+    capXetXu: 'Sơ thẩm',
+    toaXetXu: 'Tòa án nhân dân huyện Không Tên Trong Bảng',
+  });
+  const f = computeFacts(ca, params);
+  assert.equal(f.la_toa_cap_duoi, true);
+  assert.equal(f.toa_cap_tren, null, 'không tra được → null');
+  assert.ok(f.canh_bao_hoi.includes('khong_suy_ra_toa_tinh'), 'không tra được → cờ chặn');
+  const s = suggest(ca, rules, params, { baoGomLuatNhap: true });
+  assert.equal(s.huong, 'can_hoi');
+}
+
+// (T-12.12) R09: hậu tố "Trước 01/7/2025" và "–" được chuẩn hóa, khu vực Cần Thơ tra được
+{
+  const ca = makeCa({
+    capXetXu: 'Sơ thẩm',
+    toaXetXu: 'Tòa án nhân dân khu vực 1 – Cần Thơ Trước 01/7/2025',
+  });
+  const f = computeFacts(ca, params);
+  assert.equal(f.toa_cap_tren, 'Tòa án nhân dân thành phố Cần Thơ');
+  const s = suggest(ca, rules, params, { baoGomLuatNhap: true });
+  assert.equal(s.huong, 'chuyen_ngoai');
+  assert.equal((s as any).noi_nhan, 'Tòa án nhân dân thành phố Cần Thơ');
+}
+
+// (T-12.13) R09: ngay_hieu_luc_chua_ro KHÔNG chặn R09 (khai báo bo_qua_co)
+{
+  const ca = makeCa({
+    capXetXu: 'Sơ thẩm',
+    toaXetXu: 'Tòa án nhân dân khu vực 1 - Hà Nội',
+    ngayBanAn: null, // thiếu ngày bản án
+  });
+  const s = suggest(ca, rules, params, { baoGomLuatNhap: true });
+  assert.equal(s.huong, 'chuyen_ngoai', 'ngay_hieu_luc_chua_ro không chặn R09');
+  assert.deepEqual(s.luat_khop, ['R09']);
+}
+
+// ==================== T-12: R10 — theo nội dung đơn ====================
+// (T-12.14) R10a: tố cáo, không có bản án → ngoai_toa_an
+{
+  const ca = makeCa({
+    noBanAn: true,
+    thuTuc: null,
+    noiDungText: 'Tố cáo hành vi vi phạm pháp luật của thẩm phán',
+    banScan: { coKhungXem: true, soPhanTu: 1 },
+  });
+  const f = computeFacts(ca, params);
+  assert.ok(f.noi_dung_loai?.includes('to_cao'), 'khớp từ khóa tố cáo');
+  const s = suggest(ca, rules, params, { baoGomLuatNhap: true });
+  assert.equal(s.huong, 'chuyen_ngoai', 'R10a → chuyen_ngoai');
+  assert.equal(s.chi_tiet, 'ngoai_toa_an');
+  assert.deepEqual(s.luat_khop, ['R10a']);
+}
+
+// (T-12.15) R10b: kháng cáo, không có bản án → toa_khac, noi_nhan=null
+{
+  const ca = makeCa({
+    noBanAn: true,
+    thuTuc: null,
+    noiDungText: 'Đơn kháng cáo bản án của Tòa cấp dưới',
+    banScan: { coKhungXem: true, soPhanTu: 1 },
+  });
+  const s = suggest(ca, rules, params, { baoGomLuatNhap: true });
+  assert.equal(s.huong, 'chuyen_ngoai', 'R10b → chuyen_ngoai');
+  assert.equal(s.chi_tiet, 'toa_khac');
+  assert.deepEqual(s.luat_khop, ['R10b']);
+  assert.equal((s as any).noi_nhan, null, 'R10b noi_nhan = null');
+}
+
+// (T-12.16) R10: bổ sung hồ sơ → can_hoi + cờ bo_sung_ho_so_can_xem
+{
+  const ca = makeCa({
+    noBanAn: true,
+    thuTuc: null,
+    noiDungText: 'Gửi bổ sung hồ sơ theo yêu cầu của Tòa',
+    banScan: { coKhungXem: true, soPhanTu: 1 },
+  });
+  const f = computeFacts(ca, params);
+  assert.ok(f.noi_dung_loai?.includes('bo_sung_ho_so'));
+  assert.ok(f.canh_bao_hoi.includes('bo_sung_ho_so_can_xem'));
+  const s = suggest(ca, rules, params, { baoGomLuatNhap: true });
+  assert.equal(s.huong, 'can_hoi');
+  assert.ok(s.canh_bao_hoi.includes('bo_sung_ho_so_can_xem'));
+}
+
+// (T-12.17) R10: tố cáo + kháng cáo cùng lúc → conflict → can_hoi
+{
+  const ca = makeCa({
+    noBanAn: true,
+    thuTuc: null,
+    noiDungText: 'Tố cáo thẩm phán và đồng thời kháng cáo bản án',
+    banScan: { coKhungXem: true, soPhanTu: 1 },
+  });
+  const f = computeFacts(ca, params);
+  assert.ok(f.noi_dung_loai?.includes('to_cao'));
+  assert.ok(f.noi_dung_loai?.includes('khang_cao'));
+  const s = suggest(ca, rules, params, { baoGomLuatNhap: true });
+  assert.equal(s.huong, 'can_hoi', 'conflict to_cao + khang_cao → can_hoi');
+}
+
+// (T-12.18) R10: không có text nội dung → null, cờ noi_dung_chua_co_text
+{
+  const ca = makeCa({
+    noBanAn: true,
+    thuTuc: null,
+    noiDungText: null,
+    banScan: { coKhungXem: true, soPhanTu: 1 },
+  });
+  const f = computeFacts(ca, params);
+  assert.equal(f.noi_dung_loai, null);
+  assert.ok(f.canh_bao_hoi.includes('noi_dung_chua_co_text'));
+}
+
+// (T-12.19) R10a bỏ qua cờ thu_tuc_chua_xac_dinh và thieu_ban_an (bo_qua_co)
+{
+  const ca = makeCa({
+    noBanAn: true,
+    thuTuc: null, // → thu_tuc_chua_xac_dinh và thieu_ban_an
+    noiDungText: 'Tố cáo hành vi của thẩm phán',
+    banScan: { coKhungXem: true, soPhanTu: 1 },
+  });
+  const f = computeFacts(ca, params);
+  assert.ok(f.canh_bao_hoi.includes('thieu_ban_an'), 'thieu_ban_an sinh ra');
+  // R10a vẫn khớp dù có thieu_ban_an (bo_qua_co)
+  const s = suggest(ca, rules, params, { baoGomLuatNhap: true });
+  assert.equal(s.huong, 'chuyen_ngoai', 'R10a bỏ qua thieu_ban_an & thu_tuc_chua_xac_dinh');
+  assert.deepEqual(s.luat_khop, ['R10a']);
+}
+
+// (T-12.20) R10: hệ cũ (banScan=false) → không chạy R10
+{
+  const ca = makeCa({
+    noBanAn: true,
+    thuTuc: null,
+    noiDungText: 'Tố cáo hành vi vi phạm pháp luật',
+    banScan: { coKhungXem: false, soPhanTu: 0 },
+  });
+  const s = suggest(ca, rules, params, { baoGomLuatNhap: true });
+  assert.equal(s.huong, 'can_hoi', 'hệ cũ → không chạy R10, trả can_hoi');
+  assert.deepEqual(s.luat_khop, []);
+}
+
+// ==================== T-12: R06 cờ mới co_don_lien_quan_cung_nguoi_cung_ban_an ====================
+// (T-12.21) R06 bị chặn khi có đơn liên quan cùng người + cùng bản án (dù tag "Lưu theo dõi")
+{
+  const ca = makeCa({
+    soBanAn: '20/2011/DS-PT',
+    ngayBanAn: '2011-06-01',
+    ngayBuuDien: '2026-01-05', // quá 3 năm → R06 muốn trả lại nếu không bị chặn
+  });
+  (ca as any).lienQuan.don = [{
+    rowKey: 'rel-cung-ban-an',
+    soHieu: '09D00099',
+    nguoiDungDon: { goc: 'Nguyễn Văn A', hoTenChuanHoa: 'nguyễn văn a', khoaSoSanh: 'nguyễn văn a' },
+    ngayNhan: { iso: '2024-01-01', raw: '' },
+    thuTucGiaiQuyet: 'Giám đốc thẩm',
+    tag: 'Lưu theo dõi',
+    ketQuaGiaiQuyetTomTat: null,
+    baQd: { so: '20/2011/DS-PT', ngay: { iso: '2011-06-01', raw: '' } },
+  }];
+  const f = computeFacts(ca, params);
+  assert.ok(f.co_don_lien_quan_cung_nguoi_cung_ban_an, 'có đơn liên quan cùng người cùng bản án');
+  assert.ok(f.canh_bao_hoi.includes('co_don_lien_quan_cung_nguoi_cung_ban_an'));
+  const s = suggest(ca, rules, params, { baoGomLuatNhap: true });
+  assert.ok(!s.luat_khop.includes('R06'), 'R06 bị chặn bởi co_don_lien_quan_cung_nguoi_cung_ban_an');
+  assert.equal(s.huong, 'can_hoi');
+}
+
+// ==================== T-12 Bổ Sung: tổ chức không còn bị chặn ====================
+// (T-12.22) Tổ chức gửi đơn, đủ điều kiện R04 → R04 vẫn khớp (không còn bị chặn)
+{
+  const caToChuc = makeCa({
+    nguoi: [makeNguoi('Công ty TNHH ABC', { loaiDoiTuong: 'Tổ chức', coCccd: false } as any)],
+    ngayBanAn: '2025-10-01',
+    ngayBuuDien: '2026-01-15',
+  });
+  const f = computeFacts(caToChuc, params);
+  assert.equal(f.nguoi_gui_la_to_chuc, true, 'tổ chức → nguoi_gui_la_to_chuc=true');
+  // nguoi_gui_la_to_chuc không còn trong RULE_BLOCKING_FLAGS nên R04 vẫn chạy
+  const s = suggest(caToChuc, rules, params);
+  assert.equal(s.huong, 'thu_ly_moi', 'tổ chức + điều kiện R04 → thu_ly_moi');
+  assert.deepEqual(s.luat_khop, ['R04']);
+}
+
+// (T-12.23) Tổ chức trùng đầy đủ → R01 khớp bình thường
+{
+  const caToChucTrung = makeCa({
+    nguoi: [makeNguoi('Công ty TNHH XYZ', { loaiDoiTuong: 'Tổ chức', coCccd: false } as any)],
+    lienQuanDon: [makeRelatedDon({ nguoi: 'Công ty TNHH XYZ', ketQua: null })],
+  });
+  const s = suggest(caToChucTrung, rules, params);
+  assert.equal(s.huong, 'trung', 'tổ chức trùng đầy đủ → R01');
+  assert.deepEqual(s.luat_khop, ['R01']);
 }
 
 console.log(`[UNIT] rules (${phien_ban_luat}): tất cả ca kiểm thử bộ luật & backtest đạt.`);

@@ -179,8 +179,11 @@ MỤC: BỘ LUẬT GỢI Ý & BACKTEST (OFFLINE, KHÔNG CHẠM e-QLTA)
     npm run backtest -- <thư mục 1> <thư mục 2> --ra <thư mục xuất>
 - Cách đọc bao-cao.txt:
     + Tóm tắt & Ma trận: xem số ca KHỚP, LỆCH (ưu tiên kiểm tra trước), ĐÚNG CHỖ CẦN HỎI, BỎ SÓT.
-    + Độ chính xác theo từng luật & Cảnh báo mẫu nhỏ (<10 ca thật): đánh giá từng luật R01..R08.
-    + Danh sách ca LỆCH / BỎ SÓT: xem mã đơn, hướng thật, hướng gợi ý, luật khớp, lý do và cờ cần hỏi.
+    + Độ chính xác theo từng luật & Cảnh báo mẫu nhỏ (<10 ca thật): đánh giá từng luật R01..R10 (mẫu số bỏ đơn hệ cũ).
+    + Mục "Nhóm thật chuyển ngoài" (2d): xem tỉ lệ đúng/sai/hỏi theo chi tiết toa_khac / ngoai_toa_an; cặp sai tên tòa nhận để bổ sung bảng.
+    + Mục "Cờ chặn nhiều nhất" (4b): cờ nào đang chặn nhiều ca bỏ sót nhất → biết cờ nào cần gỡ trước.
+    + Mục "Đơn hệ cũ không scan" (5c): các ca không có bản scan, không tính vào khớp/lệch/bỏ sót; chỉ xem tham khảo.
+    + Danh sách ca LỆCH / BỎ SÓT: mỗi ca ghi "<số hiệu> [8 ký tự uuid]", hướng thật, hướng gợi ý, luật khớp, cờ cần hỏi.
     + Giá trị đã gặp: kiểm tra danh sách loaiKetQua (để chỉ ra loại nào của Viện kiểm sát), tên đơn vị nội bộ, thủ tục, trạng thái.
 - Nhãn do bạn xác nhận (ghi đè đáp án thật):
     + Tham khảo file mẫu rules\nhan-xac-nhan.mau.json.
@@ -190,6 +193,19 @@ MỤC: BỘ LUẬT GỢI Ý & BACKTEST (OFFLINE, KHÔNG CHẠM e-QLTA)
 - Tùy chỉnh luật / tham số:
     + File mặc định nằm ở rules\params.default.json và rules\rules.default.json (KHÔNG sửa trực tiếp hai file này).
     + Muốn sửa hoặc ghi đè: tạo data\rules\params.user.json (tham số thời hạn, tên đơn vị theo loại án, tag thụ lý mới) hoặc data\rules\rules.user.json (mảng luật JSON; luật cùng "id" sẽ ghi đè luật mặc định).
+- Hai bảng dữ liệu luật mới (mặc định trong rules\, ghi đè bằng file user trong data\rules\):
+    + rules\toa-cap-tren.default.json : bảng ánh xạ tòa cấp dưới -> tòa tỉnh/thành phố cấp trên.
+      Ghi đè: data\rules\toa-cap-tren.user.json
+      Lệnh tạo bảng đề xuất từ sổ ca: npm run tao-bang-toa
+        -> Đọc data\cases, tìm ca có kết quả "Tòa khác", đề xuất bảng ra data\rules\toa-cap-tren.de-xuat.json
+        -> Phong xem lại rồi chép nội dung vào data\rules\toa-cap-tren.user.json (KHÔNG ghi đè tự động).
+    + rules\tu-khoa-noi-dung.default.json : từ khóa phân loại nội dung đơn (tố cáo, kháng cáo, bổ sung hồ sơ...).
+      Ghi đè: data\rules\tu-khoa-noi-dung.user.json
+      Phong bổ sung từ khóa vào file user khi gặp cụm từ mới chưa được nhận diện.
+- Đơn hệ cũ (không có bản scan): Vision tự phát hiện khi banScan.coKhungXem=false và KHÔNG gợi ý tự động.
+    Các đơn này được đếm riêng trong mục "5c. ĐƠN HỆ CŨ KHÔNG SCAN" của bao-cao.txt (chỉ để tham khảo).
+- Duyệt luật nháp (R09, R10a, R10b): hiện ở trạng thái "nhap" (chỉ chạy khi baoGomLuatNhap=true trong test).
+    Khi đã kiểm chứng kỹ, sửa "trang_thai": "da_duyet" trong rules\rules.default.json hoặc data\rules\rules.user.json.
 - Gửi cho kiến trúc sư sau khi chạy: mở kiểm tra lại file data\backtest\<mới nhất>\bao-cao.txt (đã ẩn họ tên, chỉ có mã đơn) rồi gửi file này.
 - Kiểm thử đơn vị bộ luật (dữ liệu giả): npm run test:rules
 

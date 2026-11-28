@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { dirs, files } from '../paths';
-import type { NhanXacNhanEntry, Params, Rule, TruthMapConfig } from './types';
+import type { NhanXacNhanEntry, Params, Rule, ToaCapTrenConfig, TruthMapConfig, TuKhoaNoiDungConfig } from './types';
 import { validateWhen } from './when';
 
 export interface RulesLoadOptions {
@@ -12,6 +12,10 @@ export interface RulesLoadOptions {
   defaultTruthMapPath?: string;
   userTruthMapPath?: string;
   nhanXacNhanPath?: string;
+  defaultToaCapTrenPath?: string;
+  userToaCapTrenPath?: string;
+  defaultTuKhoaNoiDungPath?: string;
+  userTuKhoaNoiDungPath?: string;
 }
 
 const VALID_HUONG = new Set(['trung', 'thu_ly_moi', 'tra_lai', 'chua_du_dieu_kien', 'chuyen_ngoai', 'can_hoi']);
@@ -162,6 +166,16 @@ export function validateRules(input: unknown): string[] {
     if ('chi_tiet' in r && r.chi_tiet !== undefined) {
       if (typeof r.chi_tiet !== 'string' && !isPathRef(r.chi_tiet)) {
         errors.push(`Luật "${label}": "chi_tiet" phải là chuỗi hoặc { "path": "..." }.`);
+      }
+    }
+    if ('noi_nhan' in r && r.noi_nhan !== undefined && r.noi_nhan !== null) {
+      if (typeof r.noi_nhan !== 'string' && !isPathRef(r.noi_nhan)) {
+        errors.push(`Luật "${label}": "noi_nhan" phải là chuỗi, null hoặc { "path": "..." }.`);
+      }
+    }
+    if ('bo_qua_co' in r && r.bo_qua_co !== undefined) {
+      if (!Array.isArray(r.bo_qua_co) || !r.bo_qua_co.every((x) => typeof x === 'string')) {
+        errors.push(`Luật "${label}": "bo_qua_co" phải là mảng chuỗi mã cờ.`);
       }
     }
     if ('nguoi_can_nhap' in r && r.nguoi_can_nhap !== undefined) {
@@ -363,5 +377,124 @@ export function loadTruthMap(opts: RulesLoadOptions = {}): TruthMapConfig {
       trangThaiThuLyMoiFold: u.noiBo?.trangThaiThuLyMoiFold ?? base.noiBo.trangThaiThuLyMoiFold,
       trangThaiDaThuLyFold: u.noiBo?.trangThaiDaThuLyFold ?? base.noiBo.trangThaiDaThuLyFold,
     },
+  };
+}
+
+/** Kiểm tra cấu trúc bảng tòa cấp trên (`toa-cap-tren`). */
+export function validateToaCapTren(input: unknown, opts: { partial?: boolean } = {}): string[] {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    return ['Bảng tòa cấp trên phải là một đối tượng JSON.'];
+  }
+  const obj = input as Record<string, unknown>;
+  const errors: string[] = [];
+  const partial = opts.partial === true;
+
+  if (!partial && !('thanh_pho_truc_thuoc_tw' in obj)) {
+    errors.push('Bảng tòa cấp trên: thiếu mục "thanh_pho_truc_thuoc_tw".');
+  } else if ('thanh_pho_truc_thuoc_tw' in obj) {
+    const raw = obj.thanh_pho_truc_thuoc_tw as any;
+    const list = Array.isArray(raw) ? raw : (raw && typeof raw === 'object' ? raw.giaTri : undefined);
+    if (!Array.isArray(list) || !list.every((x) => typeof x === 'string' && x.trim().length > 0)) {
+      errors.push('Bảng tòa cấp trên "thanh_pho_truc_thuoc_tw": phải là mảng chuỗi (hoặc { giaTri: string[] }).');
+    }
+  }
+
+  if (!partial && !('bang' in obj)) {
+    errors.push('Bảng tòa cấp trên: thiếu mục "bang".');
+  } else if ('bang' in obj) {
+    const bang = obj.bang;
+    if (!bang || typeof bang !== 'object' || Array.isArray(bang)) {
+      errors.push('Bảng tòa cấp trên "bang": phải là đối tượng ánh xạ tên tòa cấp dưới -> tên tòa nhận.');
+    } else {
+      for (const [k, v] of Object.entries(bang)) {
+        if (typeof v !== 'string' || !v.trim()) {
+          errors.push(`Bảng tòa cấp trên "bang.${k}": giá trị phải là chuỗi không rỗng.`);
+        }
+      }
+    }
+  }
+  return errors;
+}
+
+/** Nạp bảng tòa cấp trên mặc định và gộp bản ghi đè người dùng (nếu có). */
+export function loadToaCapTren(opts: RulesLoadOptions = {}): ToaCapTrenConfig {
+  const defPath = opts.defaultToaCapTrenPath ?? path.join(dirs.defaultRules, 'toa-cap-tren.default.json');
+  const userPath = opts.userToaCapTrenPath ?? files.toaCapTrenUser;
+
+  const baseRaw = readJsonStrict(defPath, 'bảng tòa cấp trên mặc định');
+  const baseErrs = validateToaCapTren(baseRaw);
+  if (baseErrs.length) throw new Error(`Bảng tòa cấp trên mặc định không hợp lệ: ${baseErrs.join(' ')}`);
+  const base = baseRaw as ToaCapTrenConfig;
+
+  if (!fs.existsSync(userPath)) return base;
+
+  const userRaw = readJsonStrict(userPath, 'bảng tòa cấp trên người dùng');
+  const userErrs = validateToaCapTren(userRaw, { partial: true });
+  if (userErrs.length) throw new Error(`Bảng tòa cấp trên (${userPath}) không hợp lệ: ${userErrs.join(' ')}`);
+  const u = userRaw as Record<string, any>;
+
+  const rawTp = u.thanh_pho_truc_thuoc_tw;
+  let tp = base.thanh_pho_truc_thuoc_tw;
+  if (Array.isArray(rawTp)) {
+    tp = { ...base.thanh_pho_truc_thuoc_tw, giaTri: rawTp };
+  } else if (rawTp && typeof rawTp === 'object' && Array.isArray(rawTp.giaTri)) {
+    tp = { ...base.thanh_pho_truc_thuoc_tw, ...rawTp };
+  }
+
+  return {
+    phienBan: typeof u.phienBan === 'string' && u.phienBan.trim() ? `${base.phienBan}+${u.phienBan.trim()}` : `${base.phienBan}+user`,
+    ghiChu: u.ghiChu ?? base.ghiChu,
+    thanh_pho_truc_thuoc_tw: tp,
+    bang: { ...base.bang, ...(u.bang ?? {}) },
+  };
+}
+
+/** Kiểm tra cấu trúc tệp từ khóa nội dung (`tu-khoa-noi-dung`). */
+export function validateTuKhoaNoiDung(input: unknown, opts: { partial?: boolean } = {}): string[] {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    return ['Tệp từ khóa nội dung phải là một đối tượng JSON.'];
+  }
+  const obj = input as Record<string, unknown>;
+  const errors: string[] = [];
+  const partial = opts.partial === true;
+
+  if (!partial && !('loai' in obj)) {
+    errors.push('Từ khóa nội dung: thiếu mục "loai".');
+  } else if ('loai' in obj) {
+    const loai = obj.loai;
+    if (!loai || typeof loai !== 'object' || Array.isArray(loai)) {
+      errors.push('Từ khóa nội dung "loai": phải là đối tượng ánh xạ tên loại -> mảng cụm từ.');
+    } else {
+      for (const [k, v] of Object.entries(loai)) {
+        if (!Array.isArray(v) || !v.every((x) => typeof x === 'string' && x.trim().length > 0)) {
+          errors.push(`Từ khóa nội dung "loai.${k}": phải là mảng chuỗi không rỗng.`);
+        }
+      }
+    }
+  }
+  return errors;
+}
+
+/** Nạp tệp từ khóa nội dung mặc định và gộp theo từng loại với bản ghi đè người dùng (nếu có). */
+export function loadTuKhoaNoiDung(opts: RulesLoadOptions = {}): TuKhoaNoiDungConfig {
+  const defPath = opts.defaultTuKhoaNoiDungPath ?? path.join(dirs.defaultRules, 'tu-khoa-noi-dung.default.json');
+  const userPath = opts.userTuKhoaNoiDungPath ?? files.tuKhoaNoiDungUser;
+
+  const baseRaw = readJsonStrict(defPath, 'từ khóa nội dung mặc định');
+  const baseErrs = validateTuKhoaNoiDung(baseRaw);
+  if (baseErrs.length) throw new Error(`Từ khóa nội dung mặc định không hợp lệ: ${baseErrs.join(' ')}`);
+  const base = baseRaw as TuKhoaNoiDungConfig;
+
+  if (!fs.existsSync(userPath)) return base;
+
+  const userRaw = readJsonStrict(userPath, 'từ khóa nội dung người dùng');
+  const userErrs = validateTuKhoaNoiDung(userRaw, { partial: true });
+  if (userErrs.length) throw new Error(`Từ khóa nội dung (${userPath}) không hợp lệ: ${userErrs.join(' ')}`);
+  const u = userRaw as Partial<TuKhoaNoiDungConfig>;
+
+  return {
+    phienBan: typeof u.phienBan === 'string' && u.phienBan.trim() ? `${base.phienBan}+${u.phienBan.trim()}` : `${base.phienBan}+user`,
+    ghiChu: u.ghiChu ?? base.ghiChu,
+    loai: { ...base.loai, ...(u.loai ?? {}) },
   };
 }
