@@ -11,7 +11,8 @@
         { "path": "thu_tuc", "op": "exists" },
         { "path": "thu_tuc", "op": "ne", "value": "chua_xac_dinh" },
         { "path": "thu_tuc", "op": "ne", "value": "ket_hop" },
-        { "path": "trung.day_du", "op": "eq", "value": true }
+        { "path": "trung.day_du", "op": "eq", "value": true },
+        { "path": "ket_qua_vks_dang_giai_quyet", "op": "eq", "value": false }
       ]
     },
     "bangChung": [],
@@ -32,7 +33,8 @@
         { "path": "thu_tuc", "op": "exists" },
         { "path": "thu_tuc", "op": "ne", "value": "chua_xac_dinh" },
         { "path": "thu_tuc", "op": "ne", "value": "ket_hop" },
-        { "path": "trung.mot_phan", "op": "eq", "value": true }
+        { "path": "trung.mot_phan", "op": "eq", "value": true },
+        { "path": "ket_qua_vks_dang_giai_quyet", "op": "eq", "value": false }
       ]
     },
     "bangChung": [],
@@ -49,7 +51,8 @@
         { "path": "thu_tuc", "op": "eq", "value": "tai_tham" },
         { "path": "trung.day_du", "op": "eq", "value": false },
         { "path": "trung.mot_phan", "op": "eq", "value": false },
-        { "path": "don_lien_quan_thu_ly_moi.length", "op": "eq", "value": 0 }
+        { "path": "don_lien_quan_thu_ly_moi.length", "op": "eq", "value": 0 },
+        { "path": "ket_qua_vks_dang_giai_quyet", "op": "eq", "value": false }
       ]
     },
     "bangChung": [],
@@ -74,7 +77,8 @@
         { "path": "nguoi_dung_don_khong_doc_duoc", "op": "eq", "value": false },
         { "path": "trung.day_du", "op": "eq", "value": false },
         { "path": "trung.mot_phan", "op": "eq", "value": false },
-        { "path": "don_lien_quan_thu_ly_moi.length", "op": "eq", "value": 0 }
+        { "path": "don_lien_quan_thu_ly_moi.length", "op": "eq", "value": 0 },
+        { "path": "ket_qua_vks_dang_giai_quyet", "op": "eq", "value": false }
       ]
     },
     "bangChung": [],
@@ -99,7 +103,8 @@
         { "path": "co_uy_quyen", "op": "eq", "value": false },
         { "path": "nguoi_dung_don_khong_doc_duoc", "op": "eq", "value": false },
         { "path": "trung.day_du", "op": "eq", "value": false },
-        { "path": "trung.mot_phan", "op": "eq", "value": false }
+        { "path": "trung.mot_phan", "op": "eq", "value": false },
+        { "path": "ket_qua_vks_dang_giai_quyet", "op": "eq", "value": false }
       ]
     },
     "bangChung": [],
@@ -123,7 +128,8 @@
         { "path": "co_uy_quyen", "op": "eq", "value": false },
         { "path": "nguoi_dung_don_khong_doc_duoc", "op": "eq", "value": false },
         { "path": "trung.day_du", "op": "eq", "value": false },
-        { "path": "trung.mot_phan", "op": "eq", "value": false }
+        { "path": "trung.mot_phan", "op": "eq", "value": false },
+        { "path": "ket_qua_vks_dang_giai_quyet", "op": "eq", "value": false }
       ]
     },
     "chan_boi": ["co_don_lien_quan_cung_nguoi_cung_ban_an"],
@@ -149,7 +155,8 @@
         { "path": "co_uy_quyen", "op": "eq", "value": false },
         { "path": "nguoi_dung_don_khong_doc_duoc", "op": "eq", "value": false },
         { "path": "trung.day_du", "op": "eq", "value": false },
-        { "path": "trung.mot_phan", "op": "eq", "value": false }
+        { "path": "trung.mot_phan", "op": "eq", "value": false },
+        { "path": "ket_qua_vks_dang_giai_quyet", "op": "eq", "value": false }
       ]
     },
     "bangChung": [],
@@ -168,7 +175,8 @@
         { "path": "nguoi_dung_don_khong_doc_duoc", "op": "eq", "value": false },
         { "path": "trung.day_du", "op": "eq", "value": false },
         { "path": "trung.mot_phan", "op": "eq", "value": false },
-        { "path": "noi_dung_gui_vks", "op": "ne", "value": true }
+        { "path": "noi_dung_gui_vks", "op": "ne", "value": true },
+        { "path": "ket_qua_vks_dang_giai_quyet", "op": "eq", "value": false }
       ]
     },
     "bangChung": [],
@@ -249,6 +257,22 @@
         { "not": { "path": "noi_dung_loai", "op": "contains", "value": "trinh_bao" } },
         { "not": { "path": "noi_dung_loai", "op": "contains", "value": "de_nghi_vks" } },
         { "not": { "path": "noi_dung_loai", "op": "contains", "value": "bo_sung_ho_so" } }
+      ]
+    },
+    "bangChung": [],
+    "trang_thai": "nhap"
+  },
+  {
+    "id": "R11",
+    "huong": "tra_lai",
+    "chi_tiet": "vks_dang_giai_quyet",
+    "mo_ta": "Đơn liên quan của cùng người, cùng bản án đã thụ lý và có kết quả 'Viện kiểm sát đang giải quyết' -> trả lại đơn, lý do Viện kiểm sát đang giải quyết (nộp lại kèm kết quả của VKS thì thụ lý mới - chưa tự động).",
+    "when": {
+      "all": [
+        { "path": "loai_form", "op": "eq", "value": "gdt_tt" },
+        { "path": "co_ban_an", "op": "eq", "value": true },
+        { "path": "ket_qua_vks_dang_giai_quyet", "op": "eq", "value": true },
+        { "path": "noi_dung_gui_vks", "op": "ne", "value": true }
       ]
     },
     "bangChung": [],

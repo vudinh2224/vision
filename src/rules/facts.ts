@@ -453,6 +453,27 @@ export function computeFacts(
     }
   }
 
+  // T-15: đơn liên quan đã thụ lý của cùng người + cùng bản án mà kết quả giải quyết ghi "Viện kiểm sát đang giải quyết"
+  // (Phong chốt 28/11: -> trả lại, lý do VKS đang giải quyết; nếu đơn nộp lại kèm kết quả của VKS thì thụ lý mới -> cần đọc PDF, chưa tự động).
+  let ket_qua_vks_dang_giai_quyet = false;
+  if (nguoi.length > 0) {
+    for (const { raw: d, keys } of relatedParsed) {
+      if (currentUrlIdForRel && nonEmpty(d?.rowKey) === currentUrlIdForRel) continue;
+      if (!keys.some((k) => nguoiSeen.has(k))) continue;
+      const tag = nonEmpty(d?.tag);
+      if (!tag || !(tagSet.has(fold(tag)) || fold(tag) === 'da thu ly')) continue; // "đã thụ lý" cũng tính là đã thụ lý
+      const relSoBa = nonEmpty(d?.baQd?.so);
+      if (curSoBaFold && relSoBa && fold(relSoBa) !== curSoBaFold) continue;
+      const relNgayBa = normalizeIso(d?.baQd?.ngay?.iso);
+      if (curNgayBa && relNgayBa && relNgayBa !== curNgayBa) continue;
+      const kq = nonEmpty(d?.ketQuaGiaiQuyetTomTat);
+      if (kq && fold(kq).includes('vien kiem sat dang giai quyet')) {
+        ket_qua_vks_dang_giai_quyet = true;
+        break;
+      }
+    }
+  }
+
   // Cờ cần hỏi tự động
   const canh_bao_hoi: CanhBaoHoiCode[] = [];
   const pushFlag = (c: CanhBaoHoiCode) => {
@@ -536,7 +557,7 @@ export function computeFacts(
     },
     cung_ban_an_khac_nguoi,
     da_tung_nop_trong_nam_dau,
-    ket_qua_vks_dang_giai_quyet: false,
+    ket_qua_vks_dang_giai_quyet,
     canh_bao_hoi,
     canh_bao_du_lieu,
   };

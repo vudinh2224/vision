@@ -214,6 +214,9 @@ function buildRuleReasons(
       reasons.push(`Đơn không có bản án đề nghị; nội dung thuộc loại: ${(facts.noi_dung_loai ?? []).join(', ') || 'chưa rõ'}.`);
     }
   }
+  if (rule.id === 'R11') {
+    reasons.push('Đơn liên quan của cùng người/cùng bản án đã thụ lý và có thông báo Viện kiểm sát đang giải quyết -> trả lại. Ngoại lệ: đơn nộp lại kèm kết quả của Viện kiểm sát thì thụ lý mới (cần đọc nội dung PDF để xác nhận).');
+  }
   if (rule.id === 'R06' || rule.id === 'R06b') {
     reasons.push(
       facts.da_tung_nop_trong_nam_dau
