@@ -79,6 +79,25 @@ function renderRule(rule: Rule, facts: Record<string, unknown>, flags: Parameter
     : [`- ${rule.id}: khớp.`];
 }
 
+/** Bảng đơn liên quan đã ẩn danh: không in tên người, nội dung, người nhập. */
+function renderRelated(record: CaRecord): string[] {
+  const rows = Array.isArray(record?.lienQuan?.don) ? record.lienQuan!.don! : [];
+  const ba = (record as any).don?.banAn ?? (record as any).banAn;
+  const curSo = String(ba?.soBanAnQd ?? '').trim();
+  const curNgay = String(ba?.ngayBanAnQd?.iso ?? '').trim();
+  const out = [`Đơn liên quan (${rows.length}, đã ẩn danh):`];
+  rows.forEach((d: any, i: number) => {
+    const relSo = String(d?.baQd?.so ?? '').trim();
+    const relNgay = String(d?.baQd?.ngay?.iso ?? '').trim();
+    const cungBa = !relSo && !relNgay ? 'không rõ' : (relSo === curSo && (!relNgay || relNgay === curNgay) ? 'cùng' : 'khác');
+    out.push(
+      `  #${i + 1} tag=${d?.tag ?? 'rỗng'} | thủ tục=${d?.thuTucGiaiQuyet ?? 'rỗng'} | ngày nhận=${d?.ngayNhan?.iso ?? 'rỗng'}`
+      + ` | bản án=${cungBa} | KQ GQ=${d?.ketQuaGiaiQuyetTomTat ?? 'không'} | đã trả lại=${Boolean(d?.daTraLai)}`,
+    );
+  });
+  return out;
+}
+
 function renderCase(record: CaRecord): string {
   const params = loadParams();
   const { rules, phien_ban_luat } = loadRules();
@@ -95,6 +114,7 @@ function renderCase(record: CaRecord): string {
     `cap_xet_xu: ${facts.cap_xet_xu ?? 'không rõ'}`,
     'Facts tóm tắt:',
     JSON.stringify(suggestions.goi_y_ca_luat_nhap.facts_tom_tat, null, 2),
+    ...renderRelated(record),
     `Toàn bộ cờ: ${facts.canh_bao_hoi.length ? facts.canh_bao_hoi.join(', ') : '(không có)'}`,
     'Kết quả từng luật:',
     ...rules.flatMap((rule) => renderRule(rule, facts as unknown as Record<string, unknown>, facts.canh_bao_hoi)),

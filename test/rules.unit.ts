@@ -294,8 +294,9 @@ assert.deepEqual(diffCalendar('2025-07-21', '2026-11-18'), { nam: 1, thang: 3, n
     lienQuanDon: [makeRelatedDon({ nguoi: 'Nguyễn Văn A', ngayNhan: '2020-09-01', tag: 'Đã trả lại' })],
   });
   const s4 = suggest(caGiaHanQua5, rules, params, { baoGomLuatNhap: true });
-  assert.equal(s4.huong, 'tra_lai');
-  assert.equal(s4.chi_tiet, 'dieu_334_het_thoi_han_khang_nghi');
+  // Từ T-12.21/T-13: có đơn liên quan cùng người + cùng bản án -> R06 vẫn khớp điều kiện nhưng bị chan_boi -> hỏi.
+  assert.ok(s4.canh_bao_hoi.includes('co_don_lien_quan_cung_nguoi_cung_ban_an'));
+  assert.equal(s4.huong, 'can_hoi');
   assert.deepEqual(s4.luat_khop, ['R06']);
 }
 
@@ -476,7 +477,7 @@ assert.deepEqual(diffCalendar('2025-07-21', '2026-11-18'), { nam: 1, thang: 3, n
 
 // (T-10b 2.6) Các ca đặc trưng mới: CCCD cá nhân/tổ chức, R07, R08 VKS, ủy quyền, tổ chức trùng, khối trống
 {
-  // Tổ chức không cần CCCD + có cờ nguoi_gui_la_to_chuc -> can_hoi (không tự thụ lý, không R07)
+  // Tổ chức không cần CCCD; từ T-12 bổ sung cờ nguoi_gui_la_to_chuc không còn chặn luật (tổ chức = cá nhân về quyền)
   const caToChuc = makeCa({
     nguoi: [makeNguoi('Công ty TNHH Mẫu A', { loaiDoiTuong: 'Doanh nghiệp, tổ chức', coCccd: false })],
   });
@@ -484,18 +485,17 @@ assert.deepEqual(diffCalendar('2025-07-21', '2026-11-18'), { nam: 1, thang: 3, n
   assert.equal(fTc.thieu_cccd_ca_nhan, false);
   assert.equal(fTc.nguoi_gui_la_to_chuc, true);
   const sTc = suggest(caToChuc, rules, params);
-  assert.equal(sTc.huong, 'can_hoi');
-  assert.ok(sTc.canh_bao_hoi.includes('nguoi_gui_la_to_chuc'));
+  assert.equal(sTc.huong, 'thu_ly_moi');
+  assert.ok(!sTc.canh_bao_hoi.includes('nguoi_gui_la_to_chuc'));
 
-  // Tổ chức có đơn liên quan trùng (R01 khớp điều kiện nhưng bị chặn bởi cờ nguoi_gui_la_to_chuc)
+  // Tổ chức có đơn liên quan trùng -> R01 trùng bình thường (không bị chặn theo loại người gửi)
   const caToChucTrung = makeCa({
     nguoi: [makeNguoi('Báo Mẫu X', { loaiDoiTuong: 'Cơ quan nhà nước', coCccd: false, cacOCoGiaTri: ['phapNhan_tenFullVi'] })],
     lienQuanDon: [makeRelatedDon({ nguoi: 'Báo Mẫu X', soHieu: '09D00088' })],
   });
   const sTcTrung = suggest(caToChucTrung, rules, params);
-  assert.equal(sTcTrung.huong, 'can_hoi');
+  assert.equal(sTcTrung.huong, 'trung');
   assert.deepEqual(sTcTrung.luat_khop, ['R01']);
-  assert.ok(sTcTrung.ly_do.some((l) => /bị chặn bởi cờ: nguoi_gui_la_to_chuc/.test(l)));
 
   // 4 cá nhân thiếu CCCD -> R07 (chua_du_dieu_kien, thieu_cccd)
   const ca4ThieuCccd = makeCa({
@@ -713,8 +713,8 @@ assert.deepEqual(diffCalendar('2025-07-21', '2026-11-18'), { nam: 1, thang: 3, n
 
     const rawKq = fs.readFileSync(path.join(outDir, 'ketqua.json'), 'utf8');
     assert.equal(report.tom_tat.so_luat_da_duyet, 3);
-    assert.equal(report.tom_tat.so_luat_nhap, 5);
-    assert.ok(reportText.includes('3 đã duyệt, 5 nháp'), 'báo cáo backtest phải ghi rõ số luật đã duyệt');
+    assert.equal(report.tom_tat.so_luat_nhap, 8);
+    assert.ok(reportText.includes('3 đã duyệt, 8 nháp'), 'báo cáo backtest phải ghi rõ số luật đã duyệt');
     assert.ok(reportText.includes('coBanScan='), 'báo cáo backtest phải ghi nhãn coBanScan của từng ca');
     assert.ok(!reportText.includes(secretContent) && !rawKq.includes(secretContent), 'báo cáo không được chứa nội dung đơn');
     for (const fullName of sampleNames) {
@@ -1221,12 +1221,12 @@ for (const thuTuc of ['Chưa xác định', 'Giám đốc thẩm - Tái thẩm']
   (related as any).baQd = { so: '10/2025/DS-PT', ngay: { iso: '2025-07-21', raw: '' } };
   const ca = makeCa({ lienQuanDon: [related] });
   const f = computeFacts(ca, params);
-  assert.ok(f.canh_bao_hoi.includes('co_don_lien_quan_cung_nguoi_cung_ban_an'));
+  // facts.ts chỉ bật cờ khi KHÔNG trùng (day_du/mot_phan = false); trùng đầy đủ thì cờ tắt nên R01 không bao giờ bị cờ này chặn.
+  assert.equal(f.co_don_lien_quan_cung_nguoi_cung_ban_an, true);
+  assert.ok(!f.canh_bao_hoi.includes('co_don_lien_quan_cung_nguoi_cung_ban_an'));
   const s = suggest(ca, rules, params);
   assert.equal(s.huong, 'trung');
   assert.deepEqual(s.luat_khop, ['R01']);
-  assert.ok(s.canh_bao_hoi.includes('co_don_lien_quan_cung_nguoi_cung_ban_an'));
-  assert.ok(s.ly_do.join(' ').includes('co_don_lien_quan_cung_nguoi_cung_ban_an'));
 }
 
 // ==================== T-13: soi-ca offline, chỉ xuất dữ liệu đã ẩn danh ====================

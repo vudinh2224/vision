@@ -200,7 +200,7 @@ export function computeFacts(
       .filter((b) => b?.deNghiXemXet === true)
       .map((b) => nonEmpty(b?.toaRaBanAn))
       .filter((x): x is string => x !== null);
-    const rawToas = primaryToa ? [primaryToa] : lqToas;
+    const rawToas = primaryToa ? [primaryToa, ...lqToas] : lqToas; // T-12.10: tòa khác nhau giữa bản án chính và bản án đề nghị liên quan -> hỏi
     const distinctNorm = new Map<string, string>();
     for (const t of rawToas) {
       const k = chuanHoaTenToa(t);

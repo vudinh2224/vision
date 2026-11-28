@@ -230,6 +230,9 @@
         { "path": "co_ban_scan", "op": "ne", "value": false },
         { "path": "co_ban_an", "op": "eq", "value": false },
         { "path": "noi_dung_loai", "op": "contains", "value": "khang_cao" },
+        { "not": { "path": "noi_dung_loai", "op": "contains", "value": "to_cao" } },
+        { "not": { "path": "noi_dung_loai", "op": "contains", "value": "trinh_bao" } },
+        { "not": { "path": "noi_dung_loai", "op": "contains", "value": "de_nghi_vks" } },
         { "not": { "path": "noi_dung_loai", "op": "contains", "value": "bo_sung_ho_so" } }
       ]
     },
