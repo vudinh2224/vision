@@ -8,6 +8,7 @@ import { suggest, suggestWithDrafts } from '../src/rules/engine';
 import { addCalendarYears, computeFacts, diffCalendar } from '../src/rules/facts';
 import { loadNhanXacNhan, loadParams, loadRules, loadToaCapTren, validateNhanXacNhan, validateParams, validateRules } from '../src/rules/loader';
 import { runSoSanh } from '../src/rules/so-sanh';
+import { runSoiCa } from '../src/rules/soi-ca';
 import { traCuuToaCapTren, laToaTinhThanhPhoTw, lamSachTenToa } from '../src/rules/toa';
 import { thucTe } from '../src/rules/truth';
 import type { CaRecord, NguoiDungDonRecord, Rule, SuggestionFile, ToaCapTrenConfig } from '../src/rules/types';
@@ -1030,6 +1031,58 @@ assert.deepEqual(diffCalendar('2025-07-21', '2026-11-18'), { nam: 1, thang: 3, n
   assert.deepEqual(s.luat_khop, ['R09']);
 }
 
+// ==================== T-13: R09 bỏ qua cờ thủ tục ====================
+for (const thuTuc of ['Chưa xác định', 'Giám đốc thẩm - Tái thẩm']) {
+  const ca = makeCa({
+    thuTuc,
+    capXetXu: 'Sơ thẩm',
+    toaXetXu: 'Tòa án nhân dân khu vực 1 - Hà Nội',
+  });
+  const s = suggest(ca, rules, params, { baoGomLuatNhap: true });
+  assert.equal(s.huong, 'chuyen_ngoai', `R09 không bị chặn bởi thủ tục ${thuTuc}`);
+  assert.equal(s.chi_tiet, 'toa_khac');
+  assert.equal(s.noi_nhan, 'Tòa án nhân dân thành phố Hà Nội');
+  assert.deepEqual(s.luat_khop, ['R09']);
+}
+{
+  const ca = makeCa({ thuTuc: 'Chưa xác định' });
+  assert.equal(suggest(ca, rules, params).huong, 'can_hoi', 'R04 vẫn bị chặn bởi thủ tục chưa xác định');
+}
+
+// ==================== T-13: truth "Đơn khiếu nại khi có TLĐ" ====================
+{
+  const t = thucTe(makeCa({
+    xuLy: { noiChuyenDen: 'Nội bộ', trangThaiThuLyDon: 'Đơn khiếu nại khi có TLĐ' },
+  }));
+  assert.equal(t.nhan, 'trung');
+  assert.equal(t.chi_tiet, 'co_ket_qua');
+  assert.equal(thucTe(makeCa({ xuLy: { noiChuyenDen: 'Nội bộ', trangThaiThuLyDon: 'Không' } })).nhan, 'chua_phan_loai');
+  const s = suggest(makeCa({
+    lienQuanDon: [makeRelatedDon({ rowKey: 't13-trung', ketQua: 'Quyết định kháng nghị' })],
+  }), rules, params);
+  assert.equal(s.huong, t.nhan, 'hướng R01 khớp truth mới');
+  assert.equal(s.chi_tiet, t.chi_tiet, 'chi tiết R01 khớp truth mới');
+
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'vision truth t13 '));
+  const casesDir = path.join(tmpRoot, 'cases');
+  const outDir = path.join(tmpRoot, 'backtest');
+  fs.mkdirSync(casesDir, { recursive: true });
+  const caBacktest = makeCa({
+    maDon: 'T13_TRUNG_CO_TLD',
+    urlDonId: 't13-trung-co-tld',
+    lienQuanDon: [makeRelatedDon({ rowKey: 't13-trung', ketQua: 'Quyết định kháng nghị' })],
+    xuLy: { noiChuyenDen: 'Nội bộ', trangThaiThuLyDon: 'Đơn khiếu nại khi có TLĐ' },
+  });
+  fs.writeFileSync(path.join(casesDir, 'trung-co-tld.json'), JSON.stringify(caBacktest), 'utf8');
+  try {
+    const { report } = runBacktest({ casesDir, outDir });
+    assert.equal(report.tom_tat.khop, 1, 'backtest tính khớp R01/trung(co_ket_qua)');
+    assert.equal(report.ca[0]?.chi_tiet_khop, true);
+  } finally {
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+}
+
 // ==================== T-12: R10 — theo nội dung đơn ====================
 // (T-12.14) R10a: tố cáo, không có bản án → ngoai_toa_an
 {
@@ -1135,8 +1188,8 @@ assert.deepEqual(diffCalendar('2025-07-21', '2026-11-18'), { nam: 1, thang: 3, n
   assert.deepEqual(s.luat_khop, []);
 }
 
-// ==================== T-12: R06 cờ mới co_don_lien_quan_cung_nguoi_cung_ban_an ====================
-// (T-12.21) R06 bị chặn khi có đơn liên quan cùng người + cùng bản án (dù tag "Lưu theo dõi")
+// ==================== T-12/T-13: cờ co_don_lien_quan_cung_nguoi_cung_ban_an ====================
+// (T-12.21) R06 bị chặn riêng khi có đơn liên quan cùng người + cùng bản án (dù tag "Lưu theo dõi")
 {
   const ca = makeCa({
     soBanAn: '20/2011/DS-PT',
@@ -1157,8 +1210,54 @@ assert.deepEqual(diffCalendar('2025-07-21', '2026-11-18'), { nam: 1, thang: 3, n
   assert.ok(f.co_don_lien_quan_cung_nguoi_cung_ban_an, 'có đơn liên quan cùng người cùng bản án');
   assert.ok(f.canh_bao_hoi.includes('co_don_lien_quan_cung_nguoi_cung_ban_an'));
   const s = suggest(ca, rules, params, { baoGomLuatNhap: true });
-  assert.ok(!s.luat_khop.includes('R06'), 'R06 bị chặn bởi co_don_lien_quan_cung_nguoi_cung_ban_an');
+  assert.ok(s.luat_khop.includes('R06'), 'R06 vẫn khớp điều kiện để báo rõ cờ chan_boi');
   assert.equal(s.huong, 'can_hoi');
+  assert.ok(s.ly_do.join(' ').includes('co_don_lien_quan_cung_nguoi_cung_ban_an'));
+}
+
+// (T-13) Cờ cùng người/cùng bản án không chặn R01; cờ vẫn xuất hiện để người đọc kiểm tra.
+{
+  const related = makeRelatedDon({ rowKey: 'rel-r01-cung-ban-an', ketQua: null });
+  (related as any).baQd = { so: '10/2025/DS-PT', ngay: { iso: '2025-07-21', raw: '' } };
+  const ca = makeCa({ lienQuanDon: [related] });
+  const f = computeFacts(ca, params);
+  assert.ok(f.canh_bao_hoi.includes('co_don_lien_quan_cung_nguoi_cung_ban_an'));
+  const s = suggest(ca, rules, params);
+  assert.equal(s.huong, 'trung');
+  assert.deepEqual(s.luat_khop, ['R01']);
+  assert.ok(s.canh_bao_hoi.includes('co_don_lien_quan_cung_nguoi_cung_ban_an'));
+  assert.ok(s.ly_do.join(' ').includes('co_don_lien_quan_cung_nguoi_cung_ban_an'));
+}
+
+// ==================== T-13: soi-ca offline, chỉ xuất dữ liệu đã ẩn danh ====================
+{
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'vision soi-ca t13 '));
+  const casesDir = path.join(tmpRoot, 'cases');
+  const outDir = path.join(tmpRoot, 'backtest');
+  fs.mkdirSync(casesDir, { recursive: true });
+  const secretName = 'Nguyễn Tên Giả Không Được In';
+  const secretContent = 'NOI-DUNG-GIA-KHONG-DUOC-IN-RA-SOI-CA';
+  fs.writeFileSync(path.join(casesDir, 'ca-soi.json'), JSON.stringify(makeCa({
+    maDon: '118215',
+    urlDonId: 'abcdef12-3456-7890',
+    nguoi: [secretName],
+    noiDungText: secretContent,
+  })), 'utf8');
+  try {
+    const result = runSoiCa({ terms: ['118215'], casesDir, outDir, now: new Date('2026-11-28T01:02:03Z') });
+    assert.ok(fs.existsSync(result.outputPath));
+    assert.ok(result.text.includes('Nhãn thật:'));
+    assert.ok(result.text.includes('Facts tóm tắt:'));
+    assert.ok(result.text.includes('Toàn bộ cờ:'));
+    assert.ok(result.text.includes('Kết quả từng luật:'));
+    assert.ok(result.text.includes('Gợi ý cuối'));
+    assert.ok(!result.text.includes(secretName));
+    assert.ok(!result.text.includes(secretContent));
+    const missing = runSoiCa({ terms: ['999999'], casesDir, outDir, now: new Date('2026-11-28T01:02:04Z') });
+    assert.ok(missing.text.includes('Không tìm thấy ca: 999999.'));
+  } finally {
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
 }
 
 // ==================== T-12 Bổ Sung: tổ chức không còn bị chặn ====================

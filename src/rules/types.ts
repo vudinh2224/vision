@@ -291,6 +291,8 @@ export interface Rule {
   chi_tiet?: string | { path: string };
   noi_nhan?: string | null | { path: string };
   bo_qua_co?: CanhBaoHoiCode[];
+  /** Các cờ cần hỏi chỉ chặn riêng luật này, dù điều kiện `when` đã khớp. */
+  chan_boi?: CanhBaoHoiCode[];
   mo_ta: string;
   when: WhenCondition;
   nguoi_can_nhap?: string[] | { path: string };
@@ -478,6 +480,7 @@ export interface TruthMapConfig {
     trangThaiDuDieuKienFold: string[];
     trangThaiThuLyMoiFold: string[];
     trangThaiDaThuLyFold: string[];
+    trangThaiThuLyDonTrungCoKetQuaFold: string[];
   };
 }
 

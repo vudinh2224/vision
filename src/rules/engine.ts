@@ -25,10 +25,9 @@ const INFO_ONLY_FLAGS = new Set<CanhBaoHoiCode>([
   'chua_biet_toa_nhan',
 ]);
 
-const RULE_BLOCKING_FLAGS: Partial<Record<CanhBaoHoiCode, string[]>> = {
+const LEGACY_RULE_BLOCKING_FLAGS: Partial<Record<CanhBaoHoiCode, string[]>> = {
   co_uy_quyen: ['R04', 'R05', 'R06', 'R07'],
   nguoi_dung_don_khong_doc_duoc: ['R04', 'R05', 'R06', 'R07'],
-  co_don_lien_quan_cung_nguoi_cung_ban_an: ['R06'],
 };
 
 const FLAG_AFFECTED_PATHS: Partial<Record<CanhBaoHoiCode, string[]>> = {
@@ -127,13 +126,17 @@ function summarizeFacts(facts: Facts): FactsTomTat {
   };
 }
 
-function findBlockingFlagsForRule(rule: Rule, flags: CanhBaoHoiCode[]): CanhBaoHoiCode[] {
+export function findBlockingFlagsForRule(rule: Rule, flags: CanhBaoHoiCode[]): CanhBaoHoiCode[] {
   const paths = extractPaths(rule.when);
   const ignored = new Set<CanhBaoHoiCode>(rule.bo_qua_co ?? []);
   const blocking: CanhBaoHoiCode[] = [];
   for (const f of flags) {
     if (ignored.has(f)) continue;
-    const affectedRules = RULE_BLOCKING_FLAGS[f];
+    if ((rule.chan_boi ?? []).includes(f)) {
+      blocking.push(f);
+      continue;
+    }
+    const affectedRules = LEGACY_RULE_BLOCKING_FLAGS[f];
     if (affectedRules && affectedRules.includes(rule.id)) {
       blocking.push(f);
       continue;
@@ -145,6 +148,14 @@ function findBlockingFlagsForRule(rule: Rule, flags: CanhBaoHoiCode[]): CanhBaoH
     }
   }
   return blocking;
+}
+
+/** Các cờ chặn chung áp dụng với riêng một luật (dùng cả cho công cụ soi ca offline). */
+export function findAlwaysBlockingFlagsForRule(rule: Rule, flags: CanhBaoHoiCode[]): CanhBaoHoiCode[] {
+  return flags.filter((f) =>
+    (GLOBAL_ALWAYS_ASK_FLAGS.has(f) || NON_VKS_ALWAYS_ASK_FLAGS.has(f))
+    && !(rule.bo_qua_co ?? []).includes(f),
+  );
 }
 
 function resolveChiTiet(rule: Rule, facts: Facts): string | undefined {
@@ -234,12 +245,11 @@ function suggestCore(
   const matched = rules.filter((r) => evalWhen(r.when, facts as Record<string, any>, r.id));
   const luat_khop = matched.map((r) => r.id);
 
-  // Quy tắc cứng (1a): cờ bắt buộc luôn trả can_hoi (riêng R08 và các luật có bo_qua_co được phép bỏ qua cờ tương ứng)
+  // Quy tắc cứng (1a): cờ bắt buộc luôn trả can_hoi, trừ khi TẤT CẢ luật khớp khai báo bo_qua_co cho chính cờ đó.
   const alwaysFlags = facts.canh_bao_hoi.filter((f) => {
-    if (GLOBAL_ALWAYS_ASK_FLAGS.has(f)) return true;
-    if (!NON_VKS_ALWAYS_ASK_FLAGS.has(f)) return false;
+    if (!GLOBAL_ALWAYS_ASK_FLAGS.has(f) && !NON_VKS_ALWAYS_ASK_FLAGS.has(f)) return false;
     if (matched.length === 0) return true;
-    return !matched.every((r) => r.id === 'R08' || (r.bo_qua_co ?? []).includes(f));
+    return !matched.every((r) => (r.bo_qua_co ?? []).includes(f));
   });
   if (alwaysFlags.length > 0) {
     const prefix = matched.length > 0
@@ -333,7 +343,10 @@ function suggestCore(
     ...(chi_tiet !== undefined ? { chi_tiet } : {}),
     ...(noi_nhan !== undefined ? { noi_nhan } : {}),
     ...(nguoi_can_nhap !== undefined ? { nguoi_can_nhap } : {}),
-    ly_do: buildRuleReasons(rule, facts, nguoi_can_nhap, chi_tiet, noi_nhan),
+    ly_do: [
+      ...buildRuleReasons(rule, facts, nguoi_can_nhap, chi_tiet, noi_nhan),
+      ...facts.canh_bao_hoi.map((f) => `Cờ cần kiểm tra: ${f}. ${FLAG_MESSAGES[f]}`),
+    ],
     luat_khop,
     canh_bao_hoi: facts.canh_bao_hoi,
     facts_tom_tat,

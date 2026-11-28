@@ -76,6 +76,9 @@ export function thucTe(
 
       const trangThaiThuLy = clean(xuLy?.trangThaiThuLyDon);
       const thuLyFold = fold(trangThaiThuLy);
+      if (truthMap.noiBo.trangThaiThuLyDonTrungCoKetQuaFold.includes(thuLyFold)) {
+        return { nhan: 'trung', chi_tiet: 'co_ket_qua' };
+      }
       if (
         truthMap.noiBo.trangThaiDuDieuKienFold.includes(trangThaiFold) &&
         truthMap.noiBo.trangThaiThuLyMoiFold.includes(thuLyFold)

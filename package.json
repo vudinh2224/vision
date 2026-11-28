@@ -16,6 +16,7 @@
     "test:watch": "tsx test/watch.unit.ts && tsx test/ten.unit.ts",
     "test:rules": "tsx test/rules.unit.ts",
     "backtest": "tsx src/rules/backtest-cli.ts",
+    "soi-ca": "tsx src/rules/soi-ca.ts",
     "so-sanh": "tsx src/rules/so-sanh.ts",
     "tao-bang-toa": "tsx src/rules/tao-bang-toa.ts"
   },

@@ -133,10 +133,10 @@
         { "path": "co_uy_quyen", "op": "eq", "value": false },
         { "path": "nguoi_dung_don_khong_doc_duoc", "op": "eq", "value": false },
         { "path": "trung.day_du", "op": "eq", "value": false },
-        { "path": "trung.mot_phan", "op": "eq", "value": false },
-        { "path": "co_don_lien_quan_cung_nguoi_cung_ban_an", "op": "eq", "value": false }
+        { "path": "trung.mot_phan", "op": "eq", "value": false }
       ]
     },
+    "chan_boi": ["co_don_lien_quan_cung_nguoi_cung_ban_an"],
     "bangChung": [],
     "trang_thai": "nhap"
   },
@@ -179,7 +179,7 @@
     "huong": "chuyen_ngoai",
     "chi_tiet": "toa_khac",
     "noi_nhan": { "path": "toa_cap_tren" },
-    "bo_qua_co": ["ngay_hieu_luc_chua_ro"],
+    "bo_qua_co": ["ngay_hieu_luc_chua_ro", "thu_tuc_chua_xac_dinh", "thu_tuc_ket_hop"],
     "mo_ta": "Đơn đề nghị GĐT/TT đối với bản án sơ thẩm của tòa cấp dưới -> chuyển Tòa khác (tòa tỉnh/thành phố cấp trên).",
     "when": {
       "all": [

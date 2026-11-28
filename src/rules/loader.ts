@@ -178,6 +178,11 @@ export function validateRules(input: unknown): string[] {
         errors.push(`Luật "${label}": "bo_qua_co" phải là mảng chuỗi mã cờ.`);
       }
     }
+    if ('chan_boi' in r && r.chan_boi !== undefined) {
+      if (!Array.isArray(r.chan_boi) || !r.chan_boi.every((x) => typeof x === 'string')) {
+        errors.push(`Luật "${label}": "chan_boi" phải là mảng chuỗi mã cờ.`);
+      }
+    }
     if ('nguoi_can_nhap' in r && r.nguoi_can_nhap !== undefined) {
       const okArr = Array.isArray(r.nguoi_can_nhap) && r.nguoi_can_nhap.every((x) => typeof x === 'string');
       if (!okArr && !isPathRef(r.nguoi_can_nhap)) {
@@ -337,6 +342,16 @@ export function validateTruthMap(input: unknown, opts: { partial?: boolean } = {
 
   if (!partial && (!obj.noiBo || typeof obj.noiBo !== 'object' || Array.isArray(obj.noiBo))) {
     errors.push('Bảng ánh xạ truth: thiếu mục "noiBo".');
+  } else if (obj.noiBo && typeof obj.noiBo === 'object' && !Array.isArray(obj.noiBo)) {
+    const noiBo = obj.noiBo as Record<string, unknown>;
+    const keys = ['valuesFold', 'trangThaiKhongDuDieuKienFold', 'trangThaiDuDieuKienFold', 'trangThaiThuLyMoiFold', 'trangThaiDaThuLyFold', 'trangThaiThuLyDonTrungCoKetQuaFold'];
+    for (const key of keys) {
+      if (!partial && !Array.isArray(noiBo[key])) {
+        errors.push(`Bảng ánh xạ truth: "noiBo.${key}" phải là mảng chuỗi.`);
+      } else if (key in noiBo && (!Array.isArray(noiBo[key]) || !(noiBo[key] as unknown[]).every((x) => typeof x === 'string'))) {
+        errors.push(`Bảng ánh xạ truth: "noiBo.${key}" phải là mảng chuỗi.`);
+      }
+    }
   }
   return errors;
 }
@@ -376,6 +391,7 @@ export function loadTruthMap(opts: RulesLoadOptions = {}): TruthMapConfig {
       trangThaiDuDieuKienFold: u.noiBo?.trangThaiDuDieuKienFold ?? base.noiBo.trangThaiDuDieuKienFold,
       trangThaiThuLyMoiFold: u.noiBo?.trangThaiThuLyMoiFold ?? base.noiBo.trangThaiThuLyMoiFold,
       trangThaiDaThuLyFold: u.noiBo?.trangThaiDaThuLyFold ?? base.noiBo.trangThaiDaThuLyFold,
+      trangThaiThuLyDonTrungCoKetQuaFold: u.noiBo?.trangThaiThuLyDonTrungCoKetQuaFold ?? base.noiBo.trangThaiThuLyDonTrungCoKetQuaFold,
     },
   };
 }

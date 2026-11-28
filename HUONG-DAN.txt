@@ -190,6 +190,9 @@ MỤC: BỘ LUẬT GỢI Ý & BACKTEST (OFFLINE, KHÔNG CHẠM e-QLTA)
     + Tạo data\rules\nhan-xac-nhan.json để loại trừ ca lỗi hệ thống ("loai_tru") hoặc sửa nhãn thật của một mã đơn:
       { "MA_DON": { "nhan": "loai_tru", "ly_do": "Lý do..." } }
     + Các ca đánh dấu "loai_tru" không tính vào mẫu số; các ca ghi đè nhãn sẽ ghi chú "nhãn do Phong xác nhận".
+    + Ví dụ ca 99081 đã đọc sau khi đơn đổi trạng thái:
+      { "99081": {"nhan":"loai_tru","ly_do":"đọc sau khi đơn đã đổi trạng thái"} }
+      Muốn đổi nhãn: sửa "nhan" thành hướng đúng (ví dụ "trung") và, nếu cần, thêm "chi_tiet"; giữ "ly_do" để biết vì sao đã xác nhận. Không sửa file mẫu, chỉ sửa data\rules\nhan-xac-nhan.json.
 - Tùy chỉnh luật / tham số:
     + File mặc định nằm ở rules\params.default.json và rules\rules.default.json (KHÔNG sửa trực tiếp hai file này).
     + Muốn sửa hoặc ghi đè: tạo data\rules\params.user.json (tham số thời hạn, tên đơn vị theo loại án, tag thụ lý mới) hoặc data\rules\rules.user.json (mảng luật JSON; luật cùng "id" sẽ ghi đè luật mặc định).
@@ -208,6 +211,14 @@ MỤC: BỘ LUẬT GỢI Ý & BACKTEST (OFFLINE, KHÔNG CHẠM e-QLTA)
     Khi đã kiểm chứng kỹ, sửa "trang_thai": "da_duyet" trong rules\rules.default.json hoặc data\rules\rules.user.json.
 - Gửi cho kiến trúc sư sau khi chạy: mở kiểm tra lại file data\backtest\<mới nhất>\bao-cao.txt (đã ẩn họ tên, chỉ có mã đơn) rồi gửi file này.
 - Kiểm thử đơn vị bộ luật (dữ liệu giả): npm run test:rules
+- Soi một hoặc nhiều ca để gửi kiến trúc sư phân tích (OFFLINE, không mở e-QLTA):
+    npm run soi-ca -- 118215 103097
+  Có thể chỉ thư mục sổ ca khác:
+    npm run soi-ca -- 118215 --thu-muc D:\du-lieu\cases
+  Lệnh in kết quả ra màn hình và ghi data\backtest\soi-ca-<giờ>.txt. File chỉ ghi "người #n", không ghi họ tên, địa chỉ hoặc nội dung đơn. Nếu không tìm thấy ca, lệnh báo rõ mã không tìm thấy.
+- Cờ theo luật trong rules\rules.default.json:
+    + "bo_qua_co": luật được phép tiếp tục dù có các cờ đã liệt kê; R09 bỏ qua ngay_hieu_luc_chua_ro, thu_tuc_chua_xac_dinh và thu_tuc_ket_hop; R10a/R10b bỏ qua thu_tuc_chua_xac_dinh và thieu_ban_an. Các luật khác không khai báo vẫn bị chặn như cũ.
+    + "chan_boi": các cờ chỉ chặn riêng luật đó dù điều kiện luật đã khớp; hiện R06 dùng cờ co_don_lien_quan_cung_nguoi_cung_ban_an. Cờ vẫn hiện trong lý do/cảnh báo của các luật khác nhưng không chặn chúng.
 
 MỤC: LÀM MỚI CÁC CA ĐÃ LƯU ("M2a · Làm mới các ca đã lưu (chỉ đọc)")
 - Khi nào dùng: khi bộ đọc đơn được nâng cấp (ví dụ bổ sung noiDung.text hoặc chẩn đoán khối người đứng đơn) và bạn muốn đọc lại các ca đã lưu sẵn trong data\cases mà không cần cuộn lại danh sách hàng nghìn đơn.

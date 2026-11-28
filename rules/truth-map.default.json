@@ -1,5 +1,5 @@
 {
-  "phienBan": "truth-map/1",
+  "phienBan": "truth-map/2",
   "ghiChu": "Bảng ánh xạ kết quả đã lưu trên e-QLTA (xuLy.noiChuyenDen, thanhTienTrinh.tomTatKetQuaDaLuu, trangThaiDon, trangThaiThuLyDon) sang nhãn đáp án thật.",
   "theoTomTatKetQua": [
     {
@@ -101,6 +101,7 @@
     "trangThaiKhongDuDieuKienFold": ["don khong du dieu kien", "don chua du dieu kien"],
     "trangThaiDuDieuKienFold": ["don du dieu kien"],
     "trangThaiThuLyMoiFold": ["thu ly moi"],
-    "trangThaiDaThuLyFold": ["da thu ly"]
+    "trangThaiDaThuLyFold": ["da thu ly"],
+    "trangThaiThuLyDonTrungCoKetQuaFold": ["don khieu nai khi co tld"]
   }
 }
