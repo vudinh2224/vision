@@ -1290,7 +1290,7 @@ for (const thuTuc of ['Chưa xác định', 'Giám đốc thẩm - Tái thẩm']
 
 // ==================== T-15: VKS đang giải quyết -> R11 trả lại ====================
 {
-  const lq = makeRelatedDon({ rowKey: 'vks-1', tag: 'Đã thụ lý', ketQua: 'Viện kiểm sát đang giải quyết số: 2612 - Ngày: 04/08/2026' });
+  const lq = makeRelatedDon({ rowKey: 'vks-1', tag: 'Thụ lý mới', ketQua: 'Viện kiểm sát đang giải quyết số: 2612 - Ngày: 04/08/2026' });
   (lq as any).baQd = { so: '10/2025/DS-PT', ngay: { iso: '2025-07-21', raw: '' } };
   const ca = makeCa({ lienQuanDon: [lq] });
   const f = computeFacts(ca, params);
@@ -1301,8 +1301,14 @@ for (const thuTuc of ['Chưa xác định', 'Giám đốc thẩm - Tái thẩm']
   assert.ok(s.luat_khop.includes('R11'));
   assert.ok(!s.luat_khop.includes('R01'), 'R01 không khớp khi VKS đang giải quyết');
   // đơn liên quan thụ lý nhưng KQ là kết quả khác -> không bật
-  const lq2 = makeRelatedDon({ rowKey: 'kq-2', tag: 'Đã thụ lý', ketQua: 'Quyết định kháng nghị' });
+  const lq2 = makeRelatedDon({ rowKey: 'kq-2', tag: 'Thụ lý mới', ketQua: 'Quyết định kháng nghị' });
   (lq2 as any).baQd = { so: '10/2025/DS-PT', ngay: { iso: '2025-07-21', raw: '' } };
   assert.equal(computeFacts(makeCa({ lienQuanDon: [lq2] }), params).ket_qua_vks_dang_giai_quyet, false);
+}
+// T-16: tag "Đã thụ lý" mang chữ VKS không bật cờ VKS (chỉ tag Thụ lý mới)
+{
+  const lq = makeRelatedDon({ rowKey: 'vks-3', tag: 'Đã thụ lý', ketQua: 'Viện kiểm sát đang giải quyết số: 1 - Ngày: 01/01/2026' });
+  (lq as any).baQd = { so: '10/2025/DS-PT', ngay: { iso: '2025-07-21', raw: '' } };
+  assert.equal(computeFacts(makeCa({ lienQuanDon: [lq] }), params).ket_qua_vks_dang_giai_quyet, false);
 }
 console.log(`[UNIT] rules (${phien_ban_luat}): tất cả ca kiểm thử bộ luật & backtest đạt.`);
