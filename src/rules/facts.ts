@@ -461,7 +461,7 @@ export function computeFacts(
       if (currentUrlIdForRel && nonEmpty(d?.rowKey) === currentUrlIdForRel) continue;
       if (!keys.some((k) => nguoiSeen.has(k))) continue;
       const tag = nonEmpty(d?.tag);
-      if (!tag || !(tagSet.has(fold(tag)) || fold(tag) === 'da thu ly')) continue; // "đã thụ lý" cũng tính là đã thụ lý
+      if (!tag || !tagSet.has(fold(tag))) continue; // T-16: chỉ đơn có tag Thụ lý mới (backtest 111688: tag "Đã thụ lý" mang chữ VKS nhưng thật là trùng)
       const relSoBa = nonEmpty(d?.baQd?.so);
       if (curSoBaFold && relSoBa && fold(relSoBa) !== curSoBaFold) continue;
       const relNgayBa = normalizeIso(d?.baQd?.ngay?.iso);
