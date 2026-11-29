@@ -128,6 +128,11 @@ MỤC: MỞ ĐƠN Ở CHẾ ĐỘ CHỈ ĐỌC (open_don / back_to_list)
 - back_to_list: quay về danh sách, đúng tab, đúng trang. Thử lần lượt 3 đường: (1) bấm nút "Quay lại"; (2) lùi lịch sử trình duyệt; (3) mở lại menu, chọn tab, lật tới trang cũ. Mỗi đường được ghi vào nhật ký; chỉ coi là xong khi thấy lại đúng hàng của đơn. Nếu hiện hộp thoại xác nhận (ví dụ "thay đổi chưa lưu") Vision DỪNG, không bấm gì trong hộp thoại.
 - Chạy riêng nhóm kiểm thử: npm run test:e2e:group -- don_open   (và nhóm mock_edit cho trang sửa giả).
 
+MỤC: LƯU HÌNH BẢN SCAN (M2a · Lưu hình bản scan)
+- Dùng quy trình "M2a · Lưu hình bản scan" để lưu cục bộ bản scan của các ca đã có trong data\cases và chưa có meta.json. Mỗi lượt mặc định tối đa 20 ca; có thể sửa tham số max trong quy trình để chạy ít hơn, ví dụ 5 ca khi thử thật.
+- File chỉ nằm trên máy tại data\scans\<uuid-don>\: scan.pdf hoặc p1.png, p2.png..., cùng meta.json. Vision không gửi ảnh hay nội dung scan ra ngoài và không bấm Tải tài liệu, OCR lại, Lưu/Gửi/Chuyển.
+- Nếu khung scan báo "Không thể tải file", đơn được bỏ qua với kết quả khong_tai_duoc; không làm hỏng cả lượt. Gửi lại nhật ký và danh sách tên file cùng meta.json, không gửi ảnh thật nếu chưa che dữ liệu.
+
 
 MỤC: ĐỌC ĐƠN VÀ LƯU HỒ SƠ (flow "M2a · Đọc từng đơn Chờ xử lý")
 - Mục đích: với mỗi đơn trong tab Chờ xử lý, Vision mở đơn bằng nút Sửa (CHỈ ĐỌC), đọc các trường, đọc 3 bảng liên quan (bản án, kết quả giải quyết, đơn liên quan), lưu hồ sơ, rồi quay lại danh sách. Không bấm Lưu/Gửi/Chuyển/Chọn làm đơn trùng/Lấy thông tin.

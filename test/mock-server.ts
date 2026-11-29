@@ -107,6 +107,9 @@ async function render(){
     const flags=await (await fetch('/__edit_flags')).json();
     if(token!==renderToken) return;
     div.innerHTML=await rb.text();
+    const scan=document.createElement('div'); scan.className='don-pdf-panel'; scan.dataset.visionScan='true'; scan.style.cssText='height:240px;overflow:auto;border:1px solid #ddd';
+    scan.innerHTML=flags.scanBroken ? '<div>Không thể tải file pdf</div>' : (flags.scanCanvas ? '<canvas width="800" height="520" style="display:block;background:#fafafa"></canvas>' : '<img alt="Bản scan giả" src="/qla/api/mock-scan.png" style="width:900px;height:1200px">');
+    div.appendChild(scan);
     if(flags.errPopupOnLoad){ document.body.insertAdjacentHTML('beforeend','<div class="ant-modal"><div class="ant-modal-content">Hệ thống vừa gặp lỗi Không kết nối được máy chủ. Bạn có muốn gửi lỗi về hệ thống để bộ phận kỹ thuật xử lý không?<button type="button" onclick="this.parentNode.parentNode.remove()">Gửi lỗi</button><button type="button" onclick="this.parentNode.parentNode.remove()">Bỏ qua</button></div></div>'); }
     if(flags.noBackButton) div.querySelectorAll('button[aria-label="Quay lại"]').forEach(x=>{x.style.display='none';});
   } else {
@@ -258,7 +261,7 @@ export function startMock(port = 0): Promise<Mock> {
   let apiFailures = 0; let apiFailureStatus = 503; const toasts: Array<{ level: string; text: string; ms: number }> = [];
   let listDelayMs = 250; let emptyButCounter: number | null = null; let counterMissing = false; let waitingCount = 22; let vanBanWaitingCount = 0;
   let mixedSoHieu = false;
-  let editBrokenN = 0; let editExpireOnce = false; let editFailN = 0; let editToastText = ''; let blankAfterEdit = false;
+  let editBrokenN = 0; let editExpireOnce = false; let editFailN = 0; let editToastText = ''; let blankAfterEdit = false; let scanBroken = false; let scanCanvas = false;
   let editFixture: 'trung' | 'tra-lai' = 'trung'; let leaveModal = false; let errPopup = false; let errPopupOnLoad = false; let noBackButton = false; let noHistory = false; let dropdownCloseImmediately = false;
   const missingUuids = new Set<string>();
   const uuidFixtures = new Map<string, string>();
@@ -296,13 +299,15 @@ export function startMock(port = 0): Promise<Mock> {
     if (p === '/__no_back_button') { noBackButton = url.searchParams.get('value') !== '0'; res.end('ok'); return; }
     if (p === '/__no_history') { noHistory = url.searchParams.get('value') !== '0'; res.end('ok'); return; }
     if (p === '/__clicks') { if (req.method === 'POST') { let body = ''; for await (const c of req) body += c; try { clicks.push(JSON.parse(body)); } catch {} res.end('ok'); return; } res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(clicks)); return; }
-    if (p === '/__edit_flags') { const oncePopup = errPopupOnLoad; errPopupOnLoad = false; res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify({ errPopup, errPopupOnLoad: oncePopup, leaveModal, noBackButton, noHistory, dropdownCloseImmediately })); return; }
+    if (p === '/__edit_flags') { const oncePopup = errPopupOnLoad; errPopupOnLoad = false; res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify({ errPopup, errPopupOnLoad: oncePopup, leaveModal, noBackButton, noHistory, dropdownCloseImmediately, scanBroken, scanCanvas })); return; }
     if (p === '/__dropdown_close') { dropdownCloseImmediately = url.searchParams.get('value') !== '0'; res.end('ok'); return; }
     if (p === '/__edit_expire') { editExpireOnce = url.searchParams.get('value') !== '0'; res.end('ok'); return; }
     if (p === '/__edit_broken') { editBrokenN = Math.max(0, Number(url.searchParams.get('n') ?? 1)); res.end('ok'); return; }
     if (p === '/__edit_fail') { editFailN = Math.max(0, Number(url.searchParams.get('n') ?? 1)); res.end('ok'); return; }
     if (p === '/__edit_toast') { editToastText = url.searchParams.get('text') ?? ''; res.end('ok'); return; }
     if (p === '/__blank_after_edit') { blankAfterEdit = url.searchParams.get('value') !== '0'; res.end('ok'); return; }
+    if (p === '/__scan_broken') { scanBroken = url.searchParams.get('value') !== '0'; res.end('ok'); return; }
+    if (p === '/__scan_canvas') { scanCanvas = url.searchParams.get('value') !== '0'; res.end('ok'); return; }
     if (p === '/__clicks_reset') { clicks.length = 0; res.end('ok'); return; }
 
     if (p === '/sso/login') {
@@ -318,6 +323,14 @@ export function startMock(port = 0): Promise<Mock> {
         return html(res, loginPage('Số CCCD hoặc mật khẩu không đúng.'));
       }
       return html(res, loginPage());
+    }
+
+    if (p === '/qla/api/mock-scan.png') {
+      if (!authed(req)) { res.writeHead(401); res.end(); return; }
+      // PNG 1x1 giả, không chứa dữ liệu thật.
+      res.writeHead(200, { 'content-type': 'image/png', 'cache-control': 'no-store' });
+      res.end(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9J6Z0AAAAASUVORK5CYII=', 'base64'));
+      return;
     }
 
     if (p === '/qla/api/don') {

@@ -1,0 +1,13 @@
+{
+  "id": "m2a-luu-scan",
+  "version": 1,
+  "name": "M2a · Lưu hình bản scan",
+  "description": "Đọc sổ ca, ưu tiên ca thiếu CCCD/thiếu dữ liệu, mở bằng UUID và lưu cục bộ ảnh hoặc file scan. Không gửi dữ liệu ra ngoài, không bấm Tải tài liệu/OCR/Lưu.",
+  "steps": [
+    { "id": "dang_nhap", "action": "login", "label": "Đăng nhập", "next": { "ok": "liet_ke" } },
+    { "id": "liet_ke", "action": "liet_ke_ca_da_luu", "label": "Chọn ca có bản scan chưa lưu", "params": { "chiCaCu": false, "chiCoBanScan": true, "boQuaDaLuuScan": true, "max": 20 }, "next": { "ok": "moi_ca" } },
+    { "id": "moi_ca", "action": "foreach", "label": "Lưu scan từng đơn", "params": { "over": "rows", "as": "item", "keyOf": "rowKey", "max": 20, "steps": ["mo_don", "luu_scan"] }, "next": { "ok": null } },
+    { "id": "mo_don", "action": "open_don_url", "label": "Mở thẳng trang đơn (chỉ đọc)" },
+    { "id": "luu_scan", "action": "luu_hinh_scan", "label": "Lưu hình bản scan cục bộ" }
+  ]
+}

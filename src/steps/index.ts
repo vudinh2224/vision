@@ -6,6 +6,7 @@ import { snapshot } from './snapshot';
 import { open_don, open_don_url, back_to_list } from './don';
 import { read_don } from './don_read';
 import { read_related } from './don_related';
+import { luu_hinh_scan } from './scan';
 import { liet_ke_ca_da_luu, luu_ho_so } from './don_save';
 import { bao_cao_goi_y, goi_y_don } from './don_suggest';
 import { read_tab_count, telegram_report } from './telegram';
@@ -32,6 +33,7 @@ export const actions: Record<string, StepFn> = {
   back_to_list,
   read_don,
   read_related,
+  luu_hinh_scan,
   liet_ke_ca_da_luu,
   luu_ho_so,
   goi_y_don,
@@ -97,7 +99,8 @@ export const actionDocs: Record<string, { title: string; params: string; outcome
   open_don_url: { title: 'Mở thẳng trang chi tiết đơn theo UUID (chỉ đọc, không qua danh sách).', params: '{ "rowKey":"uuid" }', outcomes: 'ok · error' },
   read_don: { title: 'Đọc trang sửa đơn đang mở thành dữ liệu có cấu trúc (chỉ đọc).', params: '{}', outcomes: 'ok · unsupported_form · error' },
   read_related: { title: 'Đọc 3 bảng liên quan: bản án, kết quả giải quyết, đơn liên quan (chỉ đọc).', params: '{}', outcomes: 'ok · error' },
-  liet_ke_ca_da_luu: { title: 'Liệt kê các ca trong data/cases cần làm mới (chỉ đọc).', params: '{ "thuMuc":"data/cases", "chiCaCu":true, "max":60 }', outcomes: 'ok · error' },
+  luu_hinh_scan: { title: 'Lưu cục bộ response/ảnh của khung bản scan, không bấm Tải tài liệu/OCR và không gửi dữ liệu ra ngoài.', params: '{}', outcomes: 'ok · khong_tai_duoc · error' },
+  liet_ke_ca_da_luu: { title: 'Liệt kê ca trong data/cases để làm mới hoặc lưu scan (chỉ đọc).', params: '{ "thuMuc":"data/cases", "chiCaCu":true, "chiCoBanScan":false, "boQuaDaLuuScan":false, "max":60 }', outcomes: 'ok · error' },
   luu_ho_so: { title: 'Ghi hồ sơ đã đọc vào data/runs/<lượt>/don/<mã>.json (cục bộ; có thể ghi đè sổ ca và sao lưu _cu).', params: '{ "soCa":true, "ghiDe":false }', outcomes: 'ok · error' },
   goi_y_don: { title: 'Chạy bộ luật gợi ý xử lý cho đơn vừa đọc và lưu vào data/suggestions/<uuid>.json (chỉ đọc, không chứa tên/nội dung).', params: '{}', outcomes: 'ok · error' },
   bao_cao_goi_y: { title: 'Gửi MỘT tin tóm tắt các gợi ý xử lý trong lượt chạy về Telegram (không gửi họ tên/địa chỉ/nội dung).', params: '{}', outcomes: 'ok' },

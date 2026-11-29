@@ -17,6 +17,8 @@ const parseBoDocVersion = (v: unknown): number => {
 export const liet_ke_ca_da_luu: StepFn = async (ctx, params) => {
   const casesDir = path.resolve(String(params.thuMuc ?? dirs.cases));
   const chiCaCu = params.chiCaCu !== false;
+  const chiCoBanScan = params.chiCoBanScan === true;
+  const boQuaDaLuuScan = params.boQuaDaLuuScan === true;
   const max = Math.max(0, Number(params.max ?? 60) || 60);
   const curVer = parseBoDocVersion(PHIEN_BAN_BO_DOC);
 
@@ -31,7 +33,7 @@ export const liet_ke_ca_da_luu: StepFn = async (ctx, params) => {
 
   const files = fs.readdirSync(casesDir).filter((f) => f.toLowerCase().endsWith('.json')).sort();
   let tongCa = 0;
-  const selected: Array<{ rowKey: string; maDon: string | null; tab: string | null; thuMuc: string }> = [];
+  const selected: Array<{ rowKey: string; maDon: string | null; tab: string | null; thuMuc: string; uuTienScan?: number }> = [];
 
   for (const file of files) {
     let rec: any;
@@ -50,6 +52,9 @@ export const liet_ke_ca_da_luu: StepFn = async (ctx, params) => {
     const maDon = rec.don?.tieuDe?.maDon ?? null;
     const tab = rec.soCa?.tab ?? null;
 
+    if (chiCoBanScan && rec.don?.banScan?.coKhungXem !== true) continue;
+    if (boQuaDaLuuScan && fs.existsSync(path.join(dirs.scans, urlDonId, 'meta.json'))) continue;
+
     if (chiCaCu) {
       const oldVer = parseBoDocVersion(rec.meta?.phienBanBoDoc);
       const textVal = rec.don?.noiDung?.text;
@@ -57,14 +62,21 @@ export const liet_ke_ca_da_luu: StepFn = async (ctx, params) => {
       if (oldVer >= curVer && !thieuText) continue;
     }
 
-    if (selected.length < max) {
-      selected.push({ rowKey: urlDonId, maDon, tab, thuMuc: casesDir });
-    }
+    const nguoi = Array.isArray(rec.don?.nguoiDungDon) ? rec.don.nguoiDungDon : [];
+    const uuTienScan = (nguoi.some((p: any) => p?.coCccd === false) ? 4 : 0)
+      + (nguoi.some((p: any) => p?.nguon === 'nguoiGuiDon') ? 2 : 0)
+      + (!rec.don?.banAn ? 1 : 0);
+    selected.push({ rowKey: urlDonId, maDon, tab, thuMuc: casesDir, uuTienScan });
   }
 
-  ctx.vars.rows = selected;
-  ctx.vars.rowCount = selected.length;
-  const msg = `Có ${tongCa} ca; chọn ${selected.length} ca cần làm mới.`;
+  selected.sort((a, b) => (b.uuTienScan ?? 0) - (a.uuTienScan ?? 0) || a.rowKey.localeCompare(b.rowKey));
+  const chosen = selected.slice(0, max);
+
+  ctx.vars.rows = chosen;
+  ctx.vars.rowCount = chosen.length;
+  ctx.vars.scanRemaining = Math.max(0, selected.length - chosen.length);
+  const scanText = chiCoBanScan ? ' cần lưu scan' : ' cần làm mới';
+  const msg = `Có ${tongCa} ca; chọn ${chosen.length} ca${scanText}${ctx.vars.scanRemaining > 0 ? ` (còn ${ctx.vars.scanRemaining} ca sau)` : ''}.`;
   return { message: msg };
 };
 

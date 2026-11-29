@@ -83,7 +83,7 @@ export async function runFlow(flow: FlowDef, ctx: RunContext, hooks: EngineHooks
       for (;;) {
         let childEffect: 'read' | 'write' = 'read';
         try {
-          for (const id of ids) { const child = byId.get(id); if (!child) throw new WorkError('bad_params', `foreach không tìm thấy step "${id}".`); childEffect = child.effect ?? actionEffects[child.action] ?? 'read'; ctx.stepId = child.id; const res = await actions[child.action](ctx, child.params ?? {}, child); await assertNotices(ctx); const outcome = res?.outcome ?? 'ok'; if (outcome !== 'ok') { const skipped = outcome === 'unsupported_form'; results[i].status = skipped ? 'skipped' : 'skipped_error'; results[i].reason = `${child.id}: ${outcome} — ${res?.message ?? 'step trả outcome không phải ok'}`; ctx.log.warn(`Bỏ qua item ${i + 1}: ${results[i].reason}`, undefined, 'work'); if (!skipped) guard.recordFailure(String(results[i].key ?? i), results[i].reason ?? 'outcome không phải ok'); else guard.recordSuccess(); break; } }
+          for (const id of ids) { const child = byId.get(id); if (!child) throw new WorkError('bad_params', `foreach không tìm thấy step "${id}".`); childEffect = child.effect ?? actionEffects[child.action] ?? 'read'; ctx.stepId = child.id; const res = await actions[child.action](ctx, child.params ?? {}, child); await assertNotices(ctx); const outcome = res?.outcome ?? 'ok'; if (outcome !== 'ok') { const skipped = outcome === 'unsupported_form' || outcome === 'khong_tai_duoc'; results[i].status = skipped ? 'skipped' : 'skipped_error'; results[i].reason = `${child.id}: ${outcome} — ${res?.message ?? 'step trả outcome không phải ok'}`; ctx.log.warn(`Bỏ qua item ${i + 1}: ${results[i].reason}`, undefined, 'work'); if (!skipped) guard.recordFailure(String(results[i].key ?? i), results[i].reason ?? 'outcome không phải ok'); else guard.recordSuccess(); break; } }
           if (results[i].status === 'not_run') { results[i].status = 'ok'; guard.recordSuccess(); }
           if (guard.open) { persist(); throw new WorkError('circuit_open', `Bộ ngắt mạch: ${guard.consecutiveFailures} đơn lỗi liên tiếp; cần can thiệp.`, undefined, 'needs_human'); }
           break;
@@ -123,9 +123,11 @@ const NO_CIRCUIT_BREAKER_CODES = new Set(['don_khong_xem_duoc']);
     const remainSummary = remainingCount > 0 || truncated
       ? ` — đã lấy ${okCount}, còn ${remainingCount}${truncated ? '+' : ''} chưa lấy${truncated ? ' (còn trang sau chưa đọc hết)' : ''}; chạy lại để lấy tiếp`
       : '';
-    return {
-      message: `foreach xong: ${okCount} thành công, ${errCount + skipCount + remainingCount} không thành công/chưa chạy (lỗi: ${errCount}, bỏ qua: ${skipCount}, còn lại: ${remainingCount})${remainSummary}.`,
-    };
+    const totalRemaining = remainingCount + (ctx.flowId === 'm2a-luu-scan' ? Number(ctx.vars.scanRemaining ?? 0) : 0);
+    const message = ctx.flowId === 'm2a-luu-scan'
+      ? `Lưu scan xong: đã lưu ${okCount}, bỏ qua ${skipCount + errCount}, còn ${totalRemaining}${truncated ? '+' : ''}.`
+      : `foreach xong: ${okCount} thành công, ${errCount + skipCount + remainingCount} không thành công/chưa chạy (lỗi: ${errCount}, bỏ qua: ${skipCount}, còn lại: ${remainingCount})${remainSummary}.`;
+    return { message };
   };
 
   async function runRecovery(failing: StepDef): Promise<boolean> {

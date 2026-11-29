@@ -432,7 +432,7 @@ const ROOT = mock.base.replace(/qla\/$/, '');
 const ctl = async (route: string) => { await fetch(ROOT + route.replace(/^\//, '')); };
 const clicksNow = async (): Promise<Array<{ text: string; aria: string; modal: boolean }>> => (await fetch(ROOT + '__clicks')).json();
 const resetMockEdit = async () => {
-  for (const r of ['__clicks_reset', '__leave_modal?value=0', '__err_popup?value=0', '__err_popup_on_load?value=0', '__edit_missing?uuids=', '__no_back_button?value=0', '__no_history?value=0', '__edit_fixture?value=trung', '__edit_expire?value=0', '__edit_fail?n=0', '__edit_toast?text=', '__blank_after_edit?value=0']) await ctl(r);
+  for (const r of ['__clicks_reset', '__leave_modal?value=0', '__err_popup?value=0', '__err_popup_on_load?value=0', '__edit_missing?uuids=', '__no_back_button?value=0', '__no_history?value=0', '__edit_fixture?value=trung', '__edit_expire?value=0', '__edit_fail?n=0', '__edit_toast?text=', '__blank_after_edit?value=0', '__scan_broken?value=0', '__scan_canvas?value=0']) await ctl(r);
   mock.setHideMenu('none'); mock.resetListScenario();
 };
 const DON_PRE = [
@@ -1048,7 +1048,38 @@ if (include('m2a_flow')) {
     ok('m2a_flow e4: tắt readOnlyGuard → m2a-lam-moi-ca từ chối chạy');
     resetCases();
   }
-  // f. m2a-tong-so: đặt 500 dòng/trang, bỏ Chờ xử lý, bỏ mã đơn ngắn (<5 ký tự) vào cases-he-cu.json, lưu soCa.tab = 'tong-so'
+  // f. m2a-luu-scan: lưu response ảnh giả, chụp khung canvas cuộn nhiều trang, và bỏ qua khi khung báo không tải được.
+  {
+    const { seedFlows } = await import('../src/flows');
+    seedFlows(); await resetMockEdit();
+    fs.rmSync(dirs.cases, { recursive: true, force: true }); fs.mkdirSync(dirs.cases, { recursive: true });
+    fs.rmSync(dirs.scans, { recursive: true, force: true }); fs.mkdirSync(dirs.scans, { recursive: true });
+    const scanId = '11111111-1111-4111-8111-111111111199';
+    fs.writeFileSync(path.join(dirs.cases, `${scanId}.json`), JSON.stringify({ don: { urlDonId: scanId, tieuDe: { maDon: '99999' }, banScan: { coKhungXem: true } } }));
+    let st = await runFlow('m2a-luu-scan');
+    assert.equal(st.last?.status, 'ok', JSON.stringify(st.last));
+    assert.ok(fs.existsSync(path.join(dirs.scans, scanId, 'meta.json')));
+    assert.equal(JSON.parse(fs.readFileSync(path.join(dirs.scans, scanId, 'meta.json'), 'utf8')).cachLay, 'response');
+    assert.ok(fs.existsSync(path.join(dirs.scans, scanId, 'p1.png')));
+
+    await ctl('__scan_canvas?value=1'); fs.rmSync(path.join(dirs.scans, scanId), { recursive: true, force: true });
+    st = await runFlow('m2a-luu-scan');
+    assert.equal(st.last?.status, 'ok', JSON.stringify(st.last));
+    const canvasMeta = JSON.parse(fs.readFileSync(path.join(dirs.scans, scanId, 'meta.json'), 'utf8'));
+    assert.equal(canvasMeta.cachLay, 'chup');
+    assert.ok(canvasMeta.soTrang >= 2, `phải chụp được nhiều trang cuộn (soTrang=${canvasMeta.soTrang})`);
+    assert.ok(fs.existsSync(path.join(dirs.scans, scanId, 'p1.png')));
+    assert.ok(fs.existsSync(path.join(dirs.scans, scanId, 'p2.png')));
+    await ctl('__scan_canvas?value=0');
+
+    await ctl('__scan_broken?value=1'); fs.rmSync(path.join(dirs.scans, scanId), { recursive: true, force: true });
+    st = await runFlow('m2a-luu-scan');
+    assert.equal(st.last?.status, 'ok', JSON.stringify(st.last));
+    assert.ok(!fs.existsSync(path.join(dirs.scans, scanId, 'meta.json')));
+    await resetMockEdit(); fs.rmSync(dirs.cases, { recursive: true, force: true }); fs.mkdirSync(dirs.cases, { recursive: true });
+    ok('m2a_flow f: lưu được response scan giả, chụp khung canvas cuộn trang, và khung lỗi trả khong_tai_duoc');
+  }
+  // g. m2a-tong-so: đặt 500 dòng/trang, bỏ Chờ xử lý, bỏ mã đơn ngắn (<5 ký tự) vào cases-he-cu.json, lưu soCa.tab = 'tong-so'
   {
     const { dirs } = await import('../src/paths');
     const { seedFlows } = await import('../src/flows');

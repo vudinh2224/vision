@@ -56,6 +56,7 @@
       ]
     },
     "bangChung": [],
+    "chan_boi": ["thieu_cccd_ca_nhan"],
     "trang_thai": "da_duyet",
     "duyet_boi": "Phong",
     "duyet_ngay": "2026-11-27"
@@ -77,6 +78,7 @@
       { "path": "ket_qua_vks_dang_giai_quyet", "op": "eq", "value": false }
     ] },
     "bangChung": [],
+    "chan_boi": ["thieu_cccd_ca_nhan"],
     "trang_thai": "nhap"
   },
   {
@@ -98,6 +100,7 @@
       { "path": "ket_qua_vks_dang_giai_quyet", "op": "eq", "value": false }
     ] },
     "bangChung": [],
+    "chan_boi": ["thieu_cccd_ca_nhan"],
     "trang_thai": "nhap"
   },
   {
@@ -122,6 +125,7 @@
       ]
     },
     "bangChung": [],
+    "chan_boi": ["thieu_cccd_ca_nhan"],
     "trang_thai": "da_duyet",
     "duyet_boi": "Phong",
     "duyet_ngay": "2026-11-27"
@@ -148,6 +152,7 @@
       ]
     },
     "bangChung": [],
+    "chan_boi": ["thieu_cccd_ca_nhan"],
     "trang_thai": "nhap"
   },
   {
@@ -172,7 +177,7 @@
         { "path": "ket_qua_vks_dang_giai_quyet", "op": "eq", "value": false }
       ]
     },
-    "chan_boi": ["co_don_lien_quan_cung_nguoi_cung_ban_an"],
+    "chan_boi": ["co_don_lien_quan_cung_nguoi_cung_ban_an", "thieu_cccd_ca_nhan"],
     "bangChung": [],
     "trang_thai": "nhap"
   },
@@ -199,7 +204,7 @@
         { "path": "ket_qua_vks_dang_giai_quyet", "op": "eq", "value": false }
       ]
     },
-    "chan_boi": [],
+    "chan_boi": ["thieu_cccd_ca_nhan"],
     "bangChung": [],
     "trang_thai": "nhap"
   },

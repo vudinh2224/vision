@@ -497,7 +497,7 @@ assert.deepEqual(diffCalendar('2025-07-21', '2026-11-18'), { nam: 1, thang: 3, n
   assert.equal(sTcTrung.huong, 'trung');
   assert.deepEqual(sTcTrung.luat_khop, ['R01']);
 
-  // 4 cá nhân thiếu CCCD -> R07 (chua_du_dieu_kien, thieu_cccd)
+  // 4 cá nhân thiếu CCCD: R07 đã ngừng; R04 khớp nhưng phải dừng chờ xem bản scan.
   const ca4ThieuCccd = makeCa({
     nguoi: [
       makeNguoi('Nguyễn Văn A', { coCccd: false }),
@@ -507,9 +507,10 @@ assert.deepEqual(diffCalendar('2025-07-21', '2026-11-18'), { nam: 1, thang: 3, n
     ],
   });
   const sR07 = suggest(ca4ThieuCccd, rules, params, { baoGomLuatNhap: true });
-  assert.equal(sR07.huong, 'chua_du_dieu_kien');
-  assert.equal(sR07.chi_tiet, 'thieu_cccd');
-  assert.deepEqual(sR07.luat_khop, ['R07']);
+  assert.equal(sR07.huong, 'can_hoi');
+  assert.ok(!sR07.luat_khop.includes('R07'));
+  assert.ok(sR07.luat_khop.includes('R04'));
+  assert.ok(sR07.ly_do.some((x) => x.includes('Khung nhập không có CCCD — cần xem bản scan.')));
 
   // Nội dung "Kính gửi Viện kiểm sát nhân dân tối cao" -> R08, R04 không khớp
   const caVks = makeCa({
@@ -521,6 +522,42 @@ assert.deepEqual(diffCalendar('2025-07-21', '2026-11-18'), { nam: 1, thang: 3, n
   assert.equal(sR08.huong, 'chuyen_ngoai');
   assert.equal(sR08.chi_tiet, 'ngoai_toa_an');
   assert.deepEqual(sR08.luat_khop, ['R08']);
+
+  // Thiếu CCCD không chặn các luật trùng (R01) và chuyển ngoài (R08/R09/R10a).
+  const caR01ThieuCccd = makeCa({
+    nguoi: [makeNguoi('Nguyễn Văn A', { coCccd: false })],
+    lienQuanDon: [makeRelatedDon({ nguoi: 'Nguyễn Văn A', soHieu: '09D00088' })],
+  });
+  const sR01ThieuCccd = suggest(caR01ThieuCccd, rules, params, { baoGomLuatNhap: true });
+  assert.ok(sR01ThieuCccd.canh_bao_hoi.includes('thieu_cccd_ca_nhan'));
+  assert.equal(sR01ThieuCccd.huong, 'trung');
+  assert.deepEqual(sR01ThieuCccd.luat_khop, ['R01']);
+
+  const caVksThieuCccd = makeCa({
+    nguoi: [makeNguoi('Nguyễn Văn A', { coCccd: false })],
+    noiDungText: 'Kính gửi: Viện kiểm sát nhân dân tối cao.',
+  });
+  assert.equal(suggest(caVksThieuCccd, rules, params, { baoGomLuatNhap: true }).huong, 'chuyen_ngoai');
+
+  const caSoThamThieuCccd = makeCa({
+    capXetXu: 'Sơ thẩm',
+    toaXetXu: 'Tòa án nhân dân khu vực 3 - Hà Nội',
+    nguoi: [makeNguoi('Nguyễn Văn A', { coCccd: false })],
+  });
+  const sR09ThieuCccd = suggest(caSoThamThieuCccd, rules, params, { baoGomLuatNhap: true });
+  assert.ok(sR09ThieuCccd.canh_bao_hoi.includes('thieu_cccd_ca_nhan'));
+  assert.equal(sR09ThieuCccd.huong, 'chuyen_ngoai');
+  assert.deepEqual(sR09ThieuCccd.luat_khop, ['R09']);
+
+  const caR10aThieuCccd = makeCa({
+    noBanAn: true,
+    nguoi: [makeNguoi('Nguyễn Văn A', { coCccd: false })],
+    noiDungText: 'Đơn tố cáo hành vi vi phạm pháp luật.',
+  });
+  const sR10aThieuCccd = suggest(caR10aThieuCccd, rules, params, { baoGomLuatNhap: true });
+  assert.ok(sR10aThieuCccd.canh_bao_hoi.includes('thieu_cccd_ca_nhan'));
+  assert.equal(sR10aThieuCccd.huong, 'chuyen_ngoai');
+  assert.deepEqual(sR10aThieuCccd.luat_khop, ['R10a']);
 
   // Khi không có noiDung.text -> noi_dung_gui_vks = null + cờ noi_dung_chua_co_text KHÔNG chặn R04
   const caKhongText = makeCa({
