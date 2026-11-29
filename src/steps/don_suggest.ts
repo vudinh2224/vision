@@ -43,6 +43,7 @@ const FLAG_SHORT_LABELS: Record<CanhBaoHoiCode, string> = {
   chua_biet_toa_nhan: 'chưa biết tòa nhận',
   co_don_lien_quan_cung_nguoi_cung_ban_an: 'có đơn liên quan cùng người cùng bản án',
   can_xem_scan: 'cần xem bản scan trước khi kết luận',
+  thieu_cccd_ca_nhan: 'khung nhập không có CCCD (cần xem bản scan)',
 };
 
 interface RuntimeSuggestionEntry {

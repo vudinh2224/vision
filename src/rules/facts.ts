@@ -302,9 +302,10 @@ export function computeFacts(
     noi_dung_gui_vks = matchedTypes.includes('de_nghi_vks');
   }
 
-  // R07 (siết T-19): chỉ kết luận thiếu CCCD cá nhân khi có scan (hoặc chưa rõ), nội dung có chữ VÀ không có từ khóa CCCD/căn cước.
-  const hasCccdKeywordInText = noiDungText !== null && /\bcccd\b|can cuoc/.test(fold(noiDungText));
-  const thieu_cccd_ca_nhan = Boolean(rawThieuCccd && co_ban_scan !== false && hasNoiDungText && !hasCccdKeywordInText);
+  // T-20: thiếu ở khung nhập chỉ là thông tin; chưa được kết luận thiếu CCCD nếu chưa đọc scan/LLM.
+  const thieu_cccd_ca_nhan = rawThieuCccd;
+  // Chỉ true khi bước đọc scan/LLM xác nhận thiếu CCCD (T sau).
+  const thieu_cccd_xac_nhan = false;
   const can_xem_scan = Boolean(rawThieuCccd && co_ban_scan !== false && !hasNoiDungText);
 
   // Mốc ngày hiệu lực & ngày gửi
@@ -456,6 +457,24 @@ export function computeFacts(
   const curSoBaFold = curSoBa ? fold(curSoBa) : null;
   const curNgayBa = normalizeIso(ba?.ngayBanAnQd?.iso);
   const currentUrlIdForRel = nonEmpty(don?.urlDonId);
+  const donThuLyMoiCungNguoiBanAn = relatedParsed.filter(({ raw, keys }) => {
+    const tag = nonEmpty(raw?.tag);
+    if (!tag || !tagSet.has(fold(tag)) || nguoi.length === 0 || !keys.some((k) => nguoiSeen.has(k))) return false;
+    const relSoBa = nonEmpty(raw?.baQd?.so);
+    if (curSoBaFold && relSoBa && fold(relSoBa) !== curSoBaFold) return false;
+    const relNgayBa = normalizeIso(raw?.baQd?.ngay?.iso);
+    return !(curNgayBa && relNgayBa && relNgayBa !== curNgayBa);
+  }).map(({ raw }) => ({
+    thu_tuc: chuanHoaThuTuc(raw?.thuTucGiaiQuyet),
+    co_ket_qua: Boolean(nonEmpty(raw?.ketQuaGiaiQuyetTomTat)) && !laVksDangGiaiQuyet(nonEmpty(raw?.ketQuaGiaiQuyetTomTat)),
+  }));
+  const don_lien_quan_thu_ly_moi_cung_nguoi_cung_ban_an = donThuLyMoiCungNguoiBanAn.length;
+  const don_lien_quan_thu_ly_moi_cung_tai_tham = donThuLyMoiCungNguoiBanAn.filter((d) => d.thu_tuc === 'tai_tham').length;
+  const don_lien_quan_thu_ly_moi_gdt_co_ket_qua = donThuLyMoiCungNguoiBanAn.filter((d) => d.thu_tuc === 'giam_doc_tham' && d.co_ket_qua).length;
+  const don_lien_quan_thu_ly_moi_gdt_chua_ket_qua = donThuLyMoiCungNguoiBanAn.filter((d) => d.thu_tuc === 'giam_doc_tham' && !d.co_ket_qua).length;
+  const don_lien_quan_thu_ly_moi_cung_nguoi_ban_an_toan_gdt = donThuLyMoiCungNguoiBanAn.length > 0 && donThuLyMoiCungNguoiBanAn.every((d) => d.thu_tuc === 'giam_doc_tham');
+  const don_lien_quan_thu_ly_moi_cung_nguoi_ban_an_toan_co_ket_qua = don_lien_quan_thu_ly_moi_cung_nguoi_ban_an_toan_gdt && donThuLyMoiCungNguoiBanAn.every((d) => d.co_ket_qua);
+  const don_lien_quan_thu_ly_moi_cung_nguoi_ban_an_toan_chua_ket_qua = don_lien_quan_thu_ly_moi_cung_nguoi_ban_an_toan_gdt && donThuLyMoiCungNguoiBanAn.every((d) => !d.co_ket_qua);
   let co_don_lien_quan_cung_nguoi_cung_ban_an = false;
   if (nguoi.length > 0) {
     for (const { raw: d, keys } of relatedParsed) {
@@ -536,6 +555,7 @@ export function computeFacts(
   if (nguoi_dung_don_khong_doc_duoc) pushFlag('nguoi_dung_don_khong_doc_duoc');
   if (noi_dung_loai === null) pushFlag('noi_dung_chua_co_text');
   if (can_xem_scan) pushFlag('can_xem_scan');
+  if (thieu_cccd_ca_nhan) pushFlag('thieu_cccd_ca_nhan');
   if (noi_dung_loai?.includes('bo_sung_ho_so')) pushFlag('bo_sung_ho_so_can_xem');
   if (!co_ban_an && noi_dung_loai?.includes('khang_cao') && !noi_dung_loai.includes('bo_sung_ho_so')) {
     pushFlag('chua_biet_toa_nhan');
@@ -555,6 +575,7 @@ export function computeFacts(
     nguoi,
     nguoi_thieu_ten,
     thieu_cccd_ca_nhan,
+    thieu_cccd_xac_nhan,
     nguoi_dung_don_khong_doc_duoc,
     co_uy_quyen,
     nguoi_gui_la_to_chuc,
@@ -569,6 +590,13 @@ export function computeFacts(
     qua_3_nam,
     qua_5_nam,
     don_lien_quan_thu_ly_moi,
+    don_lien_quan_thu_ly_moi_cung_nguoi_cung_ban_an,
+    don_lien_quan_thu_ly_moi_cung_tai_tham,
+    don_lien_quan_thu_ly_moi_gdt_co_ket_qua,
+    don_lien_quan_thu_ly_moi_gdt_chua_ket_qua,
+    don_lien_quan_thu_ly_moi_cung_nguoi_ban_an_toan_gdt,
+    don_lien_quan_thu_ly_moi_cung_nguoi_ban_an_toan_co_ket_qua,
+    don_lien_quan_thu_ly_moi_cung_nguoi_ban_an_toan_chua_ket_qua,
     don_lien_quan_da_tra_lai,
     co_don_lien_quan_da_tra_lai,
     trung_don_da_tra_lai,

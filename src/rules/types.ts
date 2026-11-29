@@ -236,6 +236,7 @@ export type CanhBaoHoiCode =
   | 'bo_sung_ho_so_can_xem'
   | 'chua_biet_toa_nhan'
   | 'can_xem_scan'
+  | 'thieu_cccd_ca_nhan'
   | 'co_don_lien_quan_cung_nguoi_cung_ban_an';
 
 export interface Facts {
@@ -249,7 +250,10 @@ export interface Facts {
   toa_cap_tren: string | null;
   nguoi: string[];
   nguoi_thieu_ten: boolean;
+  /** Khung nhập thiếu CCCD; chỉ là thông tin, chưa xác nhận từ bản scan. */
   thieu_cccd_ca_nhan: boolean;
+  /** Chỉ true khi bước đọc scan/LLM xác nhận thiếu CCCD (T sau). */
+  thieu_cccd_xac_nhan: boolean;
   nguoi_dung_don_khong_doc_duoc: boolean;
   co_uy_quyen: boolean;
   nguoi_gui_la_to_chuc: boolean;
@@ -264,6 +268,14 @@ export interface Facts {
   qua_3_nam: boolean | null;
   qua_5_nam: boolean | null;
   don_lien_quan_thu_ly_moi: DonLienQuanThuLyMoiFact[];
+  /** Các đếm chỉ trong tập đơn thụ lý mới cùng người và cùng bản án với đơn hiện tại. */
+  don_lien_quan_thu_ly_moi_cung_nguoi_cung_ban_an: number;
+  don_lien_quan_thu_ly_moi_cung_tai_tham: number;
+  don_lien_quan_thu_ly_moi_gdt_co_ket_qua: number;
+  don_lien_quan_thu_ly_moi_gdt_chua_ket_qua: number;
+  don_lien_quan_thu_ly_moi_cung_nguoi_ban_an_toan_gdt: boolean;
+  don_lien_quan_thu_ly_moi_cung_nguoi_ban_an_toan_co_ket_qua: boolean;
+  don_lien_quan_thu_ly_moi_cung_nguoi_ban_an_toan_chua_ket_qua: boolean;
   don_lien_quan_da_tra_lai: DonLienQuanDaTraLaiFact[];
   co_don_lien_quan_da_tra_lai: boolean;
   trung_don_da_tra_lai: boolean;
@@ -347,6 +359,7 @@ export interface FactsTomTat {
   nguoi_nhan_dang: string[];
   nguoi_thieu_ten: boolean;
   thieu_cccd_ca_nhan: boolean;
+  thieu_cccd_xac_nhan: boolean;
   nguoi_dung_don_khong_doc_duoc: boolean;
   co_uy_quyen: boolean;
   nguoi_gui_la_to_chuc: boolean;
@@ -361,6 +374,10 @@ export interface FactsTomTat {
   qua_3_nam: boolean | null;
   qua_5_nam: boolean | null;
   so_don_lien_quan_thu_ly_moi: number;
+  so_don_lien_quan_thu_ly_moi_cung_nguoi_cung_ban_an: number;
+  so_don_lien_quan_thu_ly_moi_cung_tai_tham: number;
+  so_don_lien_quan_thu_ly_moi_gdt_co_ket_qua: number;
+  so_don_lien_quan_thu_ly_moi_gdt_chua_ket_qua: number;
   so_don_lien_quan_da_tra_lai?: number;
   trung_don_da_tra_lai?: boolean;
   co_don_lien_quan_cung_nguoi_cung_ban_an: boolean;

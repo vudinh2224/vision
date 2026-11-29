@@ -23,6 +23,7 @@ const INFO_ONLY_FLAGS = new Set<CanhBaoHoiCode>([
   'chua_ro_ban_scan',
   'so_tham_toa_tinh',
   'chua_biet_toa_nhan',
+  'thieu_cccd_ca_nhan',
 ]);
 
 const LEGACY_RULE_BLOCKING_FLAGS: Partial<Record<CanhBaoHoiCode, string[]>> = {
@@ -75,6 +76,7 @@ const FLAG_MESSAGES: Record<CanhBaoHoiCode, string> = {
   bo_sung_ho_so_can_xem: 'đơn gửi bổ sung hồ sơ: phải xem có bổ sung cho đơn đang yêu cầu bổ sung không.',
   chua_biet_toa_nhan: 'Chưa xác định được tòa nhận cụ thể cho đơn kháng cáo không có bản án.',
   can_xem_scan: 'Cá nhân chưa có số CCCD trong biểu mẫu và nội dung đơn rỗng — cần xem bản scan trước khi kết luận.',
+  thieu_cccd_ca_nhan: 'Khung nhập không có CCCD — cần xem bản scan.',
   co_don_lien_quan_cung_nguoi_cung_ban_an: 'Trong bảng đơn liên quan đã có đơn của cùng người đứng đơn và cùng bản án — không tự trả lại do hết thời hạn.',
 };
 
@@ -98,6 +100,7 @@ function summarizeFacts(facts: Facts): FactsTomTat {
     nguoi_nhan_dang: facts.nguoi.map((_, i) => `người #${i + 1}`),
     nguoi_thieu_ten: facts.nguoi_thieu_ten,
     thieu_cccd_ca_nhan: facts.thieu_cccd_ca_nhan,
+    thieu_cccd_xac_nhan: facts.thieu_cccd_xac_nhan,
     nguoi_dung_don_khong_doc_duoc: facts.nguoi_dung_don_khong_doc_duoc,
     co_uy_quyen: facts.co_uy_quyen,
     nguoi_gui_la_to_chuc: facts.nguoi_gui_la_to_chuc,
@@ -112,6 +115,10 @@ function summarizeFacts(facts: Facts): FactsTomTat {
     qua_3_nam: facts.qua_3_nam,
     qua_5_nam: facts.qua_5_nam,
     so_don_lien_quan_thu_ly_moi: facts.don_lien_quan_thu_ly_moi.length,
+    so_don_lien_quan_thu_ly_moi_cung_nguoi_cung_ban_an: facts.don_lien_quan_thu_ly_moi_cung_nguoi_cung_ban_an,
+    so_don_lien_quan_thu_ly_moi_cung_tai_tham: facts.don_lien_quan_thu_ly_moi_cung_tai_tham,
+    so_don_lien_quan_thu_ly_moi_gdt_co_ket_qua: facts.don_lien_quan_thu_ly_moi_gdt_co_ket_qua,
+    so_don_lien_quan_thu_ly_moi_gdt_chua_ket_qua: facts.don_lien_quan_thu_ly_moi_gdt_chua_ket_qua,
     so_don_lien_quan_da_tra_lai: facts.don_lien_quan_da_tra_lai.length,
     trung_don_da_tra_lai: facts.trung_don_da_tra_lai,
     co_don_lien_quan_cung_nguoi_cung_ban_an: facts.co_don_lien_quan_cung_nguoi_cung_ban_an,
@@ -262,7 +269,7 @@ function suggestCore(
       : [];
     return {
       huong: 'can_hoi',
-      ly_do: [...prefix, ...alwaysFlags.map((f) => FLAG_MESSAGES[f])],
+      ly_do: [...prefix, ...alwaysFlags.map((f) => FLAG_MESSAGES[f]), ...(facts.thieu_cccd_ca_nhan ? [FLAG_MESSAGES.thieu_cccd_ca_nhan] : [])],
       luat_khop,
       canh_bao_hoi: facts.canh_bao_hoi,
       facts_tom_tat,
@@ -304,6 +311,7 @@ function suggestCore(
       ly_do.push('Không có luật nào khớp với dữ kiện hiện tại.');
     }
     for (const f of activeFlags) ly_do.push(FLAG_MESSAGES[f]);
+    if (facts.thieu_cccd_ca_nhan) ly_do.push(FLAG_MESSAGES.thieu_cccd_ca_nhan);
     return {
       huong: 'can_hoi',
       ly_do,

@@ -1358,7 +1358,8 @@ for (const thuTuc of ['Chưa xác định', 'Giám đốc thẩm - Tái thẩm']
     ngayBuuDien: '2026-01-15',
   });
   const fRong = computeFacts(caNoiDungRong, params);
-  assert.equal(fRong.thieu_cccd_ca_nhan, false);
+  assert.equal(fRong.thieu_cccd_ca_nhan, true);
+  assert.equal(fRong.thieu_cccd_xac_nhan, false);
   assert.ok(fRong.canh_bao_hoi.includes('can_xem_scan'));
   const sRong = suggest(caNoiDungRong, rules, params, { baoGomLuatNhap: true });
   assert.ok(!sRong.luat_khop.includes('R07'));
@@ -1372,8 +1373,21 @@ for (const thuTuc of ['Chưa xác định', 'Giám đốc thẩm - Tái thẩm']
     ngayBanAn: '2025-10-01',
     ngayBuuDien: '2026-01-15',
   });
-  assert.equal(computeFacts(caCoTuKhoaCccd, params).thieu_cccd_ca_nhan, false);
+  assert.equal(computeFacts(caCoTuKhoaCccd, params).thieu_cccd_ca_nhan, true);
   assert.ok(!suggest(caCoTuKhoaCccd, rules, params, { baoGomLuatNhap: true }).luat_khop.includes('R07'));
+
+  // (b2) Khung nhập thiếu CCCD nhưng nội dung có chữ: không còn gợi ý R07; cờ chỉ là thông tin trong lý do hỏi.
+  const caThieuCccdCoNoiDung = makeCa({
+    nguoi: [makeNguoi('Nguyễn Văn A', { coCccd: false })],
+    noiDungText: 'Đề nghị xem xét bản án phúc thẩm.',
+    ngayBanAn: '2025-10-01',
+    ngayBuuDien: '2026-01-15',
+    lienQuanDon: [makeRelatedDon({ nguoi: 'Người Khác', thuTuc: 'Giám đốc thẩm' })],
+  });
+  const sThieuCccd = suggest(caThieuCccdCoNoiDung, rules, params, { baoGomLuatNhap: true });
+  assert.equal(sThieuCccd.huong, 'can_hoi');
+  assert.ok(!sThieuCccd.luat_khop.includes('R07'));
+  assert.ok(sThieuCccd.ly_do.some((x) => x.includes('Khung nhập không có CCCD — cần xem bản scan.')));
 
   // (c) Ca có cờ co_don_lien_quan_cung_nguoi_cung_ban_an + đủ điều kiện R04 -> vẫn khớp R04
   const caCungBanAnR04 = makeCa({
@@ -1439,6 +1453,42 @@ for (const thuTuc of ['Chưa xác định', 'Giám đốc thẩm - Tái thẩm']
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });
   }
+}
+
+// T-20: R03b/R03c — Tái thẩm sau Giám đốc thẩm cùng người/cùng bản án.
+{
+  const base = { thuTuc: 'Tái thẩm', ngayBanAn: '2015-01-10', ngayBuuDien: '2026-06-01', nguoi: ['Nguyễn Văn A'] };
+  const caGdtCoKq = makeCa({ ...base, lienQuanDon: [makeRelatedDon({ thuTuc: 'Giám đốc thẩm', ketQua: 'Quyết định kháng nghị' })] });
+  const fCoKq = computeFacts(caGdtCoKq, params);
+  assert.equal(fCoKq.don_lien_quan_thu_ly_moi_gdt_co_ket_qua, 1);
+  const sCoKq = suggest(caGdtCoKq, rules, params, { baoGomLuatNhap: true });
+  assert.equal(sCoKq.huong, 'thu_ly_moi');
+  assert.deepEqual(sCoKq.luat_khop, ['R03b']);
+
+  const caGdtChuaKq = makeCa({ ...base, lienQuanDon: [makeRelatedDon({ thuTuc: 'Giám đốc thẩm', ketQua: null })] });
+  const sChuaKq = suggest(caGdtChuaKq, rules, params, { baoGomLuatNhap: true });
+  assert.equal(sChuaKq.huong, 'thu_ly_moi');
+  assert.equal(sChuaKq.chi_tiet, 'trung_tham_phan');
+  assert.deepEqual(sChuaKq.luat_khop, ['R03c']);
+
+  const caLanLon = makeCa({ ...base, lienQuanDon: [
+    makeRelatedDon({ rowKey: 'gdt-co-kq', thuTuc: 'Giám đốc thẩm', ketQua: 'Quyết định kháng nghị' }),
+    makeRelatedDon({ rowKey: 'gdt-chua-kq', thuTuc: 'Giám đốc thẩm', ketQua: null }),
+  ] });
+  assert.equal(suggest(caLanLon, rules, params, { baoGomLuatNhap: true }).huong, 'can_hoi');
+
+  const caDaCoTaiTham = makeCa({ ...base, lienQuanDon: [makeRelatedDon({ thuTuc: 'Tái thẩm', ketQua: null })] });
+  const sDaCoTaiTham = suggest(caDaCoTaiTham, rules, params, { baoGomLuatNhap: true });
+  assert.deepEqual(sDaCoTaiTham.luat_khop, ['R01']);
+  assert.ok(!sDaCoTaiTham.luat_khop.includes('R03b'));
+
+  const caThuTucChuaXacDinh = makeCa({ ...base, lienQuanDon: [makeRelatedDon({ thuTuc: 'Chưa xác định', ketQua: null })] });
+  assert.equal(suggest(caThuTucChuaXacDinh, rules, params, { baoGomLuatNhap: true }).huong, 'can_hoi');
+
+  const tThuLyMoiTrung = thucTe(makeCa({
+    xuLy: { noiChuyenDen: 'Nội bộ', trangThaiDon: 'Đơn đủ điều kiện', trangThaiThuLyDon: 'Thụ lý mới trùng thẩm phán' },
+  }));
+  assert.equal(tThuLyMoiTrung.nhan, 'thu_ly_moi');
 }
 
 console.log(`[UNIT] rules (${phien_ban_luat}): tất cả ca kiểm thử bộ luật & backtest đạt.`);

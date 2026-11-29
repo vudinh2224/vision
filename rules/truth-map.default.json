@@ -112,7 +112,7 @@
     "valuesFold": ["noi bo"],
     "trangThaiKhongDuDieuKienFold": ["don khong du dieu kien", "don chua du dieu kien"],
     "trangThaiDuDieuKienFold": ["don du dieu kien"],
-    "trangThaiThuLyMoiFold": ["thu ly moi"],
+    "trangThaiThuLyMoiFold": ["thu ly moi", "thu ly moi trung tham phan"],
     "trangThaiDaThuLyFold": ["da thu ly"],
     "trangThaiThuLyDonTrungCoKetQuaFold": ["don khieu nai khi co tld"],
     "trangThaiChuaChotFold": ["cho duyet thu ly"]

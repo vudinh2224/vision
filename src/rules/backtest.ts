@@ -43,6 +43,7 @@ export interface BacktestCaseResult {
   coBanScan: boolean | null;
   canh_bao_du_lieu: string[];
   canh_bao_doc: string[];
+  don_lien_quan_soi: Array<{ tag: string | null; thu_tuc: string | null; co_ket_qua_giai_quyet: boolean }>;
 }
 
 export interface RuleAccuracyStat {
@@ -203,6 +204,15 @@ function formatCaseLine(c: BacktestCaseResult): string[] {
   return lines;
 }
 
+function formatRelatedForMissedCase(c: BacktestCaseResult): string[] {
+  if (!c.don_lien_quan_soi.length) return ['    - Đơn liên quan (soi): (không có)'];
+  return [
+    '    - Đơn liên quan (soi, không gồm tên):',
+    ...c.don_lien_quan_soi.map((d, i) =>
+      `      + #${i + 1}: tag=${d.tag ?? '(trống)'} | thủ tục=${d.thu_tuc ?? '(trống)'} | KQ GQ=${d.co_ket_qua_giai_quyet ? 'có' : 'không'}`),
+  ];
+}
+
 /** Tạo nội dung báo cáo văn bản thuần bằng tiếng Việt (tuyệt đối không chứa họ tên/địa chỉ/nội dung đơn). */
 export function renderBaoCao(report: BacktestReport, rules: Rule[]): string {
   const s = report.tom_tat;
@@ -319,7 +329,7 @@ export function renderBaoCao(report: BacktestReport, rules: Rule[]): string {
     ...(lechCases.length ? lechCases.flatMap(formatCaseLine) : ['  (Không có ca lệch)']),
     '',
     `4. DANH SÁCH CA BỎ SÓT — ENGINE NÓI CẦN HỎI (${boSotCases.length})`,
-    ...(boSotCases.length ? boSotCases.flatMap(formatCaseLine) : ['  (Không có ca bỏ sót)']),
+    ...(boSotCases.length ? boSotCases.flatMap((c) => [...formatCaseLine(c), ...formatRelatedForMissedCase(c)]) : ['  (Không có ca bỏ sót)']),
     '',
     `4b. CỜ CHẶN NHIỀU NHẤT TRONG CÁC CA BỎ SÓT`,
     ...(() => {
@@ -573,6 +583,11 @@ export function runBacktest(opts: {
 
       const { nguoi_can_nhap, ...restSuggestion } = s;
       const rawReadWarns = [...new Set([...(record.canhBao ?? []), ...(don?.canhBao ?? [])].filter(Boolean))];
+      const donLienQuanSoi = (record.lienQuan?.don ?? []).map((d) => ({
+        tag: d?.tag?.trim() || null,
+        thu_tuc: d?.thuTucGiaiQuyet?.trim() || null,
+        co_ket_qua_giai_quyet: Boolean(d?.ketQuaGiaiQuyetTomTat?.trim()),
+      }));
 
       caResults.push({
         file: labelFile,
@@ -594,6 +609,7 @@ export function runBacktest(opts: {
         coBanScan,
         canh_bao_du_lieu: facts.canh_bao_du_lieu,
         canh_bao_doc: rawReadWarns,
+        don_lien_quan_soi: donLienQuanSoi,
       });
     }
   }
