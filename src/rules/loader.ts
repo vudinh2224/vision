@@ -392,6 +392,7 @@ export function loadTruthMap(opts: RulesLoadOptions = {}): TruthMapConfig {
       trangThaiThuLyMoiFold: u.noiBo?.trangThaiThuLyMoiFold ?? base.noiBo.trangThaiThuLyMoiFold,
       trangThaiDaThuLyFold: u.noiBo?.trangThaiDaThuLyFold ?? base.noiBo.trangThaiDaThuLyFold,
       trangThaiThuLyDonTrungCoKetQuaFold: u.noiBo?.trangThaiThuLyDonTrungCoKetQuaFold ?? base.noiBo.trangThaiThuLyDonTrungCoKetQuaFold,
+      trangThaiChuaChotFold: u.noiBo?.trangThaiChuaChotFold ?? base.noiBo.trangThaiChuaChotFold,
     },
   };
 }

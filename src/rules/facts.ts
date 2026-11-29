@@ -238,7 +238,7 @@ export function computeFacts(
   const nguoiSeen = new Set<string>();
   const dsNguoi = Array.isArray(don?.nguoiDungDon) ? don!.nguoiDungDon! : [];
   let nguoi_thieu_ten = dsNguoi.length === 0;
-  let thieu_cccd_ca_nhan = false;
+  let rawThieuCccd = false;
   let co_uy_quyen = false;
   let nguoi_gui_la_to_chuc = false;
 
@@ -268,7 +268,7 @@ export function computeFacts(
       if (isOrgLabel || hasOrgField) {
         nguoi_gui_la_to_chuc = true;
       } else if (loaiDoiTuongFold === 'ca nhan' && p?.coCccd === false) {
-        thieu_cccd_ca_nhan = true;
+        rawThieuCccd = true;
       }
     }
   }
@@ -301,6 +301,11 @@ export function computeFacts(
     noi_dung_loai = matchedTypes;
     noi_dung_gui_vks = matchedTypes.includes('de_nghi_vks');
   }
+
+  // R07 (siết T-19): chỉ kết luận thiếu CCCD cá nhân khi có scan (hoặc chưa rõ), nội dung có chữ VÀ không có từ khóa CCCD/căn cước.
+  const hasCccdKeywordInText = noiDungText !== null && /\bcccd\b|can cuoc/.test(fold(noiDungText));
+  const thieu_cccd_ca_nhan = Boolean(rawThieuCccd && co_ban_scan !== false && hasNoiDungText && !hasCccdKeywordInText);
+  const can_xem_scan = Boolean(rawThieuCccd && co_ban_scan !== false && !hasNoiDungText);
 
   // Mốc ngày hiệu lực & ngày gửi
   const ngay_hieu_luc = cap_xet_xu === 'phuc_tham' ? normalizeIso(ba?.ngayBanAnQd?.iso) : null;
@@ -530,6 +535,7 @@ export function computeFacts(
   if (co_uy_quyen) pushFlag('co_uy_quyen');
   if (nguoi_dung_don_khong_doc_duoc) pushFlag('nguoi_dung_don_khong_doc_duoc');
   if (noi_dung_loai === null) pushFlag('noi_dung_chua_co_text');
+  if (can_xem_scan) pushFlag('can_xem_scan');
   if (noi_dung_loai?.includes('bo_sung_ho_so')) pushFlag('bo_sung_ho_so_can_xem');
   if (!co_ban_an && noi_dung_loai?.includes('khang_cao') && !noi_dung_loai.includes('bo_sung_ho_so')) {
     pushFlag('chua_biet_toa_nhan');

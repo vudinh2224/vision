@@ -1,6 +1,6 @@
 {
   "id": "m2a-tong-so",
-  "version": 2,
+  "version": 3,
   "name": "M2a · Lấy ca từ TỔNG SỐ (bỏ Chờ xử lý, bỏ qua đơn đã lấy)",
   "description": "Tab Tổng số: đặt 500 dòng/trang, lấy tối đa 50 đơn mới nhất chưa có trong sổ ca (bỏ qua Chờ xử lý và trạng thái rỗng), đọc trang Chi tiết (chỉ đọc), lưu cục bộ vào data/cases.",
   "steps": [
@@ -65,7 +65,8 @@
         "stopAfterKept": 60,
         "boQuaDaLay": true,
         "boQuaTrangThai": ["Chờ xử lý"],
-        "boQuaTrangThaiRong": true
+        "boQuaTrangThaiRong": true,
+        "maDonToiThieuChuSo": 5
       }
     },
     {
@@ -113,7 +114,8 @@
       "label": "Lưu hồ sơ cục bộ",
       "params": {
         "soCa": true,
-        "chiLuuCoScan": false
+        "chiLuuCoScan": false,
+        "tab": "tong-so"
       }
     },
     {

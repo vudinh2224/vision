@@ -42,6 +42,7 @@ const FLAG_SHORT_LABELS: Record<CanhBaoHoiCode, string> = {
   bo_sung_ho_so_can_xem: 'bổ sung hồ sơ cần xem',
   chua_biet_toa_nhan: 'chưa biết tòa nhận',
   co_don_lien_quan_cung_nguoi_cung_ban_an: 'có đơn liên quan cùng người cùng bản án',
+  can_xem_scan: 'cần xem bản scan trước khi kết luận',
 };
 
 interface RuntimeSuggestionEntry {

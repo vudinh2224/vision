@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import type { Locator, Page } from 'playwright';
 import { SessionExpiredError, WorkError, type RunContext } from '../engine/types';
 import type { NoticeClass } from '../watch/catalog';
@@ -204,4 +206,29 @@ export async function rowKeys(ctx: RunContext): Promise<string[]> {
   return sc.locator('tr.ant-table-row[data-row-key]').evaluateAll((els) =>
     els.map((e) => e.getAttribute('data-row-key') ?? ''),
   );
+}
+
+/** Ghi bổ sung danh sách urlDonId vào file danh mục cục bộ (vd cases-he-cu.json, cases-khong-xem-duoc.json). */
+export function recordCaseUuids(filePath: string, uuids: string[], nowIso = new Date().toISOString()): void {
+  const clean = uuids.map((u) => u.trim()).filter(Boolean);
+  if (clean.length === 0) return;
+  let list: Array<{ urlDonId: string; lanDau: string; soLan: number }> = [];
+  try {
+    if (fs.existsSync(filePath)) {
+      const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+      if (Array.isArray(parsed)) list = parsed;
+    }
+  } catch { /* bỏ qua file hỏng */ }
+  const byId = new Map<string, number>(list.map((x, idx) => [String(x?.urlDonId ?? ''), idx]));
+  for (const id of clean) {
+    const idx = byId.get(id);
+    if (idx !== undefined) {
+      list[idx] = { ...list[idx], soLan: (Number(list[idx].soLan) || 1) + 1 };
+    } else {
+      byId.set(id, list.length);
+      list.push({ urlDonId: id, lanDau: nowIso, soLan: 1 });
+    }
+  }
+  fs.mkdirSync(path.dirname(filePath), { recursive: true });
+  fs.writeFileSync(filePath, JSON.stringify(list, null, 2));
 }

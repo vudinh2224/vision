@@ -159,6 +159,7 @@
         { "path": "ket_qua_vks_dang_giai_quyet", "op": "eq", "value": false }
       ]
     },
+    "chan_boi": [],
     "bangChung": [],
     "trang_thai": "nhap"
   },

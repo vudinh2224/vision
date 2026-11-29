@@ -1,9 +1,8 @@
-import fs from 'node:fs';
 import path from 'node:path';
 import { dirs } from '../paths';
 import { CancelledError, SessionExpiredError, WorkError, type StepFn } from '../engine/types';
 import { formatDonLabel } from '../util/don-label';
-import { assertNotices, assertSession, pollUntil, scope } from './util';
+import { assertNotices, assertSession, pollUntil, recordCaseUuids, scope } from './util';
 import { safeClick } from './guard';
 import { open_menu, select_tab } from './navigation';
 import { dismissKnownModals } from '../watch/modals';
@@ -18,23 +17,7 @@ const pageNumber = async (ctx: Parameters<StepFn>[0]) => Number(await (await sco
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 function recordUnviewableDon(urlDonId: string): void {
-  const filePath = path.join(dirs.data, 'cases-khong-xem-duoc.json');
-  let list: Array<{ urlDonId: string; lanDau: string; soLan: number }> = [];
-  try {
-    if (fs.existsSync(filePath)) {
-      const parsed = JSON.parse(fs.readFileSync(filePath, 'utf8'));
-      if (Array.isArray(parsed)) list = parsed;
-    }
-  } catch { /* bỏ qua file hỏng */ }
-  const now = new Date().toISOString();
-  const idx = list.findIndex((x) => x.urlDonId === urlDonId);
-  if (idx >= 0) {
-    list[idx] = { ...list[idx], soLan: (Number(list[idx].soLan) || 1) + 1 };
-  } else {
-    list.push({ urlDonId, lanDau: now, soLan: 1 });
-  }
-  fs.mkdirSync(dirs.data, { recursive: true });
-  fs.writeFileSync(filePath, JSON.stringify(list, null, 2));
+  recordCaseUuids(path.join(dirs.data, 'cases-khong-xem-duoc.json'), [urlDonId]);
 }
 
 async function waitEditForm(ctx: Parameters<StepFn>[0], pageKind: 'them-moi' | 'chi-tiet', wanted: string, view: boolean): Promise<void> {
@@ -88,26 +71,33 @@ export const open_don: StepFn = async (ctx, params) => {
     ctx.log.info('Đang ở trang đơn khác; quay về danh sách trước khi mở đơn mới.');
     await back_to_list(ctx, {}, { id: 'open_don_back', action: 'back_to_list' });
   }
+  const rowMeta = rows.find((x: any) => x.rowKey === wanted);
+  const activeFromDom = await (async () => {
+    try {
+      const p = new URL(ctx.page.url()).pathname;
+      if (p.endsWith('/quan-ly-don/danh-sach-don')) {
+        return await (await scope(ctx)).locator('.ant-tabs-tab-active').getAttribute('data-node-key').catch(() => null);
+      }
+    } catch { /* bỏ qua lỗi đọc URL */ }
+    return null;
+  })();
+  const currentTab: string | null =
+    (params.tab ? String(params.tab).trim() : '') ||
+    (ctx.vars.item?.tab ? String(ctx.vars.item.tab).trim() : '') ||
+    (ctx.vars.activeTab ? String(ctx.vars.activeTab).trim() : '') ||
+    activeFromDom ||
+    null;
+  const itemIdx = params.index ?? rows.findIndex((x: any) => x.rowKey === wanted);
+  const itemLabel = formatDonLabel(rowMeta?.soHieu ?? ctx.vars.item?.soHieu, wanted);
+
   // Được thử lại khi đang ở đúng trang sửa của đơn này (vd trang tải lỗi tạm thời): tải lại trang, không tìm lại hàng trong danh sách.
   if (new URL(ctx.page.url()).pathname.endsWith(`/qla/quan-ly-don/${pageKind}/${wanted}`)) {
     ctx.log.info('Đang ở trang sửa của đơn này; tải lại trang để mở lại.');
+    ctx.vars.openedDon = { rowKey: wanted, maDon: rowMeta?.maDon ?? ctx.vars.item?.maDon ?? null, tab: currentTab ?? ctx.vars.openedDon?.tab ?? null, index: itemIdx, viaUrl: view };
     await ctx.page.reload({ waitUntil: 'domcontentloaded' });
     await waitEditForm(ctx, pageKind, wanted, view);
     return { message: `Đã mở đơn ${wanted}.` };
   }
-  const rowMeta = rows.find((x: any) => x.rowKey === wanted);
-  const currentTab = await (async () => {
-    try {
-      const p = new URL(ctx.page.url()).pathname;
-      if (p.endsWith('/quan-ly-don/danh-sach-don')) {
-        const active = await (await scope(ctx)).locator('.ant-tabs-tab-active').getAttribute('data-node-key').catch(() => null);
-        if (active) return active;
-      }
-    } catch { /* bỏ qua lỗi đọc URL */ }
-    return String(ctx.vars.item?.tab ?? ctx.vars.activeTab ?? 'cho-xu-ly');
-  })();
-  const itemIdx = params.index ?? rows.findIndex((x: any) => x.rowKey === wanted);
-  const itemLabel = formatDonLabel(rowMeta?.soHieu ?? ctx.vars.item?.soHieu, wanted);
 
   if (view && !params.forceMenu && UUID_RE.test(wanted)) {
     ctx.vars.openedDon = { rowKey: wanted, maDon: rowMeta?.maDon ?? ctx.vars.item?.maDon ?? null, tab: currentTab, index: itemIdx, viaUrl: true };
@@ -131,7 +121,7 @@ export const open_don: StepFn = async (ctx, params) => {
       })();
       if (!onListNow) {
         await open_menu(ctx, { route: 'quan-ly-don/danh-sach-don', path: ['Đơn - HCTP', 'Tiếp nhận & thụ lý', 'Quản lý đơn', 'Đơn đề nghị GĐT/TT'], wait: 'none' }, { id: 'open_don_fallback_menu', action: 'open_menu' });
-        await select_tab(ctx, { tab: currentTab }, { id: 'open_don_fallback_tab', action: 'select_tab' });
+        if (currentTab) await select_tab(ctx, { tab: currentTab }, { id: 'open_don_fallback_tab', action: 'select_tab' });
       }
     }
   }
@@ -213,7 +203,7 @@ export const open_don_url: StepFn = async (ctx, params) => {
   ctx.vars.openedDon = {
     rowKey: wanted,
     maDon: ctx.vars.item?.maDon ?? null,
-    tab: ctx.vars.item?.tab ?? null,
+    tab: (params.tab ? String(params.tab).trim() : '') || ctx.vars.item?.tab || ctx.vars.activeTab || null,
     viaUrl: true,
   };
   const base = ctx.appBase.endsWith('/') ? ctx.appBase : `${ctx.appBase}/`;
@@ -228,7 +218,9 @@ export const back_to_list: StepFn = async (ctx) => {
   await clearModals(ctx, 'Xuất hiện hộp thoại xác nhận khi rời trang.');
   const arrived = async () => {
     await assertSession(ctx); const sc = await scope(ctx);
-    const onTab = new URL(ctx.page.url()).pathname.endsWith('/quan-ly-don/danh-sach-don') && (await sc.locator(`.ant-tabs-tab-active[data-node-key="${opened.tab}"]`).count()) > 0;
+    const onList = new URL(ctx.page.url()).pathname.endsWith('/quan-ly-don/danh-sach-don');
+    if (!onList) return false;
+    const onTab = !opened.tab || (await sc.locator(`.ant-tabs-tab-active[data-node-key="${opened.tab}"]`).count()) > 0;
     if (!onTab) return false;
     if (opened.viaUrl) {
       const spinning = await sc.locator('.ant-spin-spinning:visible').count();
@@ -262,7 +254,7 @@ export const back_to_list: StepFn = async (ctx) => {
     ctx.log.warn('Quay lại danh sách: lịch sử không thành công, mở lại danh sách.', undefined, 'work');
     await open_menu(ctx, { route: 'quan-ly-don/danh-sach-don', path: ['Đơn - HCTP', 'Tiếp nhận & thụ lý', 'Quản lý đơn', 'Đơn đề nghị GĐT/TT'], wait: 'none' }, { id: 'back_open_menu', action: 'open_menu' });
   }
-  await select_tab(ctx, { tab: opened.tab }, { id: 'back_select_tab', action: 'select_tab' });
+  if (opened.tab) await select_tab(ctx, { tab: opened.tab }, { id: 'back_select_tab', action: 'select_tab' });
   if (!opened.viaUrl) {
     for (let p = 1; p < Number(opened.page ?? 1); p++) { const next = (await scope(ctx)).locator('li.ant-pagination-next:not(.ant-pagination-disabled) button').first(); if (!(await next.count())) break; await safeClick(ctx, next, { allow: ['.ant-pagination-next'] }); }
   }

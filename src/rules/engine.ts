@@ -28,6 +28,7 @@ const INFO_ONLY_FLAGS = new Set<CanhBaoHoiCode>([
 const LEGACY_RULE_BLOCKING_FLAGS: Partial<Record<CanhBaoHoiCode, string[]>> = {
   co_uy_quyen: ['R04', 'R05', 'R06', 'R06b', 'R07'],
   nguoi_dung_don_khong_doc_duoc: ['R04', 'R05', 'R06', 'R06b', 'R07'],
+  can_xem_scan: ['R04', 'R05', 'R06', 'R06b', 'R07'],
 };
 
 const FLAG_AFFECTED_PATHS: Partial<Record<CanhBaoHoiCode, string[]>> = {
@@ -73,6 +74,7 @@ const FLAG_MESSAGES: Record<CanhBaoHoiCode, string> = {
   so_tham_toa_tinh: 'Bản án sơ thẩm của chính tòa tỉnh/thành phố trực thuộc TW (thuộc thẩm quyền TANDTC).',
   bo_sung_ho_so_can_xem: 'đơn gửi bổ sung hồ sơ: phải xem có bổ sung cho đơn đang yêu cầu bổ sung không.',
   chua_biet_toa_nhan: 'Chưa xác định được tòa nhận cụ thể cho đơn kháng cáo không có bản án.',
+  can_xem_scan: 'Cá nhân chưa có số CCCD trong biểu mẫu và nội dung đơn rỗng — cần xem bản scan trước khi kết luận.',
   co_don_lien_quan_cung_nguoi_cung_ban_an: 'Trong bảng đơn liên quan đã có đơn của cùng người đứng đơn và cùng bản án — không tự trả lại do hết thời hạn.',
 };
 

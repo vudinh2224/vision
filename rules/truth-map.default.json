@@ -54,6 +54,18 @@
       "nhan": "thu_ly_moi"
     },
     {
+      "id": "tom_tat_noi_bo_cho_duyet_thu_ly",
+      "prefixFold": "noi bo · don du dieu kien · cho duyet thu ly",
+      "nhan": "chua_xu_ly",
+      "lyDo": "Chờ duyệt thụ lý (chưa cấp số, chờ Trưởng/Phó phòng duyệt; loại trừ tạm vì kết quả chưa chốt)."
+    },
+    {
+      "id": "tom_tat_cho_duyet_thu_ly",
+      "prefixFold": "cho duyet thu ly",
+      "nhan": "chua_xu_ly",
+      "lyDo": "Chờ duyệt thụ lý (chưa cấp số, chờ Trưởng/Phó phòng duyệt; loại trừ tạm vì kết quả chưa chốt)."
+    },
+    {
       "id": "tom_tat_chua_chon_ket_qua",
       "prefixFold": "chua chon ket qua",
       "nhan": "chua_xu_ly"
@@ -102,6 +114,7 @@
     "trangThaiDuDieuKienFold": ["don du dieu kien"],
     "trangThaiThuLyMoiFold": ["thu ly moi"],
     "trangThaiDaThuLyFold": ["da thu ly"],
-    "trangThaiThuLyDonTrungCoKetQuaFold": ["don khieu nai khi co tld"]
+    "trangThaiThuLyDonTrungCoKetQuaFold": ["don khieu nai khi co tld"],
+    "trangThaiChuaChotFold": ["cho duyet thu ly"]
   }
 }

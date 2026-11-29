@@ -1048,6 +1048,39 @@ if (include('m2a_flow')) {
     ok('m2a_flow e4: tắt readOnlyGuard → m2a-lam-moi-ca từ chối chạy');
     resetCases();
   }
+  // f. m2a-tong-so: đặt 500 dòng/trang, bỏ Chờ xử lý, bỏ mã đơn ngắn (<5 ký tự) vào cases-he-cu.json, lưu soCa.tab = 'tong-so'
+  {
+    const { dirs } = await import('../src/paths');
+    const { seedFlows } = await import('../src/flows');
+    seedFlows();
+    fs.rmSync(dirs.cases, { recursive: true, force: true });
+    fs.mkdirSync(dirs.cases, { recursive: true });
+    const heCuFile = path.join(dirs.data, 'cases-he-cu.json');
+    fs.rmSync(heCuFile, { force: true });
+    await resetMockEdit();
+    await ctl('__clicks_reset');
+    const m = mark();
+    const st = await runFlow('m2a-tong-so');
+    assert.equal(st.last?.status, 'ok', JSON.stringify(st.last));
+    const logText = since(m).map((e) => e.msg).join('\n');
+    assert.ok(/Đã đặt 500 dòng\/trang/.test(logText), 'phải đổi số dòng/trang lên 500');
+    assert.ok(/Bỏ qua \d+ đơn hệ cũ \(mã đơn ngắn\) ngay ở danh sách/.test(logText), 'phải ghi log bỏ qua đơn hệ cũ');
+    assert.ok(fs.existsSync(heCuFile), 'phải ghi uuid đơn mã ngắn vào cases-he-cu.json');
+    const heCuList = JSON.parse(fs.readFileSync(heCuFile, 'utf8'));
+    assert.ok(Array.isArray(heCuList) && heCuList.length >= 1, 'cases-he-cu.json có ít nhất 1 đơn mã ngắn');
+    const saved = fs.readdirSync(dirs.cases).filter((f) => f.endsWith('.json'));
+    assert.ok(saved.length >= 8, `phải lưu các đơn hợp lệ từ tong-so (đã lưu ${saved.length})`);
+    for (const f of saved) {
+      const c = JSON.parse(fs.readFileSync(path.join(dirs.cases, f), 'utf8'));
+      assert.equal(c.soCa?.tab, 'tong-so', `soCa.tab phải là tong-so (${f})`);
+      assert.ok((c.don?.tieuDe?.maDon ?? '').length >= 5, `không được mở/lưu đơn mã ngắn (${f})`);
+    }
+    assert.equal((await clicksNow()).filter((x) => /Chọn làm đơn trùng|Hủy trùng|Lấy thông tin|Chuyển cho|Lưu/.test(x.text + x.aria)).length, 0, 'không click nút ghi/thao tác');
+    fs.rmSync(heCuFile, { force: true });
+    fs.rmSync(dirs.cases, { recursive: true, force: true });
+    fs.mkdirSync(dirs.cases, { recursive: true });
+    ok('m2a_flow f: m2a-tong-so đặt 500 dòng/trang, bỏ Chờ xử lý & mã ngắn (<5), lưu soCa.tab=tong-so');
+  }
 }
 
 if (include('m2b')) {

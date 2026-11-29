@@ -59,6 +59,7 @@ export const select_tab: StepFn = async (ctx, params) => {
       await ctx.sleep(300); // cho ứng dụng kịp bắt đầu tải
     }
     msgs.push(active ? `Tab "${tab || tabLabel}" đã được chọn sẵn.` : `Đã chọn tab "${tab || tabLabel}".`);
+    if (tab) ctx.vars.activeTab = tab;
   }
 
   if (filter) {

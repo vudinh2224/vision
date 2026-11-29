@@ -235,6 +235,7 @@ export type CanhBaoHoiCode =
   | 'so_tham_toa_tinh'
   | 'bo_sung_ho_so_can_xem'
   | 'chua_biet_toa_nhan'
+  | 'can_xem_scan'
   | 'co_don_lien_quan_cung_nguoi_cung_ban_an';
 
 export interface Facts {
@@ -481,6 +482,7 @@ export interface TruthMapConfig {
     trangThaiThuLyMoiFold: string[];
     trangThaiDaThuLyFold: string[];
     trangThaiThuLyDonTrungCoKetQuaFold: string[];
+    trangThaiChuaChotFold?: string[];
   };
 }
 

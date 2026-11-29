@@ -4,6 +4,7 @@ import { dirs } from '../paths';
 import { WorkError, type StepFn } from '../engine/types';
 import { donLabel } from '../util/don-label';
 import { PHIEN_BAN_BO_DOC } from './don_read';
+import { recordCaseUuids } from './util';
 
 const safeUrl = (u: string) => { try { const x = new URL(u); return x.origin + x.pathname; } catch { return ''; } };
 
@@ -87,19 +88,7 @@ export const luu_ho_so: StepFn = async (ctx, params) => {
   // Sổ ca: bản lưu chung theo mã đơn (data/cases/<uuid>.json) để lần sau bỏ qua đơn đã lấy; dùng để học quy tắc.
   if (params.soCa) {
     if (params.chiLuuCoScan && don.banScan?.coKhungXem === false) {
-      const heCuFile = path.join(dirs.data, 'cases-he-cu.json');
-      let list: Array<{ urlDonId: string; lanDau: string; soLan: number }> = [];
-      try {
-        if (fs.existsSync(heCuFile)) {
-          const parsed = JSON.parse(fs.readFileSync(heCuFile, 'utf8'));
-          if (Array.isArray(parsed)) list = parsed;
-        }
-      } catch { /* bỏ qua file hỏng */ }
-      const idx = list.findIndex((x) => x.urlDonId === don.urlDonId);
-      if (idx >= 0) list[idx] = { ...list[idx], soLan: (Number(list[idx].soLan) || 1) + 1 };
-      else list.push({ urlDonId: don.urlDonId, lanDau: record.meta.docLuc, soLan: 1 });
-      fs.mkdirSync(dirs.data, { recursive: true });
-      fs.writeFileSync(heCuFile, JSON.stringify(list, null, 2));
+      recordCaseUuids(path.join(dirs.data, 'cases-he-cu.json'), [don.urlDonId], record.meta.docLuc);
     } else {
       const casesDir = path.resolve(String(params.thuMuc ?? ctx.vars.item?.thuMuc ?? ctx.vars.casesDir ?? dirs.cases));
     fs.mkdirSync(casesDir, { recursive: true });
@@ -135,7 +124,15 @@ export const luu_ho_so: StepFn = async (ctx, params) => {
     const layLanDau = typeof prevSoCa?.layLanDau === 'string' && prevSoCa.layLanDau
       ? prevSoCa.layLanDau
       : (prevDocLuc ?? nowIso);
-    const tab = ctx.vars.openedDon?.tab ?? (prevSoCa?.tab as string | null | undefined) ?? null;
+    const nonEmptyStr = (v: unknown): string | null => {
+      const s = typeof v === 'string' ? v.trim() : '';
+      return s || null;
+    };
+    const tab =
+      nonEmptyStr(ctx.vars.openedDon?.tab) ??
+      nonEmptyStr(params.tab) ??
+      nonEmptyStr(prevSoCa?.tab) ??
+      null;
     const rowsList = Array.isArray(ctx.vars.rows) ? ctx.vars.rows : [];
     const rowMeta = rowsList.find((x: any) => x.rowKey === don.urlDonId) ?? ctx.vars.item;
     const nguoiXuLyDanhSach = rowMeta?.nguoiXuLy ?? (prevSoCa?.nguoiXuLyDanhSach as string | null | undefined) ?? null;

@@ -1347,4 +1347,98 @@ for (const thuTuc of ['Chưa xác định', 'Giám đốc thẩm - Tái thẩm']
   assert.equal(khopTrangThai('   ', ['Chờ xử lý'], true), true);
 }
 
+// T-19: Siết R07 (cần scan + nội dung có chữ + không có từ khóa CCCD/căn cước), cờ cùng người/bản án + R04, Chờ duyệt thụ lý, và báo cáo backtest
+{
+  // (a) Ca thụ lý mới có coCccd=false nhưng nội dung rỗng -> KHÔNG khớp R07, bật cờ can_xem_scan và hỏi
+  const caNoiDungRong = makeCa({
+    banScan: { coKhungXem: true, soPhanTu: 1 },
+    nguoi: [makeNguoi('Nguyễn Văn A', { coCccd: false })],
+    noiDungText: '',
+    ngayBanAn: '2025-10-01',
+    ngayBuuDien: '2026-01-15',
+  });
+  const fRong = computeFacts(caNoiDungRong, params);
+  assert.equal(fRong.thieu_cccd_ca_nhan, false);
+  assert.ok(fRong.canh_bao_hoi.includes('can_xem_scan'));
+  const sRong = suggest(caNoiDungRong, rules, params, { baoGomLuatNhap: true });
+  assert.ok(!sRong.luat_khop.includes('R07'));
+  assert.equal(sRong.huong, 'can_hoi');
+
+  // (b) Ca có coCccd=false nhưng nội dung có nhắc CCCD / căn cước -> KHÔNG khớp R07
+  const caCoTuKhoaCccd = makeCa({
+    banScan: { coKhungXem: true, soPhanTu: 1 },
+    nguoi: [makeNguoi('Nguyễn Văn A', { coCccd: false })],
+    noiDungText: 'Đơn đề nghị kèm bản sao căn cước công dân.',
+    ngayBanAn: '2025-10-01',
+    ngayBuuDien: '2026-01-15',
+  });
+  assert.equal(computeFacts(caCoTuKhoaCccd, params).thieu_cccd_ca_nhan, false);
+  assert.ok(!suggest(caCoTuKhoaCccd, rules, params, { baoGomLuatNhap: true }).luat_khop.includes('R07'));
+
+  // (c) Ca có cờ co_don_lien_quan_cung_nguoi_cung_ban_an + đủ điều kiện R04 -> vẫn khớp R04
+  const caCungBanAnR04 = makeCa({
+    banScan: { coKhungXem: true, soPhanTu: 1 },
+    ngayBanAn: '2025-10-01',
+    ngayBuuDien: '2026-01-15',
+    lienQuanDon: [{
+      rowKey: 'rel-luu-td',
+      soHieu: '09D00088',
+      nguoiDungDon: { goc: 'Nguyễn Văn A', hoTenChuanHoa: 'nguyễn văn a', khoaSoSanh: 'nguyễn văn a' },
+      ngayNhan: { iso: '2025-11-01', raw: '' },
+      thuTucGiaiQuyet: 'Giám đốc thẩm',
+      tag: 'Lưu theo dõi',
+      ketQuaGiaiQuyetTomTat: null,
+      baQd: { so: '10/2025/DS-PT', ngay: { iso: '2025-10-01', raw: '' } },
+    }],
+  });
+  const sCungR04 = suggest(caCungBanAnR04, rules, params);
+  assert.ok(sCungR04.canh_bao_hoi.includes('co_don_lien_quan_cung_nguoi_cung_ban_an'));
+  assert.equal(sCungR04.huong, 'thu_ly_moi');
+  assert.deepEqual(sCungR04.luat_khop, ['R04']);
+
+  // (d) Truth-map "Chờ duyệt thụ lý" -> chua_xu_ly
+  const tChoDuyet = thucTe(makeCa({
+    xuLy: { noiChuyenDen: 'Nội bộ', trangThaiDon: 'Đơn đủ điều kiện', trangThaiThuLyDon: 'Chờ duyệt thụ lý' },
+  }));
+  assert.equal(tChoDuyet.nhan, 'chua_xu_ly');
+
+  // (e) Báo cáo backtest: không đưa đơn hệ cũ không scan vào ma trận/mẫu số, dòng đầu ghi Mẫu số X / tổng Y ca
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'vision backtest t19 '));
+  const casesDir = path.join(tmpRoot, 'cases');
+  const outDir = path.join(tmpRoot, 'out');
+  fs.mkdirSync(casesDir, { recursive: true });
+  fs.writeFileSync(path.join(casesDir, '01-co-scan.json'), JSON.stringify(makeCa({
+    maDon: '100001',
+    urlDonId: 'u-t19-1',
+    banScan: { coKhungXem: true, soPhanTu: 1 },
+    ngayBanAn: '2025-10-01',
+    ngayBuuDien: '2026-01-15',
+    xuLy: { noiChuyenDen: 'Nội bộ', trangThaiDon: 'Đơn đủ điều kiện', trangThaiThuLyDon: 'Thụ lý mới' },
+  })), 'utf8');
+  fs.writeFileSync(path.join(casesDir, '02-he-cu-khong-scan.json'), JSON.stringify(makeCa({
+    maDon: '12',
+    urlDonId: 'u-t19-2',
+    banScan: { coKhungXem: false, soPhanTu: 0 },
+    xuLy: { noiChuyenDen: 'Trả lại đơn', lyDoTraLaiDon: 'Quá hạn' },
+  })), 'utf8');
+  fs.writeFileSync(path.join(casesDir, '03-cho-duyet.json'), JSON.stringify(makeCa({
+    maDon: '100003',
+    urlDonId: 'u-t19-3',
+    banScan: { coKhungXem: true, soPhanTu: 1 },
+    xuLy: { noiChuyenDen: 'Nội bộ', trangThaiDon: 'Đơn đủ điều kiện', trangThaiThuLyDon: 'Chờ duyệt thụ lý' },
+  })), 'utf8');
+  try {
+    const { report, reportText } = runBacktest({ casesDir, outDir });
+    assert.equal(report.tom_tat.tong_file_json, 3);
+    assert.equal(report.tom_tat.tong_ca_doi_chieu, 1);
+    assert.equal(report.tom_tat.khop, 1);
+    assert.equal(report.tom_tat.so_he_cu_khong_scan, 1);
+    assert.equal(report.tom_tat.so_chua_xu_ly, 1);
+    assert.ok(reportText.startsWith('Mẫu số 1 / tổng 3 ca'));
+    assert.ok(reportText.includes('Đơn hệ cũ / di sản (không đưa vào độ chính xác)'));
+  } finally {
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+}
+
 console.log(`[UNIT] rules (${phien_ban_luat}): tất cả ca kiểm thử bộ luật & backtest đạt.`);

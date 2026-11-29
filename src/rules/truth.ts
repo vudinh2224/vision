@@ -59,6 +59,19 @@ export function thucTe(
     }
 
     if (truthMap.noiBo.valuesFold.includes(noiFold)) {
+      const trangThaiDon = clean(xuLy?.trangThaiDon);
+      const trangThaiFold = fold(trangThaiDon);
+      const trangThaiThuLy = clean(xuLy?.trangThaiThuLyDon);
+      const thuLyFold = fold(trangThaiThuLy);
+      const chuaChot = truthMap.noiBo.trangThaiChuaChotFold ?? ['cho duyet thu ly'];
+      if (chuaChot.includes(thuLyFold) || chuaChot.includes(trangThaiFold)) {
+        return {
+          nhan: 'chua_xu_ly',
+          chi_tiet: trangThaiThuLy || trangThaiDon || 'Chờ duyệt thụ lý',
+          ly_do: 'Chờ duyệt thụ lý (chưa cấp số, chờ Trưởng/Phó phòng duyệt; loại trừ tạm vì kết quả chưa chốt).',
+        };
+      }
+
       const idDonTrung = clean(don?.banAn?.idDonTrung ?? don?.khieuNai?.idDonTrung);
       if (idDonTrung) {
         const row = (record?.lienQuan?.don ?? []).find((d) => clean(d?.rowKey) === idDonTrung);
@@ -68,14 +81,10 @@ export function thucTe(
         return { nhan: 'trung', chi_tiet };
       }
 
-      const trangThaiDon = clean(xuLy?.trangThaiDon);
-      const trangThaiFold = fold(trangThaiDon);
       if (truthMap.noiBo.trangThaiKhongDuDieuKienFold.includes(trangThaiFold)) {
         return { nhan: 'chua_du_dieu_kien', chi_tiet: trangThaiDon || null };
       }
 
-      const trangThaiThuLy = clean(xuLy?.trangThaiThuLyDon);
-      const thuLyFold = fold(trangThaiThuLy);
       if (truthMap.noiBo.trangThaiThuLyDonTrungCoKetQuaFold.includes(thuLyFold)) {
         return { nhan: 'trung', chi_tiet: 'co_ket_qua' };
       }

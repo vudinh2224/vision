@@ -22,13 +22,14 @@ const fixtureBody = (html: string) => /<body[^>]*>([\s\S]*)<\/body>/i.exec(html)
 const NAMES = ['Nguyễn Văn An', 'Trần Thị Bình', 'Lê Văn Cường', 'Phạm Thị Dung', 'Hoàng Văn Em', 'Công ty TNHH Mộc Lan', 'Đỗ Thị Hoa', 'Vũ Văn Khánh'];
 const COURTS = ['TAND tỉnh Thử Nghiệm', 'TAND Khu vực 3, Hà Nội', 'Tòa án nhân dân cấp cao tại Đà Nẵng'];
 
-interface Don { id: string; ma: string; ten: string; status: 'CHO_XU_LY' | 'DANG_XU_LY' | 'LANH_DAO_TRA_LAI'; i: number }
+interface Don { id: string; ma: string; ten: string; status: 'CHO_XU_LY' | 'DANG_XU_LY' | 'LANH_DAO_TRA_LAI'; trangThai?: string; i: number }
 
 function makeData(): Don[] {
   const out: Don[] = [];
-  for (let i = 0; i < 22; i++) out.push({ id: crypto.randomUUID(), ma: String(98800 + i), ten: NAMES[i % NAMES.length], status: 'CHO_XU_LY', i });
-  for (let i = 22; i < 30; i++) out.push({ id: crypto.randomUUID(), ma: String(98800 + i), ten: NAMES[i % NAMES.length], status: 'DANG_XU_LY', i });
-  for (let i = 30; i < 33; i++) out.push({ id: crypto.randomUUID(), ma: String(98800 + i), ten: NAMES[i % NAMES.length], status: 'LANH_DAO_TRA_LAI', i });
+  for (let i = 0; i < 22; i++) out.push({ id: crypto.randomUUID(), ma: String(98800 + i), ten: NAMES[i % NAMES.length], status: 'CHO_XU_LY', trangThai: 'Chờ xử lý', i });
+  for (let i = 22; i < 30; i++) out.push({ id: crypto.randomUUID(), ma: String(98800 + i), ten: NAMES[i % NAMES.length], status: 'DANG_XU_LY', trangThai: 'Đã thụ lý', i });
+  out.push({ id: crypto.randomUUID(), ma: '12', ten: NAMES[0], status: 'LANH_DAO_TRA_LAI', trangThai: 'Đã thụ lý', i: 30 });
+  for (let i = 31; i < 33; i++) out.push({ id: crypto.randomUUID(), ma: String(98800 + i), ten: NAMES[i % NAMES.length], status: 'LANH_DAO_TRA_LAI', trangThai: 'Đơn đủ điều kiện', i });
   return out;
 }
 
@@ -43,7 +44,11 @@ function renderRow(d: Don, stt: number, mixedSoHieu = false): string {
     han: `${dd(d.i + 2).replace('/2026', '/2029')} (còn ${800 + d.i} ngày)`,
     soBa: `${100 + d.i}/2026/DS-PT`, ngayBa: dd(d.i), toaBa: COURTS[d.i % COURTS.length], thuTuc: 'Giám đốc thẩm',
   };
-  return row.replace(/\{\{(\w+)\}\}/g, (_m, k: string) => map[k] ?? '');
+  let rendered = row.replace(/\{\{(\w+)\}\}/g, (_m, k: string) => map[k] ?? '');
+  if (d.trangThai && d.trangThai !== 'Chờ xử lý') {
+    rendered = rendered.replace('>Chờ xử lý</span>', `>${d.trangThai}</span>`);
+  }
+  return rendered;
 }
 
 /**
@@ -144,24 +149,40 @@ const LIST=\`
 <li class="ant-pagination-next ant-pagination-disabled" title="Trang sau"><button class="ant-pagination-item-link">›</button></li>
 <li class="ant-pagination-options"><div class="ant-select ant-pagination-options-size-changer"><div class="ant-select-selector"><span class="ant-select-selection-search"><input role="combobox" aria-label="kích thước trang" class="ant-select-selection-search-input" readonly></span><span class="ant-select-selection-item" title="30 / trang">30 / trang</span></div></div></li></ul>\`;
 function initList(root){
-  let tab='tong-so', radio='TAT_CA', page=1, counters={all:0,mine:0,wait:0,doing:0};
+  let tab='tong-so', radio='TAT_CA', page=1, pageSize=${PAGE_SIZE}, counters={all:0,mine:0,wait:0,doing:0};
   const q=(s)=>root.querySelector(s);
   const TABS=[['tong-so','Tổng số','all'],['don-cua-toi','Đơn của tôi','mine'],['cho-xu-ly','Chờ xử lý','wait'],['dang-xu-ly','Đang xử lý','doing'],['da-xu-ly','Đã xử lý',null]];
   const drawTabs=()=>{ q('#tabs').innerHTML=TABS.map(([k,l,c])=>'<div data-node-key="'+k+'" class="ant-tabs-tab'+(k===tab?' ant-tabs-tab-active':'')+'"><div role="tab" aria-selected="'+(k===tab)+'" class="ant-tabs-tab-btn"><span>'+l+(c&&counters[c]!==null?' ('+counters[c]+')':'')+'</span></div></div>').join(''); };
   async function load(){
     q('#spin').classList.add('ant-spin-spinning');
-    const r=await fetch('/qla/api/don?tab='+tab+'&radio='+radio+'&page='+page);
+    const r=await fetch('/qla/api/don?tab='+tab+'&radio='+radio+'&page='+page+'&pageSize='+pageSize);
     if(r.status===401){ location.href='/sso/login'; return; }
     if(!r.ok){ return; }
     const j=await r.json(); counters=j.counters;
     q('#tb').innerHTML=j.rows.join(''); drawTabs();
     const dt=document.getElementById('decoy-tb'); if(dt) dt.innerHTML=DECOY_ROW+j.rows.slice(0,2).join('');
     q('#empty').style.display=j.rows.length?'none':'block';
-    const pages=Math.max(1,Math.ceil(j.total/${PAGE_SIZE}));
+    const pages=Math.max(1,Math.ceil(j.total/pageSize));
     q('.ant-pagination-prev').classList.toggle('ant-pagination-disabled', page<=1);
     q('.ant-pagination-item-active').title=String(page); q('.ant-pagination-item-active a').textContent=String(page);
     q('.ant-pagination-next').classList.toggle('ant-pagination-disabled', page>=pages);
     q('#spin').classList.remove('ant-spin-spinning');
+  }
+  const szSel=q('.ant-pagination-options-size-changer .ant-select-selector');
+  if(szSel){
+    szSel.addEventListener('click',()=>{
+      document.querySelectorAll('.ant-select-dropdown.mock-page-size').forEach(x=>x.remove());
+      const dd=document.createElement('div'); dd.className='ant-select-dropdown mock-page-size';
+      dd.innerHTML=[30,50,100,500,1000].map(n=>'<div class="ant-select-item ant-select-item-option" title="'+n+' / trang" data-sz="'+n+'"><div class="ant-select-item-option-content">'+n+' / trang</div></div>').join('');
+      dd.addEventListener('click',(ev)=>{
+        const opt=ev.target.closest('.ant-select-item-option'); if(!opt) return;
+        const n=Number(opt.dataset.sz); pageSize=n; page=1;
+        const lbl=q('.ant-pagination-options-size-changer .ant-select-selection-item');
+        if(lbl){ lbl.title=n+' / trang'; lbl.textContent=n+' / trang'; }
+        dd.remove(); load();
+      });
+      document.body.appendChild(dd);
+    });
   }
   q('#tabs').addEventListener('click',(e)=>{ const t=e.target.closest('.ant-tabs-tab'); if(!t||t.dataset.nodeKey===tab) return; tab=t.dataset.nodeKey; page=1; drawTabs(); load(); });
   root.querySelectorAll('label.ant-radio-wrapper').forEach(l=>l.addEventListener('click',()=>{
@@ -307,15 +328,16 @@ export function startMock(port = 0): Promise<Mock> {
       const tab = url.searchParams.get('tab') ?? 'tong-so';
       const radio = url.searchParams.get('radio') ?? 'TAT_CA';
       const page = Math.max(1, Number(url.searchParams.get('page') ?? 1));
+      const reqPageSize = Math.max(1, Number(url.searchParams.get('pageSize') ?? PAGE_SIZE));
       const byTab = (d: Don) => tab === 'cho-xu-ly' ? d.status === 'CHO_XU_LY' : tab === 'dang-xu-ly' ? d.status === 'DANG_XU_LY' : tab === 'da-xu-ly' ? false : true;
       const list = blank || emptyButCounter !== null ? [] : data.filter((d) => byTab(d) && (radio === 'TAT_CA' || d.status === radio)).filter((d) => tab !== 'cho-xu-ly' || d.i < waitingCount);
-      const slice = list.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+      const slice = list.slice((page - 1) * reqPageSize, page * reqPageSize);
       await new Promise((r) => setTimeout(r, listDelayMs)); // độ trễ mạng giả
       res.writeHead(200, { 'content-type': 'application/json' });
       res.end(JSON.stringify({
         total: list.length,
         counters: { all: counterMissing ? null : 294318, mine: counterMissing ? null : 4634, wait: counterMissing ? null : (emptyButCounter ?? (blank ? 0 : waitingCount)), doing: counterMissing ? null : 8 },
-        rows: slice.map((d, k) => renderRow(d, (page - 1) * PAGE_SIZE + k + 1, mixedSoHieu)),
+        rows: slice.map((d, k) => renderRow(d, (page - 1) * reqPageSize + k + 1, mixedSoHieu)),
       }));
       return;
     }

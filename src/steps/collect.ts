@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { dirs, files } from '../paths';
 import { WorkError, type RunContext, type StepFn } from '../engine/types';
-import { assertSession, pollUntil, readTabCounters, rowKeys, scope, waitTableReady } from './util';
+import { assertSession, pollUntil, readTabCounters, recordCaseUuids, rowKeys, scope, waitTableReady } from './util';
 
 export interface ParsedRow {
   rowKey: string;
@@ -60,7 +60,7 @@ export function parseRowText(rowKey: string, cells: string[], raw: string, coNut
   return {
     rowKey,
     stt: (cells[1] ?? '').trim(),
-    maDon: first(/Mã đơn:\s*(\d+)/, raw),
+    maDon: first(/Mã đơn:\s*([0-9A-Za-z_-]+?)(?=\s|Số hiệu:|$)/, raw),
     soHieu: first(/Số hiệu:\s*(\S+)/, raw),
     nguoiGui: first(/Người gửi:\s*(.+)/, raw),
     diaChi: first(/Địa chỉ:\s*(.+)/, raw),
@@ -112,12 +112,21 @@ export const collect_rows: StepFn = async (ctx, params) => {
   let page = 1;
   let warned = false;
   const pre = params.soHieuPrefix ? String(params.soHieuPrefix) : '';
+  const minMaDonLen = Number.isFinite(Number(params.maDonToiThieuChuSo)) && Number(params.maDonToiThieuChuSo) > 0
+    ? Math.floor(Number(params.maDonToiThieuChuSo))
+    : 0;
+  const isShortMaDon = (r: ParsedRow): boolean => {
+    if (minMaDonLen <= 0) return false;
+    const alnumLen = (r.maDon ?? '').replace(/[^0-9A-Za-z]/g, '').length;
+    return alnumLen > 0 && alnumLen < minMaDonLen;
+  };
   const boQuaTrangThai = Array.isArray(params.boQuaTrangThai) ? params.boQuaTrangThai.map(String) : [];
   const boQuaTrangThaiRong = Boolean(params.boQuaTrangThaiRong);
   const khongXemDuocSet = params.boQuaDaLay ? readUuidSet(path.join(dirs.data, 'cases-khong-xem-duoc.json')) : new Set<string>();
   const heCuSet = params.boQuaDaLay ? readUuidSet(path.join(dirs.data, 'cases-he-cu.json')) : new Set<string>();
   const wanted = (r: ParsedRow) =>
     (!pre || r.soHieu.startsWith(pre)) &&
+    !isShortMaDon(r) &&
     !khopTrangThai(r.trangThai, boQuaTrangThai, boQuaTrangThaiRong) &&
     (!params.boQuaDaLay || (!fs.existsSync(path.join(dirs.cases, `${r.rowKey}.json`)) && !khongXemDuocSet.has(r.rowKey) && !heCuSet.has(r.rowKey)));
 
@@ -125,7 +134,8 @@ export const collect_rows: StepFn = async (ctx, params) => {
   const counters = await readCounters(ctx);
   ctx.vars.counters = counters;
   const activeAtStart = await (await scope(ctx)).locator('.ant-tabs-tab-active').first().getAttribute('data-node-key').catch(() => null);
-  const targetTab = String(params.tab ?? activeAtStart ?? 'cho-xu-ly');
+  const targetTab = String(params.tab ?? activeAtStart ?? ctx.vars.activeTab ?? '');
+  if (targetTab) ctx.vars.activeTab = targetTab;
 
   for (;;) {
     ctx.checkCancel();
@@ -184,10 +194,11 @@ export const collect_rows: StepFn = async (ctx, params) => {
   ctx.vars.rowCount = all.length;
   const activeTab = await (await scope(ctx))
     .locator('.ant-tabs-tab-active').first().getAttribute('data-node-key').catch(() => null);
-  const expected = (await readTabCounters(ctx))[targetTab] ?? null;
+  const resolvedTab = targetTab || activeTab || '';
+  const expected = resolvedTab ? ((await readTabCounters(ctx))[resolvedTab] ?? null) : null;
   const radioAll = await (await scope(ctx))
     .locator('label.ant-radio-wrapper-checked input[value="TAT_CA"]').count().then((n) => n > 0).catch(() => true);
-  ctx.vars.activeTab = activeTab;
+  ctx.vars.activeTab = activeTab ?? (resolvedTab || null);
   const listVerified = expected !== null && ((expected === all.length) || (expected === 0 && all.length === 0));
   ctx.vars.counter = expected;
   ctx.vars.listVerified = listVerified;
@@ -202,13 +213,20 @@ export const collect_rows: StepFn = async (ctx, params) => {
     trangThaiDaThay[key] = (trangThaiDaThay[key] ?? 0) + 1;
   }
 
-  // Chỉ giữ đơn theo tiền tố số hiệu (nếu có), lọc trạng thái và chưa có trong sổ ca (data/cases) khi được yêu cầu.
+  // Chỉ giữ đơn theo tiền tố số hiệu (nếu có), mã đơn tối thiểu, lọc trạng thái và chưa có trong sổ ca (data/cases) khi được yêu cầu.
   let daCoTrongSo = 0;
   let conChuaLayTrongDanhSach = 0;
-  const hasFilter = Boolean(pre || params.boQuaDaLay || boQuaTrangThai.length > 0 || boQuaTrangThaiRong);
+  const hasFilter = Boolean(pre || minMaDonLen > 0 || params.boQuaDaLay || boQuaTrangThai.length > 0 || boQuaTrangThaiRong);
   if (hasFilter) {
     const totalRead = all.length;
     const kept = all.filter(wanted);
+    if (minMaDonLen > 0) {
+      const shortRows = all.filter((r) => isShortMaDon(r));
+      if (shortRows.length > 0) {
+        recordCaseUuids(path.join(dirs.data, 'cases-he-cu.json'), shortRows.map((r) => r.rowKey));
+      }
+      ctx.log.info(`Bỏ qua ${shortRows.length} đơn hệ cũ (mã đơn ngắn) ngay ở danh sách.`);
+    }
     if (boQuaTrangThai.length > 0 || boQuaTrangThaiRong) {
       let boQuaTt = 0;
       let boQuaRong = 0;
@@ -223,7 +241,7 @@ export const collect_rows: StepFn = async (ctx, params) => {
       ctx.log.info(`Bỏ qua ${boQuaTt + boQuaRong} đơn (trạng thái: ${boQuaTt}, rỗng: ${boQuaRong}); giữ ${kept.length}; trạng thái đã thấy: ${ttSummary}.`);
     }
     if (params.boQuaDaLay) {
-      daCoTrongSo = all.filter((r) => (!pre || r.soHieu.startsWith(pre)) && !khopTrangThai(r.trangThai, boQuaTrangThai, boQuaTrangThaiRong) && (fs.existsSync(path.join(dirs.cases, `${r.rowKey}.json`)) || khongXemDuocSet.has(r.rowKey) || heCuSet.has(r.rowKey))).length;
+      daCoTrongSo = all.filter((r) => (!pre || r.soHieu.startsWith(pre)) && !isShortMaDon(r) && !khopTrangThai(r.trangThai, boQuaTrangThai, boQuaTrangThaiRong) && (fs.existsSync(path.join(dirs.cases, `${r.rowKey}.json`)) || khongXemDuocSet.has(r.rowKey) || heCuSet.has(r.rowKey))).length;
     }
     const isHugeTotal = targetTab === 'tong-so' || (expected !== null && expected > 10000);
     conChuaLayTrongDanhSach = expected !== null && expected > totalRead ? kept.length + (expected - totalRead) : kept.length;
