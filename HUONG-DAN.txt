@@ -251,3 +251,12 @@ MỤC: GỢI Ý ĐƠN CHỜ XỬ LÝ ("M2b · Gợi ý đơn Chờ xử lý (ch�
 - Lưu ý thu thập ca học: hai quy trình "M2a · Lấy ca ĐÃ XỬ LÝ" và "M2a · Lấy ca ĐANG XỬ LÝ" nay lấy mọi số hiệu (cả "TN-" lẫn số hiệu bắt đầu bằng số), giữ cơ chế bỏ qua ca đã lưu (tối đa 50 đơn mới mỗi lượt trong bước "moi_don"). Nếu còn đơn chưa lấy, dòng kết thúc bước "moi_don" trong nhật ký ghi rõ "đã lấy X, còn Y chưa lấy — chạy lại để lấy tiếp"; bạn chỉ cần bấm Chạy lại quy trình đó, Vision tự bỏ qua các đơn đã có trong data\cases và lấy tiếp phần còn lại.
 
 
+
+
+=== QUY TRÌNH M2a · Lấy ca từ TỔNG SỐ ===
+- Mục đích: lấy thêm ca mẫu từ tab "Tổng số" (gồm đơn của nhiều cán bộ khác, sắp xếp mới nhất trước) để học luật.
+- Chỉ đọc, không sửa/lưu/gửi gì trên hệ thống. Dữ liệu chỉ lưu cục bộ trên máy (data/cases).
+- Trước khi chạy: vào tab "Cài đặt", kiểm tra "Số trang tối đa" >= 20 (nếu muốn duyệt sâu hơn có thể tăng).
+- Quy trình tự đặt số dòng/trang lên 500 (hoặc 100 nếu hệ thống không có 500), bỏ qua đơn "Chờ xử lý", đơn có trạng thái rỗng, đơn đã lấy trong data/cases, và đơn không có quyền xem.
+- Chạy nhiều lượt để lấy tiếp (mỗi lượt tối đa 50 đơn).
+- Đơn không có quyền xem được ghi vào data/cases-khong-xem-duoc.json để lần sau không mở lại.

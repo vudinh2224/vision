@@ -365,3 +365,76 @@ export const fail: StepFn = async (_ctx, params) => {
 };
 /** foreach do engine điều phối để có cô lập item và circuit breaker. */
 export const foreach: StepFn = async () => { throw new WorkError('foreach_engine_only', 'foreach phải được engine điều phối.'); };
+
+/**
+ * Đổi số dòng/trang trên bảng danh sách (chỉ thay đổi cách hiển thị, không ghi dữ liệu).
+ * Nếu không tìm thấy bộ chọn hoặc không đổi được: chỉ cảnh báo và đi tiếp, không làm hỏng flow.
+ */
+export const dat_so_dong: StepFn = async (ctx, params) => {
+  const soDong = Math.max(1, Number(params.soDong ?? 500) || 500);
+  const rawList = Array.isArray(params.thuCacSo) ? params.thuCacSo : [1000, 500, 100, 50];
+  const thuCacSo = rawList.map(Number).filter((n) => Number.isFinite(n) && n > 0 && n <= soDong && n !== soDong).sort((a, b) => b - a);
+  const candidates = [soDong, ...thuCacSo];
+
+  const sc = await scope(ctx);
+  const select = sc.locator('.ant-select:has([aria-label="kích thước trang"]), [aria-label="kích thước trang"]').first();
+  if ((await select.count()) === 0) {
+    const msg = 'Không đổi được số dòng/trang; tiếp tục với mặc định.';
+    ctx.log.warn(msg, undefined, 'work');
+    return { outcome: 'ok', message: msg };
+  }
+
+  const currentLabel = (await select.locator('.ant-select-selection-item').first().innerText().catch(() => '')).trim() || 'mặc định';
+  try {
+    const trigger = select.locator('.ant-select-selector').first();
+    await ((await trigger.count()) > 0 ? trigger : select).click({ timeout: 5000 });
+
+    const dropdown = ctx.page.locator('.ant-select-dropdown:not(.ant-select-dropdown-hidden)').last();
+    await pollUntil(ctx, 'danh sách tùy chọn số dòng/trang', 4000, async () => (await dropdown.locator('.ant-select-item-option').count()) > 0, { intervalMs: 100 });
+
+    const optionTexts = await dropdown.locator('.ant-select-item-option').evaluateAll((els) =>
+      els.map((el) => (el.getAttribute('title') ?? el.textContent ?? '').trim()).filter(Boolean),
+    );
+    if (!ctx.vars._loggedPageSizeOptions) {
+      ctx.vars._loggedPageSizeOptions = true;
+      ctx.log.info(`Tùy chọn số dòng/trang hệ thống có: ${optionTexts.join(', ') || '(trống)'}`);
+    }
+
+    let chosen: number | null = null;
+    for (const n of candidates) {
+      if (optionTexts.some((t) => t === `${n} / trang` || t.startsWith(`${n} `))) {
+        chosen = n;
+        break;
+      }
+    }
+    if (chosen === null) {
+      await ctx.page.keyboard.press('Escape').catch(() => undefined);
+      const msg = `Không đổi được số dòng/trang; tiếp tục với ${currentLabel}.`;
+      ctx.log.warn(msg, { candidates, optionTexts }, 'work');
+      return { outcome: 'ok', message: msg };
+    }
+
+    const opt = dropdown.locator(`.ant-select-item-option[title="${chosen} / trang"]`).first();
+    if ((await opt.count()) > 0) {
+      await opt.click({ timeout: 5000 });
+    } else {
+      await dropdown.locator('.ant-select-item-option').filter({ hasText: new RegExp(`^${chosen}\\s*/\\s*trang$`) }).first().click({ timeout: 5000 });
+    }
+
+    const activeTab = await sc.locator('.ant-tabs-tab-active').first().getAttribute('data-node-key').catch(() => null);
+    await waitTableReady(ctx, { tabKey: activeTab ?? undefined });
+    await pollUntil(ctx, `nhãn số dòng/trang đổi thành ${chosen} / trang`, 5000, async () => {
+      const lbl = (await select.locator('.ant-select-selection-item').first().innerText().catch(() => '')).trim();
+      return lbl.startsWith(`${chosen}`);
+    }, { intervalMs: 150 });
+
+    const msg = `Đã đặt ${chosen} dòng/trang.`;
+    ctx.log.info(msg);
+    return { outcome: 'ok', message: msg };
+  } catch (e) {
+    await ctx.page.keyboard.press('Escape').catch(() => undefined);
+    const msg = `Không đổi được số dòng/trang; tiếp tục với ${currentLabel}.`;
+    ctx.log.warn(msg, { err: (e as Error).message }, 'work');
+    return { outcome: 'ok', message: msg };
+  }
+};

@@ -1,6 +1,6 @@
 {
   "id": "m2a-da-xu-ly",
-  "version": 5,
+  "version": 6,
   "name": "M2a · Lấy ca ĐÃ XỬ LÝ (mọi số hiệu, bỏ qua đơn đã lấy)",
   "description": "Tab Đã xử lý: lấy tối đa 50 đơn (mọi số hiệu, gồm cả TN- và số hiệu số) chưa có trong sổ ca, đọc trang Chi tiết (nút Xem), lưu vào data/cases. Chạy lại nhiều lần để lấy tiếp.",
   "steps": [
@@ -35,6 +35,18 @@
       "label": "Chọn tab Chờ xử lý",
       "params": {
         "tab": "da-xu-ly"
+      },
+      "next": {
+        "ok": "dat_so_dong"
+      }
+    },
+    {
+      "id": "dat_so_dong",
+      "action": "dat_so_dong",
+      "label": "Đặt 500 dòng/trang",
+      "params": {
+        "soDong": 500,
+        "thuCacSo": [1000, 500, 100, 50]
       },
       "next": {
         "ok": "doc_danh_sach"

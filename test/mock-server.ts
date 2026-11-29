@@ -141,7 +141,8 @@ const LIST=\`
 <div id="empty" class="ant-empty" style="display:none">Không có dữ liệu</div>
 <ul class="ant-pagination"><li class="ant-pagination-prev ant-pagination-disabled" title="Trang trước"><button class="ant-pagination-item-link">‹</button></li>
 <li class="ant-pagination-item ant-pagination-item-active" title="1"><a>1</a></li>
-<li class="ant-pagination-next ant-pagination-disabled" title="Trang sau"><button class="ant-pagination-item-link">›</button></li></ul>\`;
+<li class="ant-pagination-next ant-pagination-disabled" title="Trang sau"><button class="ant-pagination-item-link">›</button></li>
+<li class="ant-pagination-options"><div class="ant-select ant-pagination-options-size-changer"><div class="ant-select-selector"><span class="ant-select-selection-search"><input role="combobox" aria-label="kích thước trang" class="ant-select-selection-search-input" readonly></span><span class="ant-select-selection-item" title="30 / trang">30 / trang</span></div></div></li></ul>`;
 function initList(root){
   let tab='tong-so', radio='TAT_CA', page=1, counters={all:0,mine:0,wait:0,doing:0};
   const q=(s)=>root.querySelector(s);

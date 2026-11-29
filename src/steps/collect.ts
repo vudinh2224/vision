@@ -31,6 +31,26 @@ export interface ParsedRow {
 
 const first = (re: RegExp, s: string): string => (re.exec(s)?.[1] ?? '').trim();
 
+const normTrangThai = (s: string): string => s.trim().replace(/\s+/g, ' ').toLowerCase();
+
+/** Kiểm tra trạng thái hàng có nằm trong danh sách bỏ qua không (không phân biệt hoa/thường, bỏ khoảng trắng thừa, giữ dấu). */
+export function khopTrangThai(trangThai: string, boQuaTrangThai: string[], boQuaTrangThaiRong = false): boolean {
+  const n = normTrangThai(trangThai);
+  if (!n) return boQuaTrangThaiRong;
+  return boQuaTrangThai.some((x) => normTrangThai(x) === n);
+}
+
+function readUuidSet(filePath: string): Set<string> {
+  try {
+    if (!fs.existsSync(filePath)) return new Set();
+    const arr = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+    if (!Array.isArray(arr)) return new Set();
+    return new Set(arr.map((x: any) => (typeof x === 'string' ? x : String(x?.urlDonId ?? ''))).filter(Boolean));
+  } catch {
+    return new Set();
+  }
+}
+
 /** Tách thông tin từ chữ hiển thị của một hàng (đã kiểm chứng trên cấu trúc DOM của bản chụp thật). */
 export function parseRowText(rowKey: string, cells: string[], raw: string, coNutSua: boolean): ParsedRow {
   const ba = first(/Số BA\/QĐ:\s*(.+)/, raw);
@@ -92,7 +112,14 @@ export const collect_rows: StepFn = async (ctx, params) => {
   let page = 1;
   let warned = false;
   const pre = params.soHieuPrefix ? String(params.soHieuPrefix) : '';
-  const wanted = (r: ParsedRow) => (!pre || r.soHieu.startsWith(pre)) && (!params.boQuaDaLay || !fs.existsSync(path.join(dirs.cases, `${r.rowKey}.json`)));
+  const boQuaTrangThai = Array.isArray(params.boQuaTrangThai) ? params.boQuaTrangThai.map(String) : [];
+  const boQuaTrangThaiRong = Boolean(params.boQuaTrangThaiRong);
+  const khongXemDuocSet = params.boQuaDaLay ? readUuidSet(path.join(dirs.data, 'cases-khong-xem-duoc.json')) : new Set<string>();
+  const heCuSet = params.boQuaDaLay ? readUuidSet(path.join(dirs.data, 'cases-he-cu.json')) : new Set<string>();
+  const wanted = (r: ParsedRow) =>
+    (!pre || r.soHieu.startsWith(pre)) &&
+    !khopTrangThai(r.trangThai, boQuaTrangThai, boQuaTrangThaiRong) &&
+    (!params.boQuaDaLay || (!fs.existsSync(path.join(dirs.cases, `${r.rowKey}.json`)) && !khongXemDuocSet.has(r.rowKey) && !heCuSet.has(r.rowKey)));
 
   ctx.vars.truncated = false; // bắt đầu lại từ đầu mỗi lần (kể cả khi bị thử lại sau hết phiên)
   const counters = await readCounters(ctx);
@@ -128,7 +155,11 @@ export const collect_rows: StepFn = async (ctx, params) => {
     }
 
     if (page >= maxPages) {
-      ctx.log.warn(`Đã đạt giới hạn ${maxPages} trang (đặt trong Cài đặt) – chưa chắc đã lấy hết.`, undefined, 'work');
+      if (params.stopAfterKept && all.filter(wanted).length < Number(params.stopAfterKept)) {
+        ctx.log.warn(`Đã đạt giới hạn ${maxPages} trang nhưng mới giữ ${all.filter(wanted).length}/${params.stopAfterKept} đơn (tăng "Số trang tối đa" trong Cài đặt nếu muốn duyệt sâu hơn).`, undefined, 'work');
+      } else {
+        ctx.log.warn(`Đã đạt giới hạn ${maxPages} trang (đặt trong Cài đặt) – chưa chắc đã lấy hết.`, undefined, 'work');
+      }
       ctx.vars.truncated = true;
       break;
     }
@@ -165,19 +196,46 @@ export const collect_rows: StepFn = async (ctx, params) => {
   }
   if (expected !== null && all.length > expected) ctx.log.warn(`Đọc được ${all.length} dòng, lớn hơn bộ đếm tab (${expected}); cần kiểm tra lại giao diện.`, undefined, 'work');
 
-  // Chỉ giữ đơn theo tiền tố số hiệu (nếu có) và chưa có trong sổ ca (data/cases) khi được yêu cầu.
+  const trangThaiDaThay: Record<string, number> = {};
+  for (const r of all) {
+    const key = r.trangThai.trim() || '(trống)';
+    trangThaiDaThay[key] = (trangThaiDaThay[key] ?? 0) + 1;
+  }
+
+  // Chỉ giữ đơn theo tiền tố số hiệu (nếu có), lọc trạng thái và chưa có trong sổ ca (data/cases) khi được yêu cầu.
   let daCoTrongSo = 0;
   let conChuaLayTrongDanhSach = 0;
-  if (pre || params.boQuaDaLay) {
+  const hasFilter = Boolean(pre || params.boQuaDaLay || boQuaTrangThai.length > 0 || boQuaTrangThaiRong);
+  if (hasFilter) {
     const totalRead = all.length;
     const kept = all.filter(wanted);
-    if (params.boQuaDaLay) {
-      daCoTrongSo = all.filter((r) => (!pre || r.soHieu.startsWith(pre)) && fs.existsSync(path.join(dirs.cases, `${r.rowKey}.json`))).length;
+    if (boQuaTrangThai.length > 0 || boQuaTrangThaiRong) {
+      let boQuaTt = 0;
+      let boQuaRong = 0;
+      for (const r of all) {
+        if (!normTrangThai(r.trangThai)) {
+          if (boQuaTrangThaiRong) boQuaRong++;
+        } else if (khopTrangThai(r.trangThai, boQuaTrangThai, false)) {
+          boQuaTt++;
+        }
+      }
+      const ttSummary = Object.entries(trangThaiDaThay).map(([k, v]) => `${k}: ${v}`).join(', ');
+      ctx.log.info(`Bỏ qua ${boQuaTt + boQuaRong} đơn (trạng thái: ${boQuaTt}, rỗng: ${boQuaRong}); giữ ${kept.length}; trạng thái đã thấy: ${ttSummary}.`);
     }
+    if (params.boQuaDaLay) {
+      daCoTrongSo = all.filter((r) => (!pre || r.soHieu.startsWith(pre)) && !khopTrangThai(r.trangThai, boQuaTrangThai, boQuaTrangThaiRong) && (fs.existsSync(path.join(dirs.cases, `${r.rowKey}.json`)) || khongXemDuocSet.has(r.rowKey) || heCuSet.has(r.rowKey))).length;
+    }
+    const isHugeTotal = targetTab === 'tong-so' || (expected !== null && expected > 10000);
     conChuaLayTrongDanhSach = expected !== null && expected > totalRead ? kept.length + (expected - totalRead) : kept.length;
-    ctx.log.info(
-      `Giữ lại ${kept.length}/${totalRead} đơn${pre ? ` có số hiệu bắt đầu bằng "${pre}"` : ''}${params.boQuaDaLay ? `, chưa có trong sổ ca (bỏ qua ${daCoTrongSo} đơn đã lưu${expected !== null && expected > totalRead ? `; còn khoảng ${conChuaLayTrongDanhSach} đơn chưa lấy` : ctx.vars.truncated ? '; còn đơn ở trang sau chưa duyệt hết' : ''})` : ''}.`,
-    );
+    if (isHugeTotal) {
+      ctx.log.info(
+        `Đã lấy ${kept.length} đơn trong ${totalRead} đơn đầu danh sách (mới nhất)${expected !== null ? ` (tổng toàn hệ thống ${expected})` : ''}${params.boQuaDaLay ? `; bỏ qua ${daCoTrongSo} đơn đã lưu/không xem được` : ''}.`,
+      );
+    } else {
+      ctx.log.info(
+        `Giữ lại ${kept.length}/${totalRead} đơn${pre ? ` có số hiệu bắt đầu bằng "${pre}"` : ''}${params.boQuaDaLay ? `, chưa có trong sổ ca (bỏ qua ${daCoTrongSo} đơn đã lưu${expected !== null && expected > totalRead ? `; còn khoảng ${conChuaLayTrongDanhSach} đơn chưa lấy` : ctx.vars.truncated ? '; còn đơn ở trang sau chưa duyệt hết' : ''})` : ''}.`,
+      );
+    }
     all.length = 0; all.push(...kept); ctx.vars.rows = all; ctx.vars.rowCount = all.length;
   }
 
@@ -186,7 +244,7 @@ export const collect_rows: StepFn = async (ctx, params) => {
   fs.mkdirSync(runDir, { recursive: true });
   const payload = {
     runId: ctx.runId, flowId: ctx.flowId, at: new Date().toISOString(),
-    counters, counter: expected, listVerified, truncated: !!ctx.vars.truncated, rowCount: all.length, rows: all,
+    counters, counter: expected, listVerified, truncated: !!ctx.vars.truncated, trangThaiDaThay, rowCount: all.length, rows: all,
   };
   fs.writeFileSync(path.join(runDir, 'rows.json'), JSON.stringify(payload, null, 2));
   fs.writeFileSync(files.lastRun, JSON.stringify(payload, null, 2));

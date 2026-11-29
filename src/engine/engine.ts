@@ -97,10 +97,15 @@ export async function runFlow(flow: FlowDef, ctx: RunContext, hooks: EngineHooks
             persist(); throw new WorkError('session_lost', 'Mất phiên đăng nhập và không khôi phục được.', undefined, 'session_lost');
           }
           if (e instanceof WorkError && e.outcome === 'needs_human') { persist(); throw e; }
+const NO_CIRCUIT_BREAKER_CODES = new Set(['don_khong_xem_duoc']);
+
           const err = e instanceof WorkError ? e : new WorkError('item_system_error', (e as Error).message);
           results[i].status = 'skipped_error'; results[i].reason = `${err.code}: ${err.message}`;
           ctx.log.warn(`Bỏ qua item ${i + 1}: ${results[i].reason}`, undefined, 'work');
-          await ctx.diagnose(`item-${i + 1}`).catch(() => undefined); guard.recordFailure(String(results[i].key ?? i), results[i].reason ?? 'Lỗi item không rõ nguyên nhân');
+          await ctx.diagnose(`item-${i + 1}`).catch(() => undefined);
+          if (!NO_CIRCUIT_BREAKER_CODES.has(err.code)) {
+            guard.recordFailure(String(results[i].key ?? i), results[i].reason ?? 'Lỗi item không rõ nguyên nhân');
+          }
           if (guard.open) { persist(); throw new WorkError('circuit_open', `Bộ ngắt mạch: ${guard.consecutiveFailures} đơn lỗi liên tiếp; cần can thiệp.`, undefined, 'needs_human'); }
           break;
         }

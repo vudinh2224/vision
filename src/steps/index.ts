@@ -1,7 +1,7 @@
 import type { StepFn } from '../engine/types';
 import { collect_rows } from './collect';
 import { login } from './login';
-import { branch, fail, foreach, goto_list, log_message, open_menu, select_tab, set_var, wait } from './navigation';
+import { branch, dat_so_dong, fail, foreach, goto_list, log_message, open_menu, select_tab, set_var, wait } from './navigation';
 import { snapshot } from './snapshot';
 import { open_don, open_don_url, back_to_list } from './don';
 import { read_don } from './don_read';
@@ -16,6 +16,7 @@ export const actions: Record<string, StepFn> = {
   open_menu,
   goto_list,
   select_tab,
+  dat_so_dong,
   collect_rows,
   read_tab_count,
   telegram_report,
@@ -44,7 +45,7 @@ export const actionEffects: Record<string, 'read' | 'write'> = Object.fromEntrie
  * Các hành động "dựng ngữ cảnh trang" (mở trang, chọn tab…). Khi hết phiên và phải đăng nhập lại,
  * engine sẽ chạy lại chúng theo thứ tự để đưa trình duyệt về đúng chỗ đang làm dở, rồi mới thử lại bước lỗi.
  */
-export const statefulActions = new Set(['open_menu', 'goto_list', 'select_tab', 'open_don', 'open_don_url']);
+export const statefulActions = new Set(['open_menu', 'goto_list', 'select_tab', 'dat_so_dong', 'open_don', 'open_don_url']);
 
 export const actionDocs: Record<string, { title: string; params: string; outcomes: string }> = {
   login: {
@@ -66,6 +67,11 @@ export const actionDocs: Record<string, { title: string; params: string; outcome
     title: 'Chọn tab ở đầu trang danh sách, và (tùy chọn) bộ lọc con bên trong tab.',
     params: '{ "tab": "cho-xu-ly", "filter": "TAT_CA" }  (tab: tong-so | don-cua-toi | cho-xu-ly | dang-xu-ly | da-xu-ly; filter: TAT_CA | CHO_XU_LY | LANH_DAO_TRA_LAI)',
     outcomes: 'ok · error',
+  },
+  dat_so_dong: {
+    title: 'Đổi số dòng/trang trên bảng danh sách (chỉ thay đổi hiển thị).',
+    params: '{ "soDong": 500, "thuCacSo": [1000, 500, 100, 50] }',
+    outcomes: 'ok',
   },
   collect_rows: {
     title: 'Duyệt hết các trang, đọc thông tin từng đơn (chỉ đọc). Ghi biến rows, rowCount, counters.',

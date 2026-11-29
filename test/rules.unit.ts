@@ -15,7 +15,7 @@ import type { CaRecord, NguoiDungDonRecord, Rule, SuggestionFile, ToaCapTrenConf
 import { evalWhen } from '../src/rules/when';
 import { mergeDefaultTelegramCommands } from '../src/settings';
 import { chuanHoaTen } from '../src/util/ten';
-
+import { khopTrangThai } from '../src/steps/collect';
 const params = loadParams();
 const { rules, phien_ban_luat } = loadRules();
 
@@ -1336,4 +1336,15 @@ for (const thuTuc of ['Chưa xác định', 'Giám đốc thẩm - Tái thẩm']
   (d as any).baQd = bq;
   assert.equal(computeFacts(makeCa({ lienQuanDon: [d] }), params).ket_qua_vks_dang_giai_quyet, true);
 }
+// T-18: khopTrangThai (hoa/thường, khoảng trắng, dấu tiếng Việt, rỗng)
+{
+  assert.equal(khopTrangThai('Chờ xử lý', ['Chờ xử lý']), true);
+  assert.equal(khopTrangThai('  chờ   xử  lý ', ['Chờ xử lý']), true);
+  assert.equal(khopTrangThai('CHỜ XỬ LÝ', ['chờ xử lý']), true);
+  assert.equal(khopTrangThai('Cho xu ly', ['Chờ xử lý']), false);
+  assert.equal(khopTrangThai('Chờ duyệt thụ lý', ['Chờ xử lý']), false);
+  assert.equal(khopTrangThai('', ['Chờ xử lý'], false), false);
+  assert.equal(khopTrangThai('   ', ['Chờ xử lý'], true), true);
+}
+
 console.log(`[UNIT] rules (${phien_ban_luat}): tất cả ca kiểm thử bộ luật & backtest đạt.`);

@@ -86,7 +86,22 @@ export const luu_ho_so: StepFn = async (ctx, params) => {
 
   // Sổ ca: bản lưu chung theo mã đơn (data/cases/<uuid>.json) để lần sau bỏ qua đơn đã lấy; dùng để học quy tắc.
   if (params.soCa) {
-    const casesDir = path.resolve(String(params.thuMuc ?? ctx.vars.item?.thuMuc ?? ctx.vars.casesDir ?? dirs.cases));
+    if (params.chiLuuCoScan && don.banScan?.coKhungXem === false) {
+      const heCuFile = path.join(dirs.data, 'cases-he-cu.json');
+      let list: Array<{ urlDonId: string; lanDau: string; soLan: number }> = [];
+      try {
+        if (fs.existsSync(heCuFile)) {
+          const parsed = JSON.parse(fs.readFileSync(heCuFile, 'utf8'));
+          if (Array.isArray(parsed)) list = parsed;
+        }
+      } catch { /* bỏ qua file hỏng */ }
+      const idx = list.findIndex((x) => x.urlDonId === don.urlDonId);
+      if (idx >= 0) list[idx] = { ...list[idx], soLan: (Number(list[idx].soLan) || 1) + 1 };
+      else list.push({ urlDonId: don.urlDonId, lanDau: record.meta.docLuc, soLan: 1 });
+      fs.mkdirSync(dirs.data, { recursive: true });
+      fs.writeFileSync(heCuFile, JSON.stringify(list, null, 2));
+    } else {
+      const casesDir = path.resolve(String(params.thuMuc ?? ctx.vars.item?.thuMuc ?? ctx.vars.casesDir ?? dirs.cases));
     fs.mkdirSync(casesDir, { recursive: true });
     const caseFile = path.join(casesDir, `${don.urlDonId}.json`);
     let prevSoCa: Record<string, unknown> | null = null;
@@ -121,14 +136,21 @@ export const luu_ho_so: StepFn = async (ctx, params) => {
       ? prevSoCa.layLanDau
       : (prevDocLuc ?? nowIso);
     const tab = ctx.vars.openedDon?.tab ?? (prevSoCa?.tab as string | null | undefined) ?? null;
+    const rowsList = Array.isArray(ctx.vars.rows) ? ctx.vars.rows : [];
+    const rowMeta = rowsList.find((x: any) => x.rowKey === don.urlDonId) ?? ctx.vars.item;
+    const nguoiXuLyDanhSach = rowMeta?.nguoiXuLy ?? (prevSoCa?.nguoiXuLyDanhSach as string | null | undefined) ?? null;
+    const trangThaiDanhSach = rowMeta?.trangThai ?? (prevSoCa?.trangThaiDanhSach as string | null | undefined) ?? null;
     const soCa = {
       ...(prevSoCa ?? {}),
       tab,
+      nguoiXuLyDanhSach,
+      trangThaiDanhSach,
       layLanDau,
       laySauTuRun: ctx.runId,
       ...(isOverwrite ? { lamMoiLuc: nowIso } : {}),
     };
     fs.writeFileSync(caseFile, JSON.stringify({ ...record, soCa }, null, 2));
+    }
   }
 
   // tóm tắt KHÔNG chứa họ tên/địa chỉ/nội dung: dùng cho tab Kết quả
