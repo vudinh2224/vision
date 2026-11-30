@@ -265,3 +265,19 @@ MỤC: GỢI Ý ĐƠN CHỜ XỬ LÝ ("M2b · Gợi ý đơn Chờ xử lý (ch�
 - Quy trình tự đặt số dòng/trang lên 500 (hoặc 100 nếu hệ thống không có 500), bỏ qua đơn "Chờ xử lý", đơn có trạng thái rỗng, đơn đã lấy trong data/cases, và đơn không có quyền xem.
 - Chạy nhiều lượt để lấy tiếp (mỗi lượt tối đa 50 đơn).
 - Đơn không có quyền xem được ghi vào data/cases-khong-xem-duoc.json để lần sau không mở lại.
+
+=== QUY TRÌNH M2c / M2d · OCR LẠI + PDF + BÁO CÁO TELEGRAM (30/11) ===
+Mục đích: Vision đọc đơn Chờ xử lý, gửi báo cáo cho anh qua Telegram, anh tự xử lý đơn. Vision KHÔNG bấm Lưu / Tạo văn bản / Chuyển / Trả lại.
+
+Chuẩn bị:
+  1. Cài đặt: tick "choPhepOcrLai" (ô OCR lại) nếu muốn Vision bấm "OCR lại" -> "Bắt đầu OCR" trước khi đọc. Để tắt thì M2d vẫn chạy nhưng dùng dữ liệu đang hiện.
+  2. Telegram đã cấu hình (token + chat id như các quy trình trước). Dữ liệu thật được phép gửi.
+
+Chạy thử theo thứ tự:
+  - M2c "Thử OCR + tải PDF": chỉ 1 đơn đầu danh sách. Kiểm tra OCR có điền form, PDF có tải được; PDF tạm tự xóa sau đó. Chạy cái này trước.
+  - M2d "Báo cáo đơn Chờ xử lý qua Telegram": tối đa 5 đơn/lượt. Mỗi đơn gửi 3 thứ: (1) tin nhắn: gợi ý + căn cứ + tóm tắt đơn liên quan, (2) ảnh chụp bảng "Danh sách đơn liên quan", (3) bản PDF của đơn. Sau đó PDF tạm bị xóa.
+
+PDF tạm nằm ở data\pdf-tam (tự xóa sau mỗi đơn; thư mục cũ hơn 1 giờ tự dọn).
+Nếu Telegram báo lỗi, nhật ký ghi rõ nhưng đơn vẫn được xử lý tiếp (không gửi lại mù quáng).
+
+Gửi lại cho kiến trúc sư sau khi chạy thử: nhật ký, nội dung/ảnh nhận được trên Telegram (che nếu muốn), và thư mục diagnostics nếu có lỗi.

@@ -180,6 +180,23 @@ class TelegramBotService {
     }
   }
 
+  /** Gửi một tệp (PDF…) làm tài liệu đính kèm. Telegram giới hạn bot 50MB/tệp. */
+  async sendDocument(file: Buffer, filename: string, caption: string, chatId?: string): Promise<void> {
+    const { token } = this.getConfig();
+    const target = chatId ?? this.getDefaultChatId();
+    if (!token || !target) throw new Error('Chưa cấu hình đầy đủ Bot Token hoặc Chat ID Telegram.');
+    const url = `${this.apiBase()}/bot${token}/sendDocument`;
+    const form = new FormData();
+    form.append('chat_id', target);
+    if (caption) form.append('caption', caption.slice(0, 1000));
+    form.append('document', new Blob([new Uint8Array(file)], { type: 'application/pdf' }), filename);
+    const res = await fetch(url, { method: 'POST', body: form });
+    const j = (await res.json().catch(() => ({}))) as { ok?: boolean; description?: string; error_code?: number };
+    if (!res.ok || !j.ok) {
+      throw Object.assign(new Error(j.description || `HTTP ${res.status}`), { code: j.error_code ?? res.status });
+    }
+  }
+
   private async sendChatAction(chatId: string, action = 'typing'): Promise<void> {
     await this.callApi('sendChatAction', { chat_id: chatId, action }).catch(() => undefined);
   }

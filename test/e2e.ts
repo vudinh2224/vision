@@ -432,7 +432,7 @@ const ROOT = mock.base.replace(/qla\/$/, '');
 const ctl = async (route: string) => { await fetch(ROOT + route.replace(/^\//, '')); };
 const clicksNow = async (): Promise<Array<{ text: string; aria: string; modal: boolean }>> => (await fetch(ROOT + '__clicks')).json();
 const resetMockEdit = async () => {
-  for (const r of ['__clicks_reset', '__leave_modal?value=0', '__err_popup?value=0', '__err_popup_on_load?value=0', '__edit_missing?uuids=', '__no_back_button?value=0', '__no_history?value=0', '__edit_fixture?value=trung', '__edit_expire?value=0', '__edit_fail?n=0', '__edit_toast?text=', '__blank_after_edit?value=0', '__scan_broken?value=0', '__scan_canvas?value=0']) await ctl(r);
+  for (const r of ['__clicks_reset', '__leave_modal?value=0', '__err_popup?value=0', '__err_popup_on_load?value=0', '__edit_missing?uuids=', '__no_back_button?value=0', '__no_history?value=0', '__edit_fixture?value=trung', '__edit_expire?value=0', '__edit_fail?n=0', '__edit_toast?text=', '__blank_after_edit?value=0', '__scan_broken?value=0', '__scan_canvas?value=0', '__ocr_empty?value=0', '__ocr_slow?ms=0']) await ctl(r);
   mock.setHideMenu('none'); mock.resetListScenario();
 };
 const DON_PRE = [
@@ -1624,6 +1624,107 @@ if (include('telegram')) {
   } finally {
     await new Promise<void>((r) => { tgServer.closeAllConnections?.(); tgServer.close(() => r()); });
   }
+}
+
+if (include('ocr')) {
+  updateSettings({ username: MOCK_USER, password: MOCK_PASS, keepBrowserOpenAfterRun: false, stepTimeoutMs: 15000, noticeRetryDelaysMs: [200, 400, 800] });
+  resetBadLogins(); await resetMockEdit();
+  const { dirs } = await import('../src/paths');
+  const { seedFlows } = await import('../src/flows');
+  seedFlows();
+  const tempFiles = () => (fs.existsSync(dirs.pdfTam) ? fs.readdirSync(dirs.pdfTam, { recursive: true }) : []);
+  const has = async (text: string) => (await clicksNow()).some((c) => c.text.includes(text));
+  // Chạy flow, chấp nhận kết thúc ở trạng thái "cần can thiệp" (OCR bị chặn / hết thời gian chờ là lỗi công việc cần người xem).
+  const runAny = async (flowId: string) => {
+    const r = runner.start(flowId); assert.ok(r.ok, r.error);
+    for (let i = 0; i < 900; i++) { await new Promise((x) => setTimeout(x, 100)); const st = runner.getStatus().state; if (st === 'idle' || st === 'needs_attention') break; }
+    const st = runner.getStatus(); assert.ok(st.state === 'idle' || st.state === 'needs_attention', 'run không kết thúc'); return st;
+  };
+
+  // a. Mặc định choPhepOcrLai = tắt → KHÔNG bấm OCR lại, không tải PDF.
+  {
+    fs.rmSync(dirs.pdfTam, { recursive: true, force: true }); await resetMockEdit();
+    updateSettings({ choPhepOcrLai: false });
+    const m = mark(); await runAny('m2c-thu-ocr-pdf');
+    assert.ok(!(await has('OCR lại')) && !(await has('Bắt đầu OCR')), 'OCR bị chặn thì không được bấm');
+    assert.ok(logs.slice(m).some((e) => /OCR lại.*bị chặn/.test(e.msg)));
+    assert.equal(tempFiles().length, 0);
+    ok('ocr a: choPhepOcrLai tắt → chặn, không bấm nút OCR, không tải PDF');
+  }
+  // b. Bật: OCR → chờ điền form → tải PDF → xóa PDF; không bấm Lưu.
+  {
+    await resetMockEdit(); updateSettings({ choPhepOcrLai: true, ocrTimeoutMs: 20000 });
+    const m = mark(); const st = await runFlow('m2c-thu-ocr-pdf');
+    assert.equal(st.last?.status, 'ok', JSON.stringify(st.last));
+    assert.ok(await has('Bắt đầu OCR'));
+    assert.ok(!(await has('Lưu thông tin')) && !(await has('Lưu và tạo văn bản')), 'tuyệt đối không bấm Lưu');
+    const text = logs.slice(m).map((e) => e.msg).join('\n');
+    assert.match(text, /OCR xong: số ô đã có giá trị \d+ → \d+/);
+    assert.match(text, /Đã tải PDF tạm #1/);
+    assert.match(text, /Đã xóa 1 tệp PDF tạm/);
+    assert.equal(tempFiles().length, 0, 'PDF tạm phải được xóa');
+    ok('ocr b: OCR lại → chờ điền form → tải PDF tạm → xóa; không bấm Lưu');
+  }
+  // c. OCR chậm vẫn chờ đủ; OCR quá hạn → đơn skipped_error, không treo.
+  {
+    await resetMockEdit(); await ctl('__ocr_slow?ms=2500'); updateSettings({ ocrTimeoutMs: 20000 });
+    let m = mark(); let st = await runFlow('m2c-thu-ocr-pdf');
+    assert.equal(st.last?.status, 'ok', JSON.stringify(st.last));
+    assert.ok(logs.slice(m).some((e) => /OCR xong/.test(e.msg)));
+    await resetMockEdit(); await ctl('__ocr_slow?ms=14000'); updateSettings({ ocrTimeoutMs: 10000 });
+    m = mark(); st = await runAny('m2c-thu-ocr-pdf');
+    assert.ok(logs.slice(m).some((e) => /Hết thời gian chờ: hệ thống OCR xong/.test(e.msg)), 'phải báo hết thời gian chờ OCR bằng tiếng Việt');
+    assert.equal(tempFiles().length, 0);
+    ok('ocr c: OCR chậm vẫn chờ đủ; OCR quá hạn → báo hết thời gian, không treo');
+  }
+  // d. OCR xong nhưng form không có thêm ô → cảnh báo (không coi là lỗi).
+  {
+    await resetMockEdit(); await ctl('__ocr_empty?value=1'); updateSettings({ ocrTimeoutMs: 20000 });
+    const m = mark(); const st = await runFlow('m2c-thu-ocr-pdf');
+    assert.equal(st.last?.status, 'ok', JSON.stringify(st.last));
+    assert.ok(logs.slice(m).some((e) => /không làm tăng số ô/.test(e.msg) && e.level === 'warn'));
+    ok('ocr d: OCR không điền thêm ô nào → cảnh báo, vẫn tiếp tục');
+  }
+  // e. Khung tài liệu báo "Không thể tải file" → khong_tai_duoc, không tải gì.
+  {
+    await resetMockEdit(); await ctl('__scan_broken?value=1'); updateSettings({ ocrTimeoutMs: 20000 });
+    const m = mark(); await runAny('m2c-thu-ocr-pdf');
+    assert.ok(logs.slice(m).some((e) => /Không thể tải file/.test(e.msg)));
+    assert.equal(tempFiles().length, 0);
+    ok('ocr e: khung tài liệu lỗi → khong_tai_duoc, không có PDF tạm');
+  }
+  // f. M2d: OCR lại → đọc → gợi ý → tải PDF → gửi Telegram (tin + ảnh + PDF) → xóa PDF; không bấm Lưu.
+  {
+    const TOK = 'tok-m2d'; const CHAT = '777';
+    const got: Array<{ method: string; text?: string; bytes: number; pdf: boolean }> = [];
+    const srv = http.createServer(async (req, res) => {
+      const chunks: Buffer[] = []; for await (const c of req) chunks.push(c as Buffer);
+      const raw = Buffer.concat(chunks); const method = (req.url ?? '').split('/').pop()!.split('?')[0];
+      let text: string | undefined;
+      if (method === 'sendMessage') text = JSON.parse(raw.toString('utf8') || '{}').text;
+      got.push({ method, text, bytes: raw.length, pdf: raw.includes(Buffer.from('%PDF')) });
+      res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ ok: true, result: { message_id: 1 } }));
+    });
+    await new Promise<void>((r) => srv.listen(0, '127.0.0.1', () => r()));
+    const port = (srv.address() as { port: number }).port;
+    try {
+      await resetMockEdit(); await ctl('__clicks_reset');
+      updateSettings({ choPhepOcrLai: true, ocrTimeoutMs: 20000, telegramEnabled: true, telegramBotToken: TOK, telegramChatId: CHAT, telegramApiBaseUrl: `http://127.0.0.1:${port}` });
+      const m = mark(); const st = await runAny('m2d-xu-ly-cho-xu-ly');
+      const txt = logs.slice(m).map((e) => e.msg).join('\n');
+      assert.ok(got.some((x) => x.method === 'sendMessage' && /^ĐƠN /.test(x.text ?? '')), 'phải gửi tin tóm tắt đơn: ' + JSON.stringify(got) + txt.slice(-800));
+      assert.ok(got.some((x) => x.method === 'sendPhoto' && x.bytes > 100), 'phải gửi ảnh bảng đơn liên quan');
+      assert.ok(got.some((x) => x.method === 'sendDocument' && x.pdf), 'phải gửi PDF');
+      assert.equal(tempFiles().length, 0, 'PDF tạm phải được xóa');
+      assert.ok(!(await has('Lưu thông tin')) && !(await has('Lưu và tạo văn bản')), 'tuyệt đối không bấm Lưu');
+      void st;
+      ok('ocr f: M2d gửi Telegram tin + ảnh bảng liên quan + PDF, xóa PDF, không bấm Lưu');
+    } finally {
+      updateSettings({ telegramEnabled: false, telegramBotToken: '', telegramApiBaseUrl: 'https://api.telegram.org' });
+      await new Promise<void>((r) => { srv.closeAllConnections?.(); srv.close(() => r()); });
+    }
+  }
+  updateSettings({ choPhepOcrLai: false, ocrTimeoutMs: 240000 }); await resetMockEdit();
 }
 
 await mock.close();

@@ -1,0 +1,149 @@
+{
+  "id": "m2d-xu-ly-cho-xu-ly",
+  "version": 1,
+  "name": "M2d · Báo cáo đơn Chờ xử lý qua Telegram (OCR lại + PDF, Phong tự quyết)",
+  "description": "Với mỗi đơn Chờ xử lý (tối đa 5 đơn/lượt): mở trang sửa → OCR lại (nếu bật choPhepOcrLai; nếu tắt thì dùng dữ liệu hiện có) → đọc đơn + bảng liên quan → lưu sổ ca → luật gợi ý → tải PDF tạm → gửi Telegram (tóm tắt + ảnh bảng đơn liên quan + PDF) → xóa PDF → về danh sách. KHÔNG bấm Lưu/Chuyển/Trả lại; Phong tự xử lý đơn dựa trên báo cáo.",
+  "steps": [
+    {
+      "id": "dang_nhap",
+      "action": "login",
+      "label": "Đăng nhập",
+      "next": {
+        "ok": "mo_danh_sach"
+      }
+    },
+    {
+      "id": "mo_danh_sach",
+      "action": "open_menu",
+      "label": "Mở danh sách Đơn đề nghị GĐT/TT",
+      "params": {
+        "route": "quan-ly-don/danh-sach-don",
+        "path": [
+          "Đơn - HCTP",
+          "Tiếp nhận & thụ lý",
+          "Quản lý đơn",
+          "Đơn đề nghị GĐT/TT"
+        ],
+        "expectedTab": "cho-xu-ly",
+        "expectedLabel": "Chờ xử lý"
+      },
+      "next": {
+        "ok": "chon_tab"
+      }
+    },
+    {
+      "id": "chon_tab",
+      "action": "select_tab",
+      "label": "Chọn tab Chờ xử lý",
+      "params": {
+        "tab": "cho-xu-ly"
+      },
+      "next": {
+        "ok": "doc_danh_sach"
+      }
+    },
+    {
+      "id": "doc_danh_sach",
+      "action": "collect_rows",
+      "label": "Đọc danh sách chờ xử lý (mọi số hiệu)",
+      "params": {
+        "soHieuPrefix": "",
+        "boQuaDaLay": false
+      },
+      "next": {
+        "ok": "moi_don"
+      }
+    },
+    {
+      "id": "moi_don",
+      "action": "foreach",
+      "label": "Với mỗi đơn (tối đa 5 đơn)",
+      "params": {
+        "over": "rows",
+        "as": "item",
+        "keyOf": "rowKey",
+        "max": 5,
+        "steps": [
+          "mo_don",
+          "ocr",
+          "doc_don",
+          "doc_lien_quan",
+          "luu",
+          "goi_y",
+          "tai_pdf",
+          "gui_tg",
+          "xoa_pdf",
+          "ve_danh_sach"
+        ]
+      },
+      "next": {
+        "ok": null
+      }
+    },
+    {
+      "id": "mo_don",
+      "action": "open_don",
+      "label": "Mở trang sửa đơn",
+      "params": {}
+    },
+    {
+      "id": "ocr",
+      "action": "ocr_lai",
+      "label": "OCR lại (chỉ điền form, KHÔNG lưu; tắt cài đặt thì bỏ qua)",
+      "effect": "write",
+      "params": {
+        "batBuoc": false
+      }
+    },
+    {
+      "id": "doc_don",
+      "action": "read_don",
+      "label": "Đọc thông tin đơn"
+    },
+    {
+      "id": "doc_lien_quan",
+      "action": "read_related",
+      "label": "Đọc 3 bảng liên quan"
+    },
+    {
+      "id": "luu",
+      "action": "luu_ho_so",
+      "label": "Lưu hồ sơ cục bộ",
+      "params": {
+        "soCa": false
+      }
+    },
+    {
+      "id": "goi_y",
+      "action": "goi_y_don",
+      "label": "Sinh gợi ý hướng xử lý"
+    },
+    {
+      "id": "tai_pdf",
+      "action": "tai_pdf_don",
+      "label": "Tải PDF tạm",
+      "params": {
+        "tatCa": false
+      }
+    },
+    {
+      "id": "gui_tg",
+      "action": "gui_don_telegram",
+      "label": "Gửi Telegram: tóm tắt + ảnh bảng liên quan + PDF",
+      "params": {
+        "guiPdf": "luon",
+        "chupBang": true
+      }
+    },
+    {
+      "id": "xoa_pdf",
+      "action": "xoa_pdf_don",
+      "label": "Xóa PDF tạm"
+    },
+    {
+      "id": "ve_danh_sach",
+      "action": "back_to_list",
+      "label": "Về danh sách (bỏ qua hộp thoại rời trang, KHÔNG lưu)"
+    }
+  ]
+}
