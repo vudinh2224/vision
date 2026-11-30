@@ -120,6 +120,15 @@ const NO_CIRCUIT_BREAKER_CODES = new Set(['don_khong_xem_duoc']);
           break;
         }
       }
+      // Đơn bị bỏ qua/lỗi giữa chừng: vẫn chạy các step dọn dẹp khai báo trong params.cleanup (vd xóa PDF tạm, về danh sách)
+      // để đơn kế tiếp bắt đầu từ trạng thái sạch. Lỗi dọn dẹp chỉ cảnh báo.
+      if (results[i].status === 'skipped' || results[i].status === 'skipped_error') {
+        for (const cid of ((p.cleanup as string[] | undefined) ?? [])) {
+          const child = byId.get(cid); if (!child) continue;
+          try { ctx.stepId = child.id; await actions[child.action](ctx, child.params ?? {}, child); }
+          catch (e2) { if (e2 instanceof CancelledError) throw e2; ctx.log.warn(`Dọn dẹp sau đơn bị bỏ qua (${cid}) lỗi: ${(e2 as Error).message.split('\n')[0]}`, undefined, 'work'); }
+        }
+      }
     }
     persist();
     if (results.length > 0 && results.every((x) => x.status === 'skipped_error' || x.status === 'not_run')) {

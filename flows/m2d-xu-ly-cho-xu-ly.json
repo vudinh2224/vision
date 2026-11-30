@@ -1,8 +1,8 @@
 {
   "id": "m2d-xu-ly-cho-xu-ly",
-  "version": 1,
+  "version": 2,
   "name": "M2d · Báo cáo đơn Chờ xử lý qua Telegram (OCR lại + PDF, Phong tự quyết)",
-  "description": "Với mỗi đơn Chờ xử lý (tối đa 5 đơn/lượt): mở trang sửa → OCR lại (nếu bật choPhepOcrLai; nếu tắt thì dùng dữ liệu hiện có) → đọc đơn + bảng liên quan → lưu sổ ca → luật gợi ý → tải PDF tạm → gửi Telegram (tóm tắt + ảnh bảng đơn liên quan + PDF) → xóa PDF → về danh sách. KHÔNG bấm Lưu/Chuyển/Trả lại; Phong tự xử lý đơn dựa trên báo cáo.",
+  "description": "Với mỗi đơn Chờ xử lý (tối đa 5 đơn/lượt): mở trang sửa → OCR lại → đọc đơn + bảng liên quan → lưu sổ ca → luật đề xuất → tải PDF tạm → gửi Telegram báo cáo ĐẦY ĐỦ (đề xuất + căn cứ, đơn, người đứng đơn, bản án, đơn liên quan, ảnh bảng, PDF) → CHỜ anh quyết định bằng nút (Duyệt / Tôi tự xử lý / Bỏ qua / Dừng) → xóa PDF → về danh sách → đơn kế. Vision KHÔNG tự bấm Lưu/Chuyển/Trả lại ở phiên bản này.",
   "steps": [
     {
       "id": "dang_nhap",
@@ -72,6 +72,11 @@
           "goi_y",
           "tai_pdf",
           "gui_tg",
+          "quyet_dinh",
+          "xoa_pdf",
+          "ve_danh_sach"
+        ],
+        "cleanup": [
           "xoa_pdf",
           "ve_danh_sach"
         ]
@@ -144,6 +149,11 @@
       "id": "ve_danh_sach",
       "action": "back_to_list",
       "label": "Về danh sách (bỏ qua hộp thoại rời trang, KHÔNG lưu)"
+    },
+    {
+      "id": "quyet_dinh",
+      "action": "cho_quyet_dinh",
+      "label": "Chờ anh quyết định qua Telegram"
     }
   ]
 }

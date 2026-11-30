@@ -1637,7 +1637,7 @@ if (include('ocr')) {
   // Chạy flow, chấp nhận kết thúc ở trạng thái "cần can thiệp" (OCR bị chặn / hết thời gian chờ là lỗi công việc cần người xem).
   const runAny = async (flowId: string) => {
     const r = runner.start(flowId); assert.ok(r.ok, r.error);
-    for (let i = 0; i < 900; i++) { await new Promise((x) => setTimeout(x, 100)); const st = runner.getStatus().state; if (st === 'idle' || st === 'needs_attention') break; }
+    for (let i = 0; i < 4000; i++) { await new Promise((x) => setTimeout(x, 100)); const st = runner.getStatus().state; if (st === 'idle' || st === 'needs_attention') break; }
     const st = runner.getStatus(); assert.ok(st.state === 'idle' || st.state === 'needs_attention', 'run không kết thúc'); return st;
   };
 
@@ -1761,34 +1761,62 @@ if (include('ocr')) {
       await new Promise<void>((r) => { srv.closeAllConnections?.(); srv.close(() => r()); });
     }
   }
-  // f. M2d: OCR lại → đọc → gợi ý → tải PDF → gửi Telegram (tin + ảnh + PDF) → xóa PDF; không bấm Lưu.
+  // f. M2d: OCR lại → đọc → gợi ý → tải PDF → báo cáo Telegram đầy đủ (tin + ảnh + PDF) → CHỜ quyết định → xóa PDF; không bấm Lưu.
   {
     const TOK = 'tok-m2d'; const CHAT = '777';
     const got: Array<{ method: string; text?: string; bytes: number; pdf: boolean }> = [];
+    const queue: any[] = []; let uid = 1; let choice = 0; const choices: number[] = [];
     const srv = http.createServer(async (req, res) => {
       const chunks: Buffer[] = []; for await (const c of req) chunks.push(c as Buffer);
       const raw = Buffer.concat(chunks); const method = (req.url ?? '').split('/').pop()!.split('?')[0];
-      let text: string | undefined;
-      if (method === 'sendMessage') text = JSON.parse(raw.toString('utf8') || '{}').text;
-      got.push({ method, text, bytes: raw.length, pdf: raw.includes(Buffer.from('%PDF')) });
-      res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ ok: true, result: { message_id: 1 } }));
+      let text: string | undefined; let result: any = { message_id: 1 };
+      if (method === 'getUpdates') { const off = Number(JSON.parse(raw.toString('utf8') || '{}').offset ?? 0); result = queue.filter((u) => u.update_id >= off); }
+      else {
+        if (method === 'sendMessage') text = JSON.parse(raw.toString('utf8') || '{}').text;
+        const mm = /c:([a-z0-9]+):0/.exec(raw.toString('latin1'));
+        if (mm) { choices.push(choice); queue.push({ update_id: uid++, callback_query: { id: 'cb' + uid, data: `c:${mm[1]}:${choice}`, message: { message_id: 1, chat: { id: CHAT } } } }); }
+        got.push({ method, text, bytes: raw.length, pdf: raw.includes(Buffer.from('%PDF')) });
+      }
+      res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ ok: true, result }));
     });
     await new Promise<void>((r) => srv.listen(0, '127.0.0.1', () => r()));
     const port = (srv.address() as { port: number }).port;
+    process.env.QLTA_TG_POLL_SEC = '0';
+    const { telegramBot } = await import('../src/telegram');
     try {
       await resetMockEdit(); await ctl('__clicks_reset');
-      updateSettings({ choPhepOcrLai: true, ocrTimeoutMs: 20000, telegramEnabled: true, telegramBotToken: TOK, telegramChatId: CHAT, telegramApiBaseUrl: `http://127.0.0.1:${port}` });
-      const m = mark(); const st = await runAny('m2d-xu-ly-cho-xu-ly');
+      fs.rmSync(path.join(dirs.data, 'quyet-dinh.jsonl'), { force: true });
+      updateSettings({ choPhepOcrLai: true, ocrTimeoutMs: 20000, hoiTelegramChoMs: 15000, choXuLyThuCongMs: 15000, telegramEnabled: true, telegramBotToken: TOK, telegramChatId: CHAT, telegramApiBaseUrl: `http://127.0.0.1:${port}` });
+      await telegramBot.syncConfig();
+      // f1: chọn "Tôi tự xử lý" (nút 0 khi đề xuất là cần hỏi) rồi "Xong" (nút 0)
+      choice = 0;
+      let m = mark(); const st = await runAny('m2d-xu-ly-cho-xu-ly');
+      const texts = got.filter((x) => x.method === 'sendMessage').map((x) => x.text ?? '').join('\n');
       const txt = logs.slice(m).map((e) => e.msg).join('\n');
-      assert.ok(got.some((x) => x.method === 'sendMessage' && /^ĐƠN /.test(x.text ?? '')), 'phải gửi tin tóm tắt đơn: ' + JSON.stringify(got) + txt.slice(-800));
+      assert.ok(/ĐỀ XUẤT:/.test(texts) && /CĂN CỨ/.test(texts), 'phải có đề xuất + căn cứ: ' + txt.slice(-600));
+      for (const h of ['THÔNG TIN ĐƠN', 'NGƯỜI ĐỨNG ĐƠN', 'KẾT QUẢ GIẢI QUYẾT LIÊN QUAN', 'DANH SÁCH ĐƠN LIÊN QUAN']) assert.ok(texts.includes(h), 'thiếu khối ' + h);
       assert.ok(got.some((x) => x.method === 'sendPhoto' && x.bytes > 100), 'phải gửi ảnh bảng đơn liên quan');
       assert.ok(got.some((x) => x.method === 'sendDocument' && x.pdf), 'phải gửi PDF');
       assert.equal(tempFiles().length, 0, 'PDF tạm phải được xóa');
       assert.ok(!(await has('Lưu thông tin')) && !(await has('Lưu và tạo văn bản')), 'tuyệt đối không bấm Lưu');
+      const qd = fs.readFileSync(path.join(dirs.data, 'quyet-dinh.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+      assert.ok(qd.some((x) => x.quyetDinh === 'tu_xu_ly') && qd.some((x) => x.quyetDinh === 'tu_xu_ly_xong'), 'phải ghi quyết định: ' + JSON.stringify(qd));
+      assert.ok(choices.length >= 2, 'phải hỏi 2 lần (quyết định + xong)');
       void st;
-      ok('ocr f: M2d gửi Telegram tin + ảnh bảng liên quan + PDF, xóa PDF, không bấm Lưu');
+      // f2: chọn "Bỏ qua đơn này" (nút 1): đơn không bị chờ xử lý tay; lượt vẫn chạy tiếp
+      got.length = 0; choices.length = 0; fs.rmSync(path.join(dirs.data, 'quyet-dinh.jsonl'), { force: true }); choice = 1; await resetMockEdit();
+      const st2 = await runAny('m2d-xu-ly-cho-xu-ly');
+      const qd2 = fs.readFileSync(path.join(dirs.data, 'quyet-dinh.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+      assert.ok(qd2.length >= 1 && qd2.every((x) => x.quyetDinh === 'bo_qua'), 'chọn bỏ qua phải ghi bo_qua: ' + JSON.stringify(qd2));
+      assert.equal(tempFiles().length, 0); assert.notEqual(st2.state, 'needs_attention');
+      // f3: chọn "Dừng cả lượt" (nút 2) → cần can thiệp
+      choice = 2; await resetMockEdit();
+      const st3 = await runAny('m2d-xu-ly-cho-xu-ly');
+      assert.equal(st3.state, 'needs_attention');
+      ok('ocr f: M2d báo cáo đầy đủ (đề xuất+căn cứ, đơn, người, bản án, đơn liên quan, ảnh, PDF) rồi chờ quyết định: tự xử lý / bỏ qua / dừng; xóa PDF; không bấm Lưu');
     } finally {
       updateSettings({ telegramEnabled: false, telegramBotToken: '', telegramApiBaseUrl: 'https://api.telegram.org' });
+      await telegramBot.syncConfig();
       await new Promise<void>((r) => { srv.closeAllConnections?.(); srv.close(() => r()); });
     }
   }
