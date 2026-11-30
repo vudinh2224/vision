@@ -3,6 +3,8 @@ import path from 'node:path';
 import { dirs } from '../paths';
 import { WorkError, type StepFn } from '../engine/types';
 import { assertSession, pollUntil } from './util';
+import { telegramBot } from '../telegram';
+import { dismissKnownModals } from '../watch/modals';
 
 /**
  * Bước liên quan tới bản scan của đơn (T-22).
@@ -123,6 +125,7 @@ async function countFilledFields(ctx: Parameters<StepFn>[0]): Promise<number> {
 
 export const ocr_lai: StepFn = async (ctx, params) => {
   ctx.vars.daOcr = false;
+  ctx.vars.ocrLoi = false;
   if (!ctx.settings.choPhepOcrLai) {
     ctx.log.warn('Bước "OCR lại" đang bị chặn (Cài đặt: choPhepOcrLai = tắt). Không bấm gì.', undefined, 'work');
     // batBuoc=false: bỏ qua OCR nhưng vẫn cho đơn đi tiếp (đọc dữ liệu hiện có)
@@ -132,6 +135,55 @@ export const ocr_lai: StepFn = async (ctx, params) => {
   if (!/\/quan-ly-don\/them-moi\//.test(ctx.page.url())) {
     return { outcome: 'khong_co_nut', message: 'Không ở trang sửa đơn; không thể OCR lại.' };
   }
+  // Hệ thống OCR đôi khi lỗi tạm thời (vd "Không thể kết nối máy chủ"). Quy tắc: tự thử lại vài lần (chờ tăng dần),
+  // vẫn lỗi thì HỎI người dùng qua Telegram (thử lại / bỏ qua OCR / bỏ qua đơn / dừng) — không tự dừng, không tự quyết.
+  const delays = ctx.settings.noticeRetryDelaysMs;
+  const toiDa = 1 + ctx.settings.ocrThuLaiTuDong;
+  let lan = 0;
+  for (;;) {
+    lan++;
+    try {
+      return await ocrMotLan(ctx);
+    } catch (e) {
+      if (!(e instanceof WorkError) || e.code !== 'ocr_failed') throw e;
+      try { await dismissKnownModals(ctx); } catch (e2) { ctx.log.warn(`Không đóng được hộp thoại lỗi của hệ thống: ${(e2 as Error).message.split('\n')[0]}`, undefined, 'work'); }
+      if (lan < toiDa) {
+        const wait = delays[Math.min(lan - 1, delays.length - 1)] ?? 3000;
+        ctx.log.warn(`OCR lỗi lần ${lan}/${toiDa}: ${e.message} Chờ ${Math.round(wait / 1000)} giây rồi thử OCR lại.`, undefined, 'work');
+        await ctx.sleep(wait);
+        ctx.checkCancel();
+        continue;
+      }
+      if (!ctx.settings.hoiTelegramKhiLoiDon || !telegramBot.isConfigured()) throw e;
+      const dec = await hoiNguoiDungKhiOcrLoi(ctx, e.message, lan);
+      if (dec === 'thu_lai') { lan = 0; continue; }
+      if (dec === 'bo_qua_ocr') {
+        ctx.vars.ocrLoi = true;
+        ctx.log.warn('Theo lựa chọn của bạn: bỏ qua bước OCR, đọc dữ liệu đang hiện trên đơn (báo cáo sẽ ghi rõ OCR lỗi).', undefined, 'work');
+        return { outcome: 'ok', message: 'OCR lỗi; bỏ qua OCR theo lựa chọn người dùng.' };
+      }
+      if (dec === 'dung') throw new WorkError('nguoi_dung_dung', 'Bạn chọn dừng cả lượt do OCR lỗi.', undefined, 'needs_human');
+      return { outcome: 'bo_qua_don', message: `OCR lỗi (${e.message}); bỏ qua đơn này.` };
+    }
+  }
+};
+
+async function hoiNguoiDungKhiOcrLoi(ctx: Parameters<StepFn>[0], loi: string, lan: number): Promise<'thu_lai' | 'bo_qua_ocr' | 'bo_qua_don' | 'dung'> {
+  const shot = await ctx.page.screenshot({ timeout: 10000 }).catch(() => null);
+  ctx.log.warn(`OCR vẫn lỗi sau ${lan} lần; đã gửi Telegram và chờ bạn chọn.`, undefined, 'work');
+  const idx = await telegramBot.askChoice(
+    shot,
+    `OCR lỗi sau ${lan} lần thử: ${loi}`.slice(0, 900) + '\nAnh chọn cách xử lý:',
+    ['Thử OCR lại', 'Bỏ qua OCR, vẫn đọc dữ liệu hiện có', 'Bỏ qua đơn này', 'Dừng cả lượt'],
+    ctx.settings.hoiTelegramChoMs,
+    () => ctx.checkCancel(),
+  );
+  if (idx === null) { ctx.log.warn('Không nhận được lựa chọn từ Telegram (hết hạn): bỏ qua đơn này, chạy tiếp.', undefined, 'work'); return 'bo_qua_don'; }
+  return (['thu_lai', 'bo_qua_ocr', 'bo_qua_don', 'dung'] as const)[idx] ?? 'bo_qua_don';
+}
+
+/** Một lần OCR: mở hộp thoại, chờ tải tệp, bấm Bắt đầu OCR, chờ toast thành công/lỗi. Lỗi OCR → WorkError('ocr_failed'). */
+async function ocrMotLan(ctx: Parameters<StepFn>[0]): Promise<{ message: string; outcome: string }> {
   const panel = ctx.page.locator(PANEL).first();
   const btn = panel.locator('button', { hasText: /OCR lại/ }).first();
   if (!(await btn.count()) || !(await btn.isEnabled().catch(() => false))) {

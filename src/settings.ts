@@ -81,6 +81,12 @@ export interface Settings {
   choPhepOcrLai: boolean;
   /** Thời gian tối đa chờ hệ thống OCR xong và điền form (ms). */
   ocrTimeoutMs: number;
+  /** Số lần Vision tự thử lại OCR khi hệ thống báo lỗi OCR (trước khi hỏi người dùng qua Telegram). */
+  ocrThuLaiTuDong: number;
+  /** Gặp lỗi ở một đơn/bước lạ: hỏi người dùng qua Telegram (thử lại / bỏ qua / dừng) thay vì tự bỏ qua. */
+  hoiTelegramKhiLoiDon: boolean;
+  /** Thời gian tối đa chờ người dùng trả lời Telegram (ms); hết hạn thì bỏ qua đơn đó, KHÔNG dừng cả lượt. */
+  hoiTelegramChoMs: number;
   /** Selector tùy chọn cho trang đăng nhập SSO; để trống = tự nhận diện. */
   loginSelectors: { username: string; password: string; submit: string };
   /** Dấu hiệu cho biết đã vào được ứng dụng (khung giao diện chính). */
@@ -125,6 +131,9 @@ export const DEFAULT_SETTINGS: Settings = {
   readOnlyGuard: true,
   choPhepOcrLai: false,
   ocrTimeoutMs: 240000,
+  ocrThuLaiTuDong: 2,
+  hoiTelegramKhiLoiDon: true,
+  hoiTelegramChoMs: 20 * 60 * 1000,
   loginSelectors: { username: '', password: '', submit: '' },
   appReadySelector: '[data-menu-id], .ant-menu, .ant-layout-sider',
   telegramEnabled: false,
@@ -215,10 +224,12 @@ export function updateSettings(input: Record<string, any>): { credentialsChanged
   str('baseUrl'); str('listPath'); str('username'); str('appReadySelector'); str('telegramChatId'); str('telegramApiBaseUrl');
   if (!next.telegramApiBaseUrl) next.telegramApiBaseUrl = DEFAULT_SETTINGS.telegramApiBaseUrl;
   if (['msedge', 'chrome', 'chromium'].includes(input.browserChannel)) next.browserChannel = input.browserChannel;
-  for (const k of ['headless', 'keepBrowserOpenAfterRun', 'screenshotOnError', 'snapshotsEnabled', 'telegramEnabled', 'choPhepOcrLai'] as const) {
+  for (const k of ['headless', 'keepBrowserOpenAfterRun', 'screenshotOnError', 'snapshotsEnabled', 'telegramEnabled', 'choPhepOcrLai', 'hoiTelegramKhiLoiDon'] as const) {
     if (typeof input[k] === 'boolean') next[k] = input[k];
   }
   next.ocrTimeoutMs = num(input.ocrTimeoutMs, cur.ocrTimeoutMs, 10000, 900000);
+  next.ocrThuLaiTuDong = num(input.ocrThuLaiTuDong, cur.ocrThuLaiTuDong, 0, 5);
+  next.hoiTelegramChoMs = num(input.hoiTelegramChoMs, cur.hoiTelegramChoMs, 2000, 3600000);
   next.slowMoMs = num(input.slowMoMs, cur.slowMoMs, 0, 5000);
   next.stepTimeoutMs = num(input.stepTimeoutMs, cur.stepTimeoutMs, 3000, 300000);
   next.navTimeoutMs = num(input.navTimeoutMs, cur.navTimeoutMs, 3000, 300000);
