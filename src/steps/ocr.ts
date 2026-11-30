@@ -151,21 +151,56 @@ export const ocr_lai: StepFn = async (ctx, params) => {
   if (selected > 0) await modal.locator('button', { hasText: /^\s*Bỏ chọn\s*$/ }).first().click({ timeout: ctx.settings.stepTimeoutMs });
   const start = modal.locator('button', { hasText: /Bắt đầu OCR/ }).first();
   if (!(await start.count())) throw new WorkError('ui_changed', 'Không thấy nút "Bắt đầu OCR" trong hộp thoại.', undefined, 'error');
+  await installToastRecorder(ctx);
   await start.click({ timeout: ctx.settings.stepTimeoutMs });
   ctx.log.info('Đã bấm "Bắt đầu OCR"; chờ hệ thống OCR và điền form (không bấm Lưu).');
 
-  // Hoàn tất khi: hộp thoại đóng, không còn spinner/loading, và trạng thái ổn định 2 lượt liên tiếp.
-  let quiet = 0;
-  await pollUntil(ctx, 'hệ thống OCR xong và điền form', ctx.settings.ocrTimeoutMs, async () => {
-    const modalOpen = await modal.isVisible().catch(() => false);
-    const busy = await ctx.page.locator('.ocr-don-left-panel .ant-spin-spinning, .ant-message-loading, .ant-modal .ant-spin-spinning').count();
-    if (modalOpen || busy > 0) { quiet = 0; return false; }
-    quiet += 1;
-    return quiet >= 3;
-  }, { intervalMs: 600 });
+  // Hệ thật: hộp thoại đóng NGAY còn OCR chạy nền (có thể vài chục giây với PDF dài). Dấu hiệu duy nhất đáng tin
+  // là TOAST: thành công "Đã OCR lại "<tệp>" và điền thông tin vào form"; lỗi = toast lỗi. Toast tự biến mất sau vài giây
+  // nên phải bắt bằng MutationObserver (đã cài TRƯỚC khi bấm "Bắt đầu OCR"). KHÔNG kết luận từ số ô thay đổi.
+  let ketQua: 'thanh_cong' | 'loi' | null = null; let loiText = '';
+  let giaoDienOnDinh = 0;
+  await pollUntil(ctx, 'hệ thống OCR xong (toast "Đã OCR lại" hoặc báo lỗi OCR)', ctx.settings.ocrTimeoutMs, async () => {
+    const toasts = await ctx.page.evaluate(() => (((window as any).__visionOcrToasts as Array<{ kind: string; text: string }>) ?? [])).catch(() => []);
+    if (ketQua === null) {
+      for (const t of toasts) {
+        if (/Đã OCR lại/i.test(t.text)) { ketQua = 'thanh_cong'; break; }
+        if (t.kind === 'error' || /OCR[^.]*(lỗi|thất bại|không thành công|không thể)/i.test(t.text)) {
+          if (/phản hồi chậm/i.test(t.text)) continue; // lỗi tạm thời của máy chủ: chưa kết luận, tiếp tục chờ
+          ketQua = 'loi'; loiText = t.text; break;
+        }
+      }
+    }
+    if (ketQua === 'loi') return true;
+    if (ketQua !== 'thanh_cong') return false;
+    // Sau toast thành công khung PDF nạp lại (spinner trong tab tài liệu) → chờ yên 2 lượt.
+    const busy = await ctx.page.locator('.dontailieu-tabs-container .ant-spin-spinning, .ant-modal .ant-spin-spinning').count();
+    giaoDienOnDinh = busy > 0 ? 0 : giaoDienOnDinh + 1;
+    return giaoDienOnDinh >= 2;
+  }, { intervalMs: 500 });
+  if (ketQua === 'loi') {
+    throw new WorkError('ocr_failed', `Hệ thống báo OCR không thành công: "${loiText}". Không tự thử lại; cần người xem.`, undefined, 'error');
+  }
   const after = await countFilledFields(ctx);
   ctx.log.info(`OCR xong: số ô đã có giá trị ${before} → ${after} (chưa lưu).`);
-  if (after <= before) ctx.log.warn('OCR không làm tăng số ô có giá trị; có thể OCR không đọc được hoặc form đã đầy.', undefined, 'work');
   ctx.vars.daOcr = true;
   return { message: `OCR xong (ô có giá trị ${before} → ${after}).`, outcome: 'ok' };
 };
+
+/** Ghi lại mọi toast antd xuất hiện (loại + nội dung) vào window.__visionOcrToasts để bước chờ đọc được dù toast đã biến mất. */
+async function installToastRecorder(ctx: Parameters<StepFn>[0]): Promise<void> {
+  await ctx.page.evaluate(() => {
+    const w = window as any;
+    w.__visionOcrToasts = [];
+    w.__visionOcrObs?.disconnect?.();
+    const grab = (el: Element) => {
+      const n = el.matches?.('.ant-message-notice') ? el : el.querySelector?.('.ant-message-notice');
+      if (!n) return;
+      const kind = /ant-message-notice-(\w+)/.exec(n.className)?.[1] ?? '';
+      w.__visionOcrToasts.push({ kind, text: (n.textContent ?? '').trim().slice(0, 300) });
+    };
+    document.querySelectorAll('.ant-message-notice').forEach(grab);
+    w.__visionOcrObs = new MutationObserver((muts) => { for (const m of muts) m.addedNodes.forEach((x) => { if (x.nodeType === 1) grab(x as Element); }); });
+    w.__visionOcrObs.observe(document.body, { childList: true, subtree: true });
+  });
+}

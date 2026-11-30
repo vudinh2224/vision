@@ -1677,13 +1677,14 @@ if (include('ocr')) {
     assert.equal(tempFiles().length, 0);
     ok('ocr c: OCR chậm vẫn chờ đủ; OCR quá hạn → báo hết thời gian, không treo');
   }
-  // d. OCR xong nhưng form không có thêm ô → cảnh báo (không coi là lỗi).
+  // d. OCR báo lỗi bằng toast → WorkError ocr_failed (không tải PDF, không thử lại, không bấm Lưu).
   {
     await resetMockEdit(); await ctl('__ocr_empty?value=1'); updateSettings({ ocrTimeoutMs: 20000 });
-    const m = mark(); const st = await runFlow('m2c-thu-ocr-pdf');
-    assert.equal(st.last?.status, 'ok', JSON.stringify(st.last));
-    assert.ok(logs.slice(m).some((e) => /không làm tăng số ô/.test(e.msg) && e.level === 'warn'));
-    ok('ocr d: OCR không điền thêm ô nào → cảnh báo, vẫn tiếp tục');
+    const m = mark(); await runAny('m2c-thu-ocr-pdf');
+    assert.ok(logs.slice(m).some((e) => /Hệ thống báo OCR không thành công/.test(e.msg)), 'phải báo lỗi OCR bằng tiếng Việt');
+    assert.ok(!logs.slice(m).some((e) => /Đã tải PDF tạm/.test(e.msg)), 'OCR lỗi thì không đi tiếp tải PDF');
+    assert.ok(!(await has('Lưu thông tin')));
+    ok('ocr d: OCR báo lỗi (toast) → dừng đơn bằng lỗi tiếng Việt, không đi tiếp');
   }
   // e. Khung tài liệu báo "Không thể tải file" → khong_tai_duoc, không tải gì.
   {
