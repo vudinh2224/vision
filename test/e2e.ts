@@ -432,7 +432,7 @@ const ROOT = mock.base.replace(/qla\/$/, '');
 const ctl = async (route: string) => { await fetch(ROOT + route.replace(/^\//, '')); };
 const clicksNow = async (): Promise<Array<{ text: string; aria: string; modal: boolean }>> => (await fetch(ROOT + '__clicks')).json();
 const resetMockEdit = async () => {
-  for (const r of ['__clicks_reset', '__leave_modal?value=0', '__err_popup?value=0', '__err_popup_on_load?value=0', '__edit_missing?uuids=', '__no_back_button?value=0', '__no_history?value=0', '__edit_fixture?value=trung', '__edit_expire?value=0', '__edit_fail?n=0', '__edit_toast?text=', '__blank_after_edit?value=0', '__scan_broken?value=0', '__scan_canvas?value=0', '__ocr_empty?value=0', '__ocr_slow?ms=0']) await ctl(r);
+  for (const r of ['__clicks_reset', '__leave_modal?value=0', '__err_popup?value=0', '__err_popup_on_load?value=0', '__edit_missing?uuids=', '__no_back_button?value=0', '__no_history?value=0', '__edit_fixture?value=trung', '__edit_expire?value=0', '__edit_fail?n=0', '__edit_toast?text=', '__blank_after_edit?value=0', '__scan_broken?value=0', '__scan_canvas?value=0', '__ocr_empty?value=0', '__ocr_slow?ms=0', '__blank_root?n=0']) await ctl(r);
   mock.setHideMenu('none'); mock.resetListScenario();
 };
 const DON_PRE = [
@@ -1693,6 +1693,14 @@ if (include('ocr')) {
     assert.ok(logs.slice(m).some((e) => /Không thể tải file/.test(e.msg)));
     assert.equal(tempFiles().length, 0);
     ok('ocr e: khung tài liệu lỗi → khong_tai_duoc, không có PDF tạm');
+  }
+  // g. Trang /qla/ trắng (tệp JS tải lỗi) lúc đăng nhập → tự tải lại, không chết ở bước đăng nhập.
+  {
+    await resetMockEdit(); await ctl('__blank_root?n=1'); updateSettings({ ocrTimeoutMs: 20000 });
+    const m = mark(); const st = await runFlow('m2c-thu-ocr-pdf');
+    assert.equal(st.last?.status, 'ok', JSON.stringify(st.last));
+    assert.ok(logs.slice(m).some((e) => /tải lại lần 1\/2/.test(e.msg)), 'phải tải lại trang trắng');
+    ok('ocr g: trang /qla/ trắng → tải lại tự động, đăng nhập vẫn thành công');
   }
   // f. M2d: OCR lại → đọc → gợi ý → tải PDF → gửi Telegram (tin + ảnh + PDF) → xóa PDF; không bấm Lưu.
   {

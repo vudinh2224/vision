@@ -34,6 +34,15 @@ export const login: StepFn = async (ctx, params) => {
   }
   if (await isLoggedIn(ctx)) return { message: 'Đã ở trong ứng dụng.' };
 
+  // Trang /qla/ đôi khi tải hỏng (tệp JS không về → trang trắng, không có ô mật khẩu, không có khung ứng dụng).
+  // Tải lại tối đa 2 lần trước khi coi là lỗi giao diện (chỉ là thao tác ĐỌC, an toàn).
+  for (let i = 0; i < 2 && inApp(ctx) && !(await passwordFieldVisible(page)) && !(await isLoggedIn(ctx)); i++) {
+    log.warn(`Trang ${safeUrl(page.url())} chưa hiện đủ (có thể tệp giao diện tải lỗi); tải lại lần ${i + 1}/2.`, undefined, 'system');
+    await page.goto(ctx.appBase, { waitUntil: 'domcontentloaded' }).catch(() => undefined);
+    await settle(ctx);
+    if (await isLoggedIn(ctx)) return { message: 'Đã đăng nhập sẵn (phiên còn hiệu lực).' };
+  }
+
   if (!settings.username || !settings.passwordEnc) {
     throw new WorkError('no_credentials', 'Chưa cấu hình tên đăng nhập/mật khẩu trong mục Cài đặt.', undefined, 'no_credentials');
   }
@@ -60,13 +69,20 @@ export const login: StepFn = async (ctx, params) => {
 
   // Chờ kết quả
   const BAD_AFTER_MS = 6000;
-  let bad = false;
+  let bad = false; let reloads = 0; let lastReloadAt = Date.now();
   await pollUntil(
     ctx,
     'đăng nhập hoàn tất',
     settings.loginWaitMs,
     async () => {
       if (await isLoggedIn(ctx)) return true;
+      // Sau đăng nhập mà trang /qla/ trắng trơn (tệp giao diện tải lỗi): tải lại tối đa 2 lần, mỗi lần sau ≥8 giây.
+      if (inApp(ctx) && reloads < 2 && Date.now() - lastReloadAt > 8000 && !(await passwordFieldVisible(page))) {
+        reloads++; lastReloadAt = Date.now();
+        log.warn(`Sau đăng nhập trang ${safeUrl(page.url())} chưa hiện đủ; tải lại lần ${reloads}/2.`, undefined, 'system');
+        await page.goto(ctx.appBase, { waitUntil: 'domcontentloaded' }).catch(() => undefined);
+        return false;
+      }
       const stillOnForm = !inApp(ctx) && (await passwordFieldVisible(page));
       if (stillOnForm && Date.now() - submittedAt > BAD_AFTER_MS) {
         bad = true;

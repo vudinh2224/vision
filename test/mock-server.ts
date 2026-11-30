@@ -121,7 +121,9 @@ async function render(){
         if(!dlBtn && ocrBtn){ ocrBtn.insertAdjacentHTML('afterend','<button type="button" class="ant-btn ant-btn-default"><span class="ant-btn-icon"><span role="img" aria-label="download" class="anticon anticon-download"></span></span></button>'); dlBtn=rp.querySelector('button:has([aria-label="download"])'); }
         if(dlBtn) dlBtn.addEventListener('click',()=>{ const a=document.createElement('a'); a.href='/qla/api/mock-scan.pdf'; a.download='Scan_0009.pdf'; document.body.appendChild(a); a.click(); a.remove(); });
         if(ocrBtn) ocrBtn.addEventListener('click',()=>{
-          document.body.insertAdjacentHTML('beforeend','<div class="ant-modal-root" id="mockOcrModal"><div class="ant-modal-wrap"><div role="dialog" class="ant-modal"><div class="ant-modal-content"><div class="ant-modal-title">OCR lại · chọn trang · Scan_0009.pdf</div><div role="listbox" aria-multiselectable="true"><div role="option" aria-selected="false">Trang 1</div></div><button type="button"><span>Chọn tất cả</span></button><button type="button"><span>Bỏ chọn</span></button><button type="button" data-x="cancel"><span>Hủy</span></button><button type="button" data-x="start"><span>Bắt đầu OCR</span></button></div></div></div></div>');
+          document.body.insertAdjacentHTML('beforeend','<div class="ant-modal-root" id="mockOcrModal"><div class="ant-modal-wrap"><div role="dialog" class="ant-modal"><div class="ant-modal-content"><div class="ant-modal-title">OCR lại · chọn trang · Scan_0009.pdf</div><div role="listbox" aria-multiselectable="true"><div role="option" aria-selected="false">Trang 1</div></div><button type="button"><span>Chọn tất cả</span></button><button type="button"><span>Bỏ chọn</span></button><button type="button" data-x="cancel"><span>Hủy</span></button><button type="button" data-x="start" disabled><span>Bắt đầu OCR</span></button></div></div></div></div>');
+          // Hệ thật: "Đang tải tệp…" + nút Bắt đầu OCR vô hiệu cho tới khi tải xong
+          { const mm=document.getElementById('mockOcrModal'); const sp=document.createElement('div'); sp.className='ant-spin ant-spin-spinning'; sp.textContent='Đang tải tệp...'; mm.querySelector('.ant-modal-content').appendChild(sp); setTimeout(()=>{ sp.remove(); const b=mm.querySelector('[data-x="start"]'); if(b) b.removeAttribute('disabled'); }, 1500); }
           document.querySelector('#mockOcrModal [data-x="start"]').addEventListener('click',async()=>{
             document.getElementById('mockOcrModal').remove();
             // Hệ thật (chụp 30/11): hộp thoại đóng NGAY, OCR chạy nền; xong thì hiện toast thành công ngắn rồi form được điền. Lỗi thì toast lỗi.
@@ -288,7 +290,7 @@ export function startMock(port = 0): Promise<Mock> {
   let apiFailures = 0; let apiFailureStatus = 503; const toasts: Array<{ level: string; text: string; ms: number }> = [];
   let listDelayMs = 250; let emptyButCounter: number | null = null; let counterMissing = false; let waitingCount = 22; let vanBanWaitingCount = 0;
   let mixedSoHieu = false;
-  let editBrokenN = 0; let editExpireOnce = false; let editFailN = 0; let editToastText = ''; let blankAfterEdit = false; let scanBroken = false; let scanCanvas = false; let ocrEmpty = false; let ocrSlowMs = 0;
+  let editBrokenN = 0; let editExpireOnce = false; let editFailN = 0; let editToastText = ''; let blankAfterEdit = false; let scanBroken = false; let scanCanvas = false; let ocrEmpty = false; let ocrSlowMs = 0; let blankRootN = 0;
   let editFixture: 'trung' | 'tra-lai' = 'trung'; let leaveModal = false; let errPopup = false; let errPopupOnLoad = false; let noBackButton = false; let noHistory = false; let dropdownCloseImmediately = false;
   const missingUuids = new Set<string>();
   const uuidFixtures = new Map<string, string>();
@@ -334,6 +336,7 @@ export function startMock(port = 0): Promise<Mock> {
     if (p === '/__edit_toast') { editToastText = url.searchParams.get('text') ?? ''; res.end('ok'); return; }
     if (p === '/__blank_after_edit') { blankAfterEdit = url.searchParams.get('value') !== '0'; res.end('ok'); return; }
     if (p === '/__scan_broken') { scanBroken = url.searchParams.get('value') !== '0'; res.end('ok'); return; }
+    if (p === '/__blank_root') { blankRootN = Math.max(0, Number(url.searchParams.get('n') ?? 0)); res.end('ok'); return; }
     if (p === '/__ocr_empty') { ocrEmpty = url.searchParams.get('value') !== '0'; res.end('ok'); return; }
     if (p === '/__ocr_slow') { ocrSlowMs = Math.max(0, Number(url.searchParams.get('ms') ?? 0)); res.end('ok'); return; }
     if (p === '/__scan_canvas') { scanCanvas = url.searchParams.get('value') !== '0'; res.end('ok'); return; }
@@ -426,6 +429,8 @@ export function startMock(port = 0): Promise<Mock> {
     if (p.startsWith('/qla/')) {
       if (!authed(req)) return redirect(res, '/sso/login?redirect=' + encodeURIComponent(p));
       if (p === '/qla/callback') return redirect(res, '/qla/');
+      // Mô phỏng 30/11: trang /qla/ tải hỏng (tệp JS không về) → trang trắng hoàn toàn
+      if (p === '/qla/' && blankRootN > 0) { blankRootN--; return html(res, '<!doctype html><html><head><title>Hệ thống Quản Lý Án</title></head><body></body></html>'); }
       const hide = hideMenu === 'none' ? '' : '<style>aside{display:none}</style>' +
         (hideMenu === 'toggle' ? '<header><button class="ant-layout-sider-trigger" onclick="document.querySelector(\'aside\').style.display=\'block\'">≡</button></header>' : '');
       return html(res, APP_SHELL.replace('<!--HIDE-->', hide));

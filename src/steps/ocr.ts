@@ -146,6 +146,22 @@ export const ocr_lai: StepFn = async (ctx, params) => {
   } catch {
     throw new WorkError('ui_changed', 'Không thấy hộp thoại chọn trang OCR sau khi bấm "OCR lại".', undefined, 'error');
   }
+  // Hệ thật (ảnh 30/11): hộp thoại hiện "Đang tải tệp…" khá lâu (PDF dài), nút "Bắt đầu OCR" bị VÔ HIỆU cho tới khi tải xong.
+  // Phải chờ nút dùng được rồi mới chọn/bấm; hết hạn thì đóng hộp thoại bằng "Hủy" và báo lỗi rõ ràng.
+  const startBtn = modal.locator('button', { hasText: /Bắt đầu OCR/ }).first();
+  try {
+    await pollUntil(ctx, 'hộp thoại OCR tải xong tệp (nút "Bắt đầu OCR" dùng được)', ctx.settings.ocrTimeoutMs, async () => {
+      if (!(await modal.isVisible().catch(() => false))) throw new WorkError('ocr_modal_closed', 'Hộp thoại OCR tự đóng khi đang tải tệp.', undefined, 'error');
+      const loading = await modal.locator('.ant-spin-spinning').count();
+      return loading === 0 && (await startBtn.count()) > 0 && (await startBtn.isEnabled().catch(() => false));
+    }, { intervalMs: 500 });
+  } catch (e) {
+    await modal.locator('button', { hasText: /^\s*Hủy\s*$/ }).first().click({ timeout: 3000 }).catch(() => undefined);
+    if (e instanceof WorkError && e.code === 'timeout') {
+      throw new WorkError('ocr_modal_not_ready', 'Hộp thoại OCR tải tệp quá lâu, nút "Bắt đầu OCR" vẫn chưa dùng được. Đã bấm Hủy, không OCR.', undefined, 'error');
+    }
+    throw e;
+  }
   // Không chọn trang nào = OCR toàn bộ. Nếu có trang đang chọn thì bỏ chọn.
   const selected = await modal.locator('[role="option"][aria-selected="true"]').count();
   if (selected > 0) await modal.locator('button', { hasText: /^\s*Bỏ chọn\s*$/ }).first().click({ timeout: ctx.settings.stepTimeoutMs });
