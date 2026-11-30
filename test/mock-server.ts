@@ -124,9 +124,14 @@ async function render(){
           document.body.insertAdjacentHTML('beforeend','<div class="ant-modal-root" id="mockOcrModal"><div class="ant-modal-wrap"><div role="dialog" class="ant-modal"><div class="ant-modal-content"><div class="ant-modal-title">OCR lại · chọn trang · Scan_0009.pdf</div><div role="listbox" aria-multiselectable="true"><div role="option" aria-selected="false">Trang 1</div></div><button type="button"><span>Chọn tất cả</span></button><button type="button"><span>Bỏ chọn</span></button><button type="button" data-x="cancel"><span>Hủy</span></button><button type="button" data-x="start"><span>Bắt đầu OCR</span></button></div></div></div></div>');
           document.querySelector('#mockOcrModal [data-x="start"]').addEventListener('click',async()=>{
             document.getElementById('mockOcrModal').remove();
-            const sp=document.createElement('div'); sp.className='ant-spin ant-spin-spinning ocr-mock-spin'; sp.textContent='OCR...'; (document.querySelector('.ocr-don-left-panel')||div).appendChild(sp);
+            // Hệ thật (chụp 30/11): hộp thoại đóng NGAY, OCR chạy nền; xong thì hiện toast thành công ngắn rồi form được điền. Lỗi thì toast lỗi.
             const f=await (await fetch('/__edit_flags')).json();
-            setTimeout(()=>{ sp.remove(); if(!f.ocrEmpty){ const i=document.createElement('input'); i.id='thongTinChiTietDon_ocrGia'; i.value='giá trị OCR giả'; (document.querySelector('.ocr-don-left-panel')||div).appendChild(i); } }, f.ocrSlowMs||1200);
+            const toast=(level,text)=>{ const host=document.querySelector('.ant-message')||Object.assign(document.createElement('div'),{className:'ant-message ant-message-top'}); if(!host.parentNode) document.body.appendChild(host); const n=document.createElement('div'); n.className='ant-message-notice ant-message-notice-'+level; n.innerHTML='<div class="ant-message-notice-content"><div class="ant-message-custom-content ant-message-'+level+'"><span></span></div></div>'; n.querySelector('span').textContent=text; host.appendChild(n); setTimeout(()=>n.remove(),2500); };
+            setTimeout(()=>{
+              if(f.ocrEmpty){ toast('error','OCR không thành công. Vui lòng thử lại.'); return; }
+              const i=document.createElement('input'); i.id='thongTinChiTietDon_ocrGia'; i.value='giá trị OCR giả'; (document.querySelector('.ocr-don-left-panel')||div).appendChild(i);
+              toast('success','Đã OCR lại "Scan_0009.pdf" và điền thông tin vào form');
+            }, f.ocrSlowMs||1200);
           });
           document.querySelector('#mockOcrModal [data-x="cancel"]').addEventListener('click',()=>document.getElementById('mockOcrModal').remove());
         });
