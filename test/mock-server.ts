@@ -110,6 +110,28 @@ async function render(){
     const scan=document.createElement('div'); scan.className='don-pdf-panel'; scan.dataset.visionScan='true'; scan.style.cssText='height:240px;overflow:auto;border:1px solid #ddd';
     scan.innerHTML=flags.scanBroken ? '<div>Không thể tải file pdf</div>' : (flags.scanCanvas ? '<canvas width="800" height="520" style="display:block;background:#fafafa"></canvas>' : '<img alt="Bản scan giả" src="/qla/api/mock-scan.png" style="width:900px;height:1200px">');
     div.appendChild(scan);
+    { const rp=div.querySelector('.don-pdf-panel');
+      if(rp){
+        // fixture thật có sẵn dòng "Không thể tải file" trong khung xem: chỉ giữ khi kịch bản scanBroken
+        if(!flags.scanBroken) Array.from(rp.querySelectorAll('*')).filter(x=>!x.children.length && /Không thể tải file/i.test(x.textContent||'')).forEach(x=>x.remove());
+        if(flags.scanBroken) rp.insertAdjacentHTML('beforeend','<div>Không thể tải file pdf</div>');
+        const ocrBtn=Array.from(rp.querySelectorAll('button')).find(b=>/OCR lại/.test(b.textContent||''));
+        let dlBtn=rp.querySelector('button:has([aria-label="download"])');
+        // fixture cũ chưa có nút tải; trang thật (chụp 30/11) có nút chỉ-biểu-tượng ngay cạnh "OCR lại"
+        if(!dlBtn && ocrBtn){ ocrBtn.insertAdjacentHTML('afterend','<button type="button" class="ant-btn ant-btn-default"><span class="ant-btn-icon"><span role="img" aria-label="download" class="anticon anticon-download"></span></span></button>'); dlBtn=rp.querySelector('button:has([aria-label="download"])'); }
+        if(dlBtn) dlBtn.addEventListener('click',()=>{ const a=document.createElement('a'); a.href='/qla/api/mock-scan.pdf'; a.download='Scan_0009.pdf'; document.body.appendChild(a); a.click(); a.remove(); });
+        if(ocrBtn) ocrBtn.addEventListener('click',()=>{
+          document.body.insertAdjacentHTML('beforeend','<div class="ant-modal-root" id="mockOcrModal"><div class="ant-modal-wrap"><div role="dialog" class="ant-modal"><div class="ant-modal-content"><div class="ant-modal-title">OCR lại · chọn trang · Scan_0009.pdf</div><div role="listbox" aria-multiselectable="true"><div role="option" aria-selected="false">Trang 1</div></div><button type="button"><span>Chọn tất cả</span></button><button type="button"><span>Bỏ chọn</span></button><button type="button" data-x="cancel"><span>Hủy</span></button><button type="button" data-x="start"><span>Bắt đầu OCR</span></button></div></div></div></div>');
+          document.querySelector('#mockOcrModal [data-x="start"]').addEventListener('click',async()=>{
+            document.getElementById('mockOcrModal').remove();
+            const sp=document.createElement('div'); sp.className='ant-spin ant-spin-spinning ocr-mock-spin'; sp.textContent='OCR...'; (document.querySelector('.ocr-don-left-panel')||div).appendChild(sp);
+            const f=await (await fetch('/__edit_flags')).json();
+            setTimeout(()=>{ sp.remove(); if(!f.ocrEmpty){ const i=document.createElement('input'); i.id='thongTinChiTietDon_ocrGia'; i.value='giá trị OCR giả'; (document.querySelector('.ocr-don-left-panel')||div).appendChild(i); } }, f.ocrSlowMs||1200);
+          });
+          document.querySelector('#mockOcrModal [data-x="cancel"]').addEventListener('click',()=>document.getElementById('mockOcrModal').remove());
+        });
+      }
+    }
     if(flags.errPopupOnLoad){ document.body.insertAdjacentHTML('beforeend','<div class="ant-modal"><div class="ant-modal-content">Hệ thống vừa gặp lỗi Không kết nối được máy chủ. Bạn có muốn gửi lỗi về hệ thống để bộ phận kỹ thuật xử lý không?<button type="button" onclick="this.parentNode.parentNode.remove()">Gửi lỗi</button><button type="button" onclick="this.parentNode.parentNode.remove()">Bỏ qua</button></div></div>'); }
     if(flags.noBackButton) div.querySelectorAll('button[aria-label="Quay lại"]').forEach(x=>{x.style.display='none';});
   } else {
@@ -261,7 +283,7 @@ export function startMock(port = 0): Promise<Mock> {
   let apiFailures = 0; let apiFailureStatus = 503; const toasts: Array<{ level: string; text: string; ms: number }> = [];
   let listDelayMs = 250; let emptyButCounter: number | null = null; let counterMissing = false; let waitingCount = 22; let vanBanWaitingCount = 0;
   let mixedSoHieu = false;
-  let editBrokenN = 0; let editExpireOnce = false; let editFailN = 0; let editToastText = ''; let blankAfterEdit = false; let scanBroken = false; let scanCanvas = false;
+  let editBrokenN = 0; let editExpireOnce = false; let editFailN = 0; let editToastText = ''; let blankAfterEdit = false; let scanBroken = false; let scanCanvas = false; let ocrEmpty = false; let ocrSlowMs = 0;
   let editFixture: 'trung' | 'tra-lai' = 'trung'; let leaveModal = false; let errPopup = false; let errPopupOnLoad = false; let noBackButton = false; let noHistory = false; let dropdownCloseImmediately = false;
   const missingUuids = new Set<string>();
   const uuidFixtures = new Map<string, string>();
@@ -299,7 +321,7 @@ export function startMock(port = 0): Promise<Mock> {
     if (p === '/__no_back_button') { noBackButton = url.searchParams.get('value') !== '0'; res.end('ok'); return; }
     if (p === '/__no_history') { noHistory = url.searchParams.get('value') !== '0'; res.end('ok'); return; }
     if (p === '/__clicks') { if (req.method === 'POST') { let body = ''; for await (const c of req) body += c; try { clicks.push(JSON.parse(body)); } catch {} res.end('ok'); return; } res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(clicks)); return; }
-    if (p === '/__edit_flags') { const oncePopup = errPopupOnLoad; errPopupOnLoad = false; res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify({ errPopup, errPopupOnLoad: oncePopup, leaveModal, noBackButton, noHistory, dropdownCloseImmediately, scanBroken, scanCanvas })); return; }
+    if (p === '/__edit_flags') { const oncePopup = errPopupOnLoad; errPopupOnLoad = false; res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify({ errPopup, errPopupOnLoad: oncePopup, leaveModal, noBackButton, noHistory, dropdownCloseImmediately, scanBroken, scanCanvas, ocrEmpty, ocrSlowMs })); return; }
     if (p === '/__dropdown_close') { dropdownCloseImmediately = url.searchParams.get('value') !== '0'; res.end('ok'); return; }
     if (p === '/__edit_expire') { editExpireOnce = url.searchParams.get('value') !== '0'; res.end('ok'); return; }
     if (p === '/__edit_broken') { editBrokenN = Math.max(0, Number(url.searchParams.get('n') ?? 1)); res.end('ok'); return; }
@@ -307,6 +329,8 @@ export function startMock(port = 0): Promise<Mock> {
     if (p === '/__edit_toast') { editToastText = url.searchParams.get('text') ?? ''; res.end('ok'); return; }
     if (p === '/__blank_after_edit') { blankAfterEdit = url.searchParams.get('value') !== '0'; res.end('ok'); return; }
     if (p === '/__scan_broken') { scanBroken = url.searchParams.get('value') !== '0'; res.end('ok'); return; }
+    if (p === '/__ocr_empty') { ocrEmpty = url.searchParams.get('value') !== '0'; res.end('ok'); return; }
+    if (p === '/__ocr_slow') { ocrSlowMs = Math.max(0, Number(url.searchParams.get('ms') ?? 0)); res.end('ok'); return; }
     if (p === '/__scan_canvas') { scanCanvas = url.searchParams.get('value') !== '0'; res.end('ok'); return; }
     if (p === '/__clicks_reset') { clicks.length = 0; res.end('ok'); return; }
 
@@ -325,6 +349,12 @@ export function startMock(port = 0): Promise<Mock> {
       return html(res, loginPage());
     }
 
+    if (p === '/qla/api/mock-scan.pdf') {
+      if (!authed(req)) { res.writeHead(401); res.end(); return; }
+      res.writeHead(200, { 'content-type': 'application/pdf', 'content-disposition': 'attachment; filename="Scan_0009.pdf"', 'cache-control': 'no-store' });
+      res.end(Buffer.from('%PDF-1.1\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 10 10]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF'));
+      return;
+    }
     if (p === '/qla/api/mock-scan.png') {
       if (!authed(req)) { res.writeHead(401); res.end(); return; }
       // PNG 1x1 giả, không chứa dữ liệu thật.

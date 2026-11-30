@@ -1,6 +1,7 @@
 import { chromium, type BrowserContext } from 'playwright';
 import os from 'node:os';
 import path from 'node:path';
+import fs from 'node:fs';
 import { dirs } from './paths';
 import type { Settings } from './settings';
 
@@ -28,6 +29,7 @@ async function launchBrowserRaw(s: Settings): Promise<BrowserContext> {
   const profile = testing ? path.join(os.tmpdir(), `vision-e2e-profile-${process.pid}`) : dirs.profile;
   const args = testing ? ['--no-proxy-server', '--proxy-bypass-list=<-loopback>'] : [];
   if (testing) console.log(`[E2E] Browser=${chosen}; args=${JSON.stringify(args)}; profile=${profile}`);
+  clearDownloadHistory(profile);
   const ctx = await chromium.launchPersistentContext(profile, {
     channel,
     executablePath,
@@ -37,6 +39,7 @@ async function launchBrowserRaw(s: Settings): Promise<BrowserContext> {
     viewport: { width: 1440, height: 900 },
     locale: 'vi-VN',
     timezoneId: 'Asia/Ho_Chi_Minh',
+    acceptDownloads: true,
     args,
   });
   // tsx/esbuild bọc các hàm có tên bằng __name(); hàm chạy trong trang không có sẵn nó → khai báo giúp.
@@ -71,4 +74,21 @@ async function launchBrowserRaw(s: Settings): Promise<BrowserContext> {
   ctx.setDefaultTimeout(s.stepTimeoutMs);
   ctx.setDefaultNavigationTimeout(s.navTimeoutMs);
   return ctx;
+}
+
+/**
+ * Xóa lịch sử TẢI XUỐNG của hồ sơ trình duyệt (tệp Default/History) trước khi mở.
+ * Lý do (đã tái hiện bằng Playwright thuần): sau khi hồ sơ đã tải 1 tệp, các lần mở lại hồ sơ đó sau này
+ * báo mọi lần tải là "Target page, context or browser has been closed" → bước tải PDF hỏng từ lần chạy thứ 2.
+ * Xóa tệp lịch sử duyệt web KHÔNG ảnh hưởng đăng nhập (cookie nằm ở tệp khác).
+ */
+function clearDownloadHistory(profile: string): void {
+  for (const name of ['History', 'History-journal']) {
+    const f = path.join(profile, 'Default', name);
+    try {
+      fs.rmSync(f, { force: true });
+    } catch (err) {
+      console.warn(`[Vision] Không xóa được ${name} của hồ sơ trình duyệt (có thể trình duyệt cũ còn đang mở): ${(err as Error).message}`);
+    }
+  }
 }

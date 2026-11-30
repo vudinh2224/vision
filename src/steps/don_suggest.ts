@@ -46,7 +46,7 @@ const FLAG_SHORT_LABELS: Record<CanhBaoHoiCode, string> = {
   thieu_cccd_ca_nhan: 'khung nhập không có CCCD (cần xem bản scan)',
 };
 
-interface RuntimeSuggestionEntry {
+export interface RuntimeSuggestionEntry {
   urlDonId: string;
   maDon: string | null;
   soHieuDon?: string | null;
@@ -359,3 +359,31 @@ export const bao_cao_goi_y: StepFn = async (ctx, params) => {
     return { message: `Lỗi gửi Telegram (${msg}); kết quả cục bộ: ${shortSummary}` };
   }
 };
+
+
+/**
+ * Văn bản Telegram cho MỘT đơn đang chờ xử lý (Phong cho phép gửi dữ liệu thật, không cần che):
+ * số hiệu, gợi ý + lý do, các cờ cần hỏi, và tóm tắt bảng "Danh sách đơn liên quan".
+ */
+export function buildDonTelegramText(
+  entry: RuntimeSuggestionEntry,
+  lienQuanDon: Array<Record<string, any>>,
+  opts: { daOcr?: boolean; coPdf?: boolean } = {},
+): string {
+  const ma = formatDonLabel(entry.soHieuDon ?? null, entry.urlDonId);
+  const g = entry.goi_y;
+  const lines: string[] = [`ĐƠN ${ma}`, `Gợi ý: ${formatHuongDisplay(g)}`, `Căn cứ: ${formatShortReason(entry)}`];
+  const hoi = (g.canh_bao_hoi ?? []).map((f) => FLAG_SHORT_LABELS[f] ?? f);
+  if (hoi.length && g.huong !== 'can_hoi') lines.push(`Lưu ý: ${hoi.join('; ')}`);
+  lines.push(opts.daOcr ? 'Đã bấm OCR lại trước khi đọc (chưa lưu).' : 'Chưa OCR lại (dữ liệu như đang hiện trên hệ thống).');
+  lines.push(`Đơn liên quan: ${lienQuanDon.length}`);
+  lienQuanDon.slice(0, 12).forEach((d, i) => {
+    const kq = d.ketQuaGiaiQuyetTomTat ? 'có KQ GQ' : 'chưa KQ GQ';
+    const nguoi = String(d.nguoiDungDon?.goc ?? d.nguoiDungDon?.hoTenChuanHoa ?? '').split('\n')[0].slice(0, 40);
+    lines.push(`#${i + 1} ${d.soHieu ?? '?'} · ${d.tag ?? '?'} · ${d.thuTucGiaiQuyet ?? 'thủ tục ?'} · ${kq}${d.soThuLy ? ` · TL ${d.soThuLy}` : ''}${nguoi ? ` · ${nguoi}` : ''}`);
+  });
+  if (lienQuanDon.length > 12) lines.push(`… và ${lienQuanDon.length - 12} đơn khác (xem ảnh).`);
+  lines.push(opts.coPdf ? 'Kèm: ảnh bảng đơn liên quan + bản PDF của đơn.' : 'Kèm: ảnh bảng đơn liên quan (không có PDF).');
+  lines.push('Chờ anh quyết định — Vision KHÔNG tự lưu/chuyển.');
+  return lines.join('\n');
+}

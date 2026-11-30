@@ -193,6 +193,7 @@
       <label class="row" style="gap:6px"><input type="checkbox" id="s_keep"> Giữ trình duyệt mở sau khi chạy xong</label>
       <label class="row" style="gap:6px"><input type="checkbox" id="s_shot"> Chụp ảnh chẩn đoán khi lỗi</label>
       <label class="row" style="gap:6px"><input type="checkbox" id="s_snap"> Bật snapshot DOM cục bộ</label>
+      <label class="row" style="gap:6px"><input type="checkbox" id="s_ocr"> Cho phép bước "OCR lại" (bấm OCR của hệ thống để điền form; KHÔNG bấm Lưu)</label>
     </div>
   </div>
   <div class="card">
@@ -387,7 +388,7 @@
 
   // ---- settings
   const F = { s_user: 'username', s_base: 'baseUrl', s_list: 'listPath', s_ready: 'appReadySelector', s_chan: 'browserChannel', s_slow: 'slowMoMs', s_step: 'stepTimeoutMs', s_nav: 'navTimeoutMs', s_login: 'loginWaitMs', s_pages: 'maxPages', s_rec: 'maxRecoveries', s_spin: 'spinnerSlowMs', s_breaker: 'maxConsecutiveItemFailures', s_tg_chat: 'telegramChatId' };
-  const B = { s_headless: 'headless', s_keep: 'keepBrowserOpenAfterRun', s_shot: 'screenshotOnError', s_snap: 'snapshotsEnabled', s_tg_enabled: 'telegramEnabled' };
+  const B = { s_headless: 'headless', s_keep: 'keepBrowserOpenAfterRun', s_shot: 'screenshotOnError', s_snap: 'snapshotsEnabled', s_ocr: 'choPhepOcrLai', s_tg_enabled: 'telegramEnabled' };
   const LS = { s_lsu: 'username', s_lsp: 'password', s_lss: 'submit' };
   const DEFAULT_TG_CMDS = [
     { triggers: ['/kiemtra', '/check', 'kiểm tra tất cả', 'báo cáo tổng hợp'], flowId: 'tg-bao-cao-tong-hop', label: 'Kiểm tra đơn chờ xử lý và văn bản chờ ký' },

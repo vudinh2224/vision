@@ -77,6 +77,10 @@ export interface Settings {
   navStrategyOrder: Array<'menu_v3' | 'antd_menu' | 'search_box' | 'direct_url'>;
   navStrategyTimeoutMs: number;
   readOnlyGuard: boolean;
+  /** Cho phép bước "OCR lại" (bấm nút OCR của hệ thống để điền form, KHÔNG lưu). Mặc định TẮT; Phong bật rõ ràng. */
+  choPhepOcrLai: boolean;
+  /** Thời gian tối đa chờ hệ thống OCR xong và điền form (ms). */
+  ocrTimeoutMs: number;
   /** Selector tùy chọn cho trang đăng nhập SSO; để trống = tự nhận diện. */
   loginSelectors: { username: string; password: string; submit: string };
   /** Dấu hiệu cho biết đã vào được ứng dụng (khung giao diện chính). */
@@ -119,6 +123,8 @@ export const DEFAULT_SETTINGS: Settings = {
   navStrategyOrder: ['menu_v3', 'search_box', 'antd_menu', 'direct_url'],
   navStrategyTimeoutMs: 8000,
   readOnlyGuard: true,
+  choPhepOcrLai: false,
+  ocrTimeoutMs: 240000,
   loginSelectors: { username: '', password: '', submit: '' },
   appReadySelector: '[data-menu-id], .ant-menu, .ant-layout-sider',
   telegramEnabled: false,
@@ -209,9 +215,10 @@ export function updateSettings(input: Record<string, any>): { credentialsChanged
   str('baseUrl'); str('listPath'); str('username'); str('appReadySelector'); str('telegramChatId'); str('telegramApiBaseUrl');
   if (!next.telegramApiBaseUrl) next.telegramApiBaseUrl = DEFAULT_SETTINGS.telegramApiBaseUrl;
   if (['msedge', 'chrome', 'chromium'].includes(input.browserChannel)) next.browserChannel = input.browserChannel;
-  for (const k of ['headless', 'keepBrowserOpenAfterRun', 'screenshotOnError', 'snapshotsEnabled', 'telegramEnabled'] as const) {
+  for (const k of ['headless', 'keepBrowserOpenAfterRun', 'screenshotOnError', 'snapshotsEnabled', 'telegramEnabled', 'choPhepOcrLai'] as const) {
     if (typeof input[k] === 'boolean') next[k] = input[k];
   }
+  next.ocrTimeoutMs = num(input.ocrTimeoutMs, cur.ocrTimeoutMs, 10000, 900000);
   next.slowMoMs = num(input.slowMoMs, cur.slowMoMs, 0, 5000);
   next.stepTimeoutMs = num(input.stepTimeoutMs, cur.stepTimeoutMs, 3000, 300000);
   next.navTimeoutMs = num(input.navTimeoutMs, cur.navTimeoutMs, 3000, 300000);

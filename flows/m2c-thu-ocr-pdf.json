@@ -1,0 +1,109 @@
+{
+  "id": "m2c-thu-ocr-pdf",
+  "version": 1,
+  "name": "M2c · Thử OCR lại + tải PDF (1 đơn Chờ xử lý)",
+  "description": "Thử nghiệm trên ĐÚNG 1 đơn đầu danh sách Chờ xử lý: mở trang sửa → bấm OCR lại → Bắt đầu OCR → chờ hệ thống điền form → tải PDF tạm → xóa PDF → về danh sách. KHÔNG bấm Lưu. Cần bật Cài đặt choPhepOcrLai (mặc định tắt).",
+  "steps": [
+    {
+      "id": "dang_nhap",
+      "action": "login",
+      "label": "Đăng nhập",
+      "next": {
+        "ok": "mo_danh_sach"
+      }
+    },
+    {
+      "id": "mo_danh_sach",
+      "action": "open_menu",
+      "label": "Mở danh sách Đơn đề nghị GĐT/TT",
+      "params": {
+        "route": "quan-ly-don/danh-sach-don",
+        "path": [
+          "Đơn - HCTP",
+          "Tiếp nhận & thụ lý",
+          "Quản lý đơn",
+          "Đơn đề nghị GĐT/TT"
+        ],
+        "expectedTab": "cho-xu-ly",
+        "expectedLabel": "Chờ xử lý"
+      },
+      "next": {
+        "ok": "chon_tab"
+      }
+    },
+    {
+      "id": "chon_tab",
+      "action": "select_tab",
+      "label": "Chọn tab Chờ xử lý",
+      "params": {
+        "tab": "cho-xu-ly"
+      },
+      "next": {
+        "ok": "doc_danh_sach"
+      }
+    },
+    {
+      "id": "doc_danh_sach",
+      "action": "collect_rows",
+      "label": "Đọc danh sách chờ xử lý (mọi số hiệu)",
+      "params": {
+        "soHieuPrefix": "",
+        "boQuaDaLay": false
+      },
+      "next": {
+        "ok": "moi_don"
+      }
+    },
+    {
+      "id": "moi_don",
+      "action": "foreach",
+      "label": "Thử OCR + tải PDF cho đơn đầu tiên",
+      "params": {
+        "over": "rows",
+        "as": "item",
+        "keyOf": "rowKey",
+        "max": 1,
+        "steps": [
+          "mo_don",
+          "ocr",
+          "tai_pdf",
+          "xoa_pdf",
+          "ve_danh_sach"
+        ]
+      },
+      "next": {
+        "ok": null
+      }
+    },
+    {
+      "id": "mo_don",
+      "action": "open_don",
+      "label": "Mở trang sửa đơn",
+      "params": {}
+    },
+    {
+      "id": "ocr",
+      "action": "ocr_lai",
+      "label": "OCR lại (chỉ điền form, KHÔNG lưu)",
+      "effect": "write"
+    },
+    {
+      "id": "tai_pdf",
+      "action": "tai_pdf_don",
+      "label": "Tải PDF tạm",
+      "params": {
+        "tatCa": false
+      }
+    },
+    {
+      "id": "xoa_pdf",
+      "action": "xoa_pdf_don",
+      "label": "Xóa PDF tạm"
+    },
+    {
+      "id": "ve_danh_sach",
+      "action": "back_to_list",
+      "label": "Về danh sách (bỏ qua hộp thoại rời trang, KHÔNG lưu)"
+    }
+  ]
+}
