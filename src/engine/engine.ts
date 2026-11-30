@@ -5,6 +5,8 @@ import { getPath } from './conditions';
 import fs from 'node:fs';
 import path from 'node:path';
 import { dirs } from '../paths';
+import { telegramBot } from '../telegram';
+import { dismissKnownModals } from '../watch/modals';
 import {
   CancelledError, SessionExpiredError, WorkError,
   type FlowDef, type RunContext, type StepDef, type StepState, type StepResult,
@@ -78,12 +80,13 @@ export async function runFlow(flow: FlowDef, ctx: RunContext, hooks: EngineHooks
       fs.writeFileSync(path.join(runDir, 'items.json'), JSON.stringify(results, null, 2));
       ctx.vars.items = results;
     };
+    const askCount: Record<number, number> = {};
     for (let i = 0; i < max; i++) {
       ctx.vars[as] = source[i]; ctx.vars.itemIndex = i;
       for (;;) {
         let childEffect: 'read' | 'write' = 'read';
         try {
-          for (const id of ids) { const child = byId.get(id); if (!child) throw new WorkError('bad_params', `foreach không tìm thấy step "${id}".`); childEffect = child.effect ?? actionEffects[child.action] ?? 'read'; ctx.stepId = child.id; const res = await actions[child.action](ctx, child.params ?? {}, child); await assertNotices(ctx); const outcome = res?.outcome ?? 'ok'; if (outcome !== 'ok') { const skipped = outcome === 'unsupported_form' || outcome === 'khong_tai_duoc'; results[i].status = skipped ? 'skipped' : 'skipped_error'; results[i].reason = `${child.id}: ${outcome} — ${res?.message ?? 'step trả outcome không phải ok'}`; ctx.log.warn(`Bỏ qua item ${i + 1}: ${results[i].reason}`, undefined, 'work'); if (!skipped) guard.recordFailure(String(results[i].key ?? i), results[i].reason ?? 'outcome không phải ok'); else guard.recordSuccess(); break; } }
+          for (const id of ids) { const child = byId.get(id); if (!child) throw new WorkError('bad_params', `foreach không tìm thấy step "${id}".`); childEffect = child.effect ?? actionEffects[child.action] ?? 'read'; ctx.stepId = child.id; const res = await actions[child.action](ctx, child.params ?? {}, child); await assertNotices(ctx); const outcome = res?.outcome ?? 'ok'; if (outcome !== 'ok') { const skipped = outcome === 'unsupported_form' || outcome === 'khong_tai_duoc' || outcome === 'bo_qua_don'; results[i].status = skipped ? 'skipped' : 'skipped_error'; results[i].reason = `${child.id}: ${outcome} — ${res?.message ?? 'step trả outcome không phải ok'}`; ctx.log.warn(`Bỏ qua item ${i + 1}: ${results[i].reason}`, undefined, 'work'); if (!skipped) guard.recordFailure(String(results[i].key ?? i), results[i].reason ?? 'outcome không phải ok'); else guard.recordSuccess(); break; } }
           if (results[i].status === 'not_run') { results[i].status = 'ok'; guard.recordSuccess(); }
           if (guard.open) { persist(); throw new WorkError('circuit_open', `Bộ ngắt mạch: ${guard.consecutiveFailures} đơn lỗi liên tiếp; cần can thiệp.`, undefined, 'needs_human'); }
           break;
@@ -100,6 +103,13 @@ export async function runFlow(flow: FlowDef, ctx: RunContext, hooks: EngineHooks
 const NO_CIRCUIT_BREAKER_CODES = new Set(['don_khong_xem_duoc']);
 
           const err = e instanceof WorkError ? e : new WorkError('item_system_error', (e as Error).message);
+          // Lỗi bất ngờ ở một đơn: hỏi người dùng qua Telegram (thử lại / bỏ qua / dừng) thay vì tự quyết.
+          if (!NO_CIRCUIT_BREAKER_CODES.has(err.code) && (askCount[i] ?? 0) < 3) {
+            const dec = await askItemFailure(ctx, i, source.length, String(results[i].key ?? i), err);
+            askCount[i] = (askCount[i] ?? 0) + 1;
+            if (dec === 'retry') { await recoverToList(ctx); results[i].status = 'not_run'; results[i].reason = undefined; continue; }
+            if (dec === 'stop') { persist(); throw new WorkError('nguoi_dung_dung', `Bạn chọn dừng cả lượt (đơn ${i + 1}: ${err.code}).`, undefined, 'needs_human'); }
+          }
           results[i].status = 'skipped_error'; results[i].reason = `${err.code}: ${err.message}`;
           ctx.log.warn(`Bỏ qua item ${i + 1}: ${results[i].reason}`, undefined, 'work');
           await ctx.diagnose(`item-${i + 1}`).catch(() => undefined);
@@ -274,5 +284,32 @@ const NO_CIRCUIT_BREAKER_CODES = new Set(['don_khong_xem_duoc']);
     const err = e as Error;
     ctx.log.error(`Quy trình dừng do lỗi: ${err.message}`, { stack: err.stack }, e instanceof WorkError ? 'work' : 'system');
     return { status: e instanceof WorkError && (e.code === 'write_uncertain' || e.outcome === 'needs_human') ? 'needs_attention' : 'failed', error: err.message, states, stepsRun };
+  }
+}
+
+
+/** Hỏi người dùng qua Telegram khi một đơn gặp lỗi bất ngờ. Trả 'skip' khi không hỏi được hoặc hết hạn (không dừng cả lượt). */
+async function askItemFailure(ctx: RunContext, index: number, total: number, key: string, err: WorkError): Promise<'retry' | 'skip' | 'stop'> {
+  if (!ctx.settings.hoiTelegramKhiLoiDon || !telegramBot.isConfigured()) return 'skip';
+  const shot = await ctx.page.screenshot({ timeout: 10000 }).catch(() => null);
+  ctx.log.warn(`Đơn ${index + 1}/${total} gặp lỗi lạ; đã gửi Telegram và chờ bạn chọn (thử lại / bỏ qua / dừng).`, undefined, 'work');
+  const idx = await telegramBot.askChoice(
+    shot,
+    `Đơn ${index + 1}/${total} (${key.slice(0, 8)}) gặp lỗi: ${err.code} — ${err.message}`.slice(0, 900) + '\nAnh chọn cách xử lý:',
+    ['Thử lại đơn này', 'Bỏ qua đơn này, sang đơn kế', 'Dừng cả lượt'],
+    ctx.settings.hoiTelegramChoMs,
+    () => ctx.checkCancel(),
+  );
+  if (idx === null) { ctx.log.warn('Không nhận được lựa chọn từ Telegram (hết hạn): bỏ qua đơn này, chạy tiếp.', undefined, 'work'); return 'skip'; }
+  return idx === 0 ? 'retry' : idx === 2 ? 'stop' : 'skip';
+}
+
+/** Đưa trình duyệt về trạng thái sạch trước khi làm lại một đơn: đóng hộp thoại đã biết rồi về danh sách (nếu có step back_to_list). */
+async function recoverToList(ctx: RunContext): Promise<void> {
+  try {
+    await dismissKnownModals(ctx);
+    if (actions.back_to_list) await actions.back_to_list(ctx, {}, undefined as any);
+  } catch (e) {
+    ctx.log.warn(`Không đưa được trình duyệt về danh sách trước khi thử lại: ${(e as Error).message.split('\n')[0]}`, undefined, 'work');
   }
 }

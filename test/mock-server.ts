@@ -127,10 +127,16 @@ async function render(){
           document.querySelector('#mockOcrModal [data-x="start"]').addEventListener('click',async()=>{
             document.getElementById('mockOcrModal').remove();
             // Hệ thật (chụp 30/11): hộp thoại đóng NGAY, OCR chạy nền; xong thì hiện toast thành công ngắn rồi form được điền. Lỗi thì toast lỗi.
-            const f=await (await fetch('/__edit_flags')).json();
+            const f=await (await fetch('/__edit_flags')).json(); f.ocrFailNow=(await (await fetch('/__ocr_fail_take')).json()).fail;
             const toast=(level,text)=>{ const host=document.querySelector('.ant-message')||Object.assign(document.createElement('div'),{className:'ant-message ant-message-top'}); if(!host.parentNode) document.body.appendChild(host); const n=document.createElement('div'); n.className='ant-message-notice ant-message-notice-'+level; n.innerHTML='<div class="ant-message-notice-content"><div class="ant-message-custom-content ant-message-'+level+'"><span></span></div></div>'; n.querySelector('span').textContent=text; host.appendChild(n); setTimeout(()=>n.remove(),2500); };
             setTimeout(()=>{
-              if(f.ocrEmpty){ toast('error','OCR không thành công. Vui lòng thử lại.'); return; }
+              if(f.ocrEmpty||f.ocrFailNow){
+                // Hệ thật (16:36): toast lỗi OCR + popup "Hệ thống vừa gặp lỗi" (Bỏ qua / Gửi lỗi)
+                toast('error','Không thể kết nối máy chủ. Kiểm tra mạng internet.'); toast('error','OCR lại "Scan_0009.pdf" không thành công');
+                document.body.insertAdjacentHTML('beforeend','<div class="ant-modal-root" id="mockErrPop"><div class="ant-modal-wrap"><div role="dialog" class="ant-modal"><div class="ant-modal-content"><div>Hệ thống vừa gặp lỗi</div><div>Không kết nối được máy chủ. Bạn có muốn gửi lỗi về hệ thống để bộ phận kỹ thuật xử lý không?</div><button type="button"><span>Bỏ qua</span></button><button type="button"><span>Gửi lỗi</span></button></div></div></div></div>');
+                document.querySelector('#mockErrPop button').addEventListener('click',()=>document.getElementById('mockErrPop').remove());
+                return;
+              }
               const i=document.createElement('input'); i.id='thongTinChiTietDon_ocrGia'; i.value='giá trị OCR giả'; (document.querySelector('.ocr-don-left-panel')||div).appendChild(i);
               toast('success','Đã OCR lại "Scan_0009.pdf" và điền thông tin vào form');
             }, f.ocrSlowMs||1200);
@@ -290,7 +296,7 @@ export function startMock(port = 0): Promise<Mock> {
   let apiFailures = 0; let apiFailureStatus = 503; const toasts: Array<{ level: string; text: string; ms: number }> = [];
   let listDelayMs = 250; let emptyButCounter: number | null = null; let counterMissing = false; let waitingCount = 22; let vanBanWaitingCount = 0;
   let mixedSoHieu = false;
-  let editBrokenN = 0; let editExpireOnce = false; let editFailN = 0; let editToastText = ''; let blankAfterEdit = false; let scanBroken = false; let scanCanvas = false; let ocrEmpty = false; let ocrSlowMs = 0; let blankRootN = 0;
+  let editBrokenN = 0; let editExpireOnce = false; let editFailN = 0; let editToastText = ''; let blankAfterEdit = false; let scanBroken = false; let scanCanvas = false; let ocrEmpty = false; let ocrSlowMs = 0; let blankRootN = 0; let ocrFailN = 0;
   let editFixture: 'trung' | 'tra-lai' = 'trung'; let leaveModal = false; let errPopup = false; let errPopupOnLoad = false; let noBackButton = false; let noHistory = false; let dropdownCloseImmediately = false;
   const missingUuids = new Set<string>();
   const uuidFixtures = new Map<string, string>();
@@ -337,6 +343,8 @@ export function startMock(port = 0): Promise<Mock> {
     if (p === '/__blank_after_edit') { blankAfterEdit = url.searchParams.get('value') !== '0'; res.end('ok'); return; }
     if (p === '/__scan_broken') { scanBroken = url.searchParams.get('value') !== '0'; res.end('ok'); return; }
     if (p === '/__blank_root') { blankRootN = Math.max(0, Number(url.searchParams.get('n') ?? 0)); res.end('ok'); return; }
+    if (p === '/__ocr_fail_n') { ocrFailN = Math.max(0, Number(url.searchParams.get('n') ?? 0)); res.end('ok'); return; }
+    if (p === '/__ocr_fail_take') { const fail = ocrFailN > 0; if (fail) ocrFailN--; res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ fail })); return; }
     if (p === '/__ocr_empty') { ocrEmpty = url.searchParams.get('value') !== '0'; res.end('ok'); return; }
     if (p === '/__ocr_slow') { ocrSlowMs = Math.max(0, Number(url.searchParams.get('ms') ?? 0)); res.end('ok'); return; }
     if (p === '/__scan_canvas') { scanCanvas = url.searchParams.get('value') !== '0'; res.end('ok'); return; }

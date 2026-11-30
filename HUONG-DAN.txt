@@ -281,3 +281,10 @@ PDF tạm nằm ở data\pdf-tam (tự xóa sau mỗi đơn; thư mục cũ hơn
 Nếu Telegram báo lỗi, nhật ký ghi rõ nhưng đơn vẫn được xử lý tiếp (không gửi lại mù quáng).
 
 Gửi lại cho kiến trúc sư sau khi chạy thử: nhật ký, nội dung/ảnh nhận được trên Telegram (che nếu muốn), và thư mục diagnostics nếu có lỗi.
+
+=== OCR LỖI / LỖI BẤT NGỜ: VISION HỎI ANH QUA TELEGRAM (30/11 chiều) ===
+- Khi hệ thống báo OCR không thành công (vd "Không thể kết nối máy chủ"): Vision tự bấm "Bỏ qua" ở popup "Hệ thống vừa gặp lỗi" (KHÔNG bao giờ bấm "Gửi lỗi"), chờ rồi tự OCR lại. Số lần tự thử lại: Cài đặt ocrThuLaiTuDong (mặc định 2).
+- Vẫn lỗi: Vision gửi ảnh màn hình qua Telegram kèm 4 nút: "Thử OCR lại" / "Bỏ qua OCR, vẫn đọc dữ liệu hiện có" / "Bỏ qua đơn này" / "Dừng cả lượt". Anh bấm nút nào Vision làm đúng như vậy.
+- Lỗi bất ngờ khác ở một đơn (không phải OCR): Vision cũng gửi Telegram kèm 3 nút: "Thử lại đơn này" / "Bỏ qua đơn này, sang đơn kế" / "Dừng cả lượt". Tắt tính năng này: bỏ tick hoiTelegramKhiLoiDon trong Cài đặt.
+- Anh không trả lời trong hoiTelegramChoMs (mặc định 20 phút): Vision bỏ qua đơn đó và chạy tiếp (không dừng cả lượt).
+- Hộp thoại lạ (chưa có trong danh mục): vẫn như cũ, Vision gửi ảnh + các nút để anh chọn và nhớ cho lần sau.

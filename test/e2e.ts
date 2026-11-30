@@ -51,7 +51,7 @@ const lastRows = () => JSON.parse(fs.readFileSync(files.lastRun, 'utf8'));
 
 console.log(`\n[E2E${group ? `:${group}` : ''}] Vision M1 với e-QLTA giả tại`, mock.base);
 
-updateSettings({ baseUrl: mock.base, browserChannel: 'chromium', headless: true, stepTimeoutMs: 12000, navTimeoutMs: 15000, loginWaitMs: 20000, maxRecoveries: 3 });
+updateSettings({ baseUrl: mock.base, browserChannel: 'chromium', headless: true, stepTimeoutMs: 12000, navTimeoutMs: 15000, loginWaitMs: 20000, maxRecoveries: 3, hoiTelegramKhiLoiDon: false });
 
 if (include('base')) {
 // 1. Chưa cấu hình tài khoản
@@ -432,7 +432,7 @@ const ROOT = mock.base.replace(/qla\/$/, '');
 const ctl = async (route: string) => { await fetch(ROOT + route.replace(/^\//, '')); };
 const clicksNow = async (): Promise<Array<{ text: string; aria: string; modal: boolean }>> => (await fetch(ROOT + '__clicks')).json();
 const resetMockEdit = async () => {
-  for (const r of ['__clicks_reset', '__leave_modal?value=0', '__err_popup?value=0', '__err_popup_on_load?value=0', '__edit_missing?uuids=', '__no_back_button?value=0', '__no_history?value=0', '__edit_fixture?value=trung', '__edit_expire?value=0', '__edit_fail?n=0', '__edit_toast?text=', '__blank_after_edit?value=0', '__scan_broken?value=0', '__scan_canvas?value=0', '__ocr_empty?value=0', '__ocr_slow?ms=0', '__blank_root?n=0']) await ctl(r);
+  for (const r of ['__clicks_reset', '__leave_modal?value=0', '__err_popup?value=0', '__err_popup_on_load?value=0', '__edit_missing?uuids=', '__no_back_button?value=0', '__no_history?value=0', '__edit_fixture?value=trung', '__edit_expire?value=0', '__edit_fail?n=0', '__edit_toast?text=', '__blank_after_edit?value=0', '__scan_broken?value=0', '__scan_canvas?value=0', '__ocr_empty?value=0', '__ocr_slow?ms=0', '__blank_root?n=0', '__ocr_fail_n?n=0']) await ctl(r);
   mock.setHideMenu('none'); mock.resetListScenario();
 };
 const DON_PRE = [
@@ -1701,6 +1701,65 @@ if (include('ocr')) {
     assert.equal(st.last?.status, 'ok', JSON.stringify(st.last));
     assert.ok(logs.slice(m).some((e) => /tải lại lần 1\/2/.test(e.msg)), 'phải tải lại trang trắng');
     ok('ocr g: trang /qla/ trắng → tải lại tự động, đăng nhập vẫn thành công');
+  }
+  // h. OCR lỗi tạm thời (toast + popup "Hệ thống vừa gặp lỗi") rồi thành công: tự đóng popup bằng "Bỏ qua" (không bao giờ "Gửi lỗi"), tự thử lại.
+  {
+    await resetMockEdit(); await ctl('__ocr_fail_n?n=1'); updateSettings({ choPhepOcrLai: true, ocrTimeoutMs: 20000, ocrThuLaiTuDong: 2 });
+    const m = mark(); const st = await runFlow('m2c-thu-ocr-pdf');
+    assert.equal(st.last?.status, 'ok', JSON.stringify(st.last));
+    const text = logs.slice(m).map((e) => e.msg).join('\n');
+    assert.match(text, /OCR lỗi lần 1\/3/);
+    assert.match(text, /OCR xong/);
+    assert.ok(!(await has('Gửi lỗi')), 'không được bấm "Gửi lỗi"');
+    ok('ocr h: OCR lỗi tạm thời → đóng popup bằng "Bỏ qua", tự thử lại, rồi thành công');
+  }
+  // i. OCR lỗi mãi: hỏi qua Telegram; thử các lựa chọn: bỏ qua OCR / bỏ qua đơn / dừng cả lượt.
+  {
+    const TOK = 'tok-ask'; const CHAT = '555';
+    let choice = 1; const asked: string[] = []; const queue: any[] = []; let uid = 1;
+    const srv = http.createServer(async (req, res) => {
+      const chunks: Buffer[] = []; for await (const c of req) chunks.push(c as Buffer);
+      const raw = Buffer.concat(chunks); const method = (req.url ?? '').split('/').pop()!.split('?')[0];
+      let result: any = { message_id: 1 };
+      if (method === 'getUpdates') { const off = Number(JSON.parse(raw.toString('utf8') || '{}').offset ?? 0); result = queue.filter((u) => u.update_id >= off); }
+      else if (method === 'sendMessage' || method === 'sendPhoto') {
+        const s = raw.toString('latin1'); const mm = /c:([a-z0-9]+):0/.exec(s);
+        if (mm) { asked.push(method); queue.push({ update_id: uid++, callback_query: { id: 'cb' + uid, data: `c:${mm[1]}:${choice}`, message: { message_id: 1, chat: { id: CHAT } } } }); }
+      }
+      res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ ok: true, result }));
+    });
+    await new Promise<void>((r) => srv.listen(0, '127.0.0.1', () => r()));
+    const port = (srv.address() as { port: number }).port;
+    process.env.QLTA_TG_POLL_SEC = '0';
+    const { telegramBot } = await import('../src/telegram');
+    try {
+      updateSettings({ choPhepOcrLai: true, ocrTimeoutMs: 20000, ocrThuLaiTuDong: 1, hoiTelegramKhiLoiDon: true, hoiTelegramChoMs: 15000, telegramEnabled: true, telegramBotToken: TOK, telegramChatId: CHAT, telegramApiBaseUrl: `http://127.0.0.1:${port}` });
+      await telegramBot.syncConfig();
+      // i1: chọn "Bỏ qua OCR, vẫn đọc dữ liệu hiện có" (index 1) → đơn đi tiếp, tải được PDF
+      await resetMockEdit(); await ctl('__ocr_empty?value=1'); choice = 1; asked.length = 0;
+      let m = mark(); let st = await runFlow('m2c-thu-ocr-pdf');
+      assert.equal(st.last?.status, 'ok', JSON.stringify(st.last));
+      assert.ok(asked.length >= 1, 'phải hỏi qua Telegram');
+      assert.ok(logs.slice(m).some((e) => /bỏ qua bước OCR, đọc dữ liệu đang hiện/.test(e.msg)));
+      assert.ok(logs.slice(m).some((e) => /Đã tải PDF tạm/.test(e.msg)), 'bỏ qua OCR thì vẫn tải PDF');
+      // i2: chọn "Bỏ qua đơn này" (index 2) → đơn bị bỏ qua, không tải PDF, lượt không bị dừng
+      await resetMockEdit(); await ctl('__ocr_empty?value=1'); choice = 2; asked.length = 0;
+      m = mark(); st = await runAny('m2c-thu-ocr-pdf');
+      assert.ok(logs.slice(m).some((e) => /bo_qua_don/.test(e.msg)), 'đơn phải bị đánh dấu bỏ qua');
+      assert.ok(!logs.slice(m).some((e) => /Đã tải PDF tạm/.test(e.msg)));
+      assert.notEqual(st.state, 'needs_attention');
+      // i3: chọn "Dừng cả lượt" (index 3) → cần can thiệp
+      await resetMockEdit(); await ctl('__ocr_empty?value=1'); choice = 3; asked.length = 0;
+      m = mark(); st = await runAny('m2c-thu-ocr-pdf');
+      assert.equal(st.state, 'needs_attention');
+      assert.ok(logs.slice(m).some((e) => /chọn dừng cả lượt/.test(e.msg)));
+      assert.ok(!(await has('Lưu thông tin')));
+      ok('ocr i: OCR lỗi mãi → hỏi Telegram: bỏ qua OCR / bỏ qua đơn / dừng cả lượt đều chạy đúng');
+    } finally {
+      updateSettings({ telegramEnabled: false, telegramBotToken: '', telegramApiBaseUrl: 'https://api.telegram.org', hoiTelegramKhiLoiDon: false });
+      await telegramBot.syncConfig();
+      await new Promise<void>((r) => { srv.closeAllConnections?.(); srv.close(() => r()); });
+    }
   }
   // f. M2d: OCR lại → đọc → gợi ý → tải PDF → gửi Telegram (tin + ảnh + PDF) → xóa PDF; không bấm Lưu.
   {
