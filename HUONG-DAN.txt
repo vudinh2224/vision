@@ -288,3 +288,11 @@ Gửi lại cho kiến trúc sư sau khi chạy thử: nhật ký, nội dung/�
 - Lỗi bất ngờ khác ở một đơn (không phải OCR): Vision cũng gửi Telegram kèm 3 nút: "Thử lại đơn này" / "Bỏ qua đơn này, sang đơn kế" / "Dừng cả lượt". Tắt tính năng này: bỏ tick hoiTelegramKhiLoiDon trong Cài đặt.
 - Anh không trả lời trong hoiTelegramChoMs (mặc định 20 phút): Vision bỏ qua đơn đó và chạy tiếp (không dừng cả lượt).
 - Hộp thoại lạ (chưa có trong danh mục): vẫn như cũ, Vision gửi ảnh + các nút để anh chọn và nhớ cho lần sau.
+
+=== M2d BẢN 2 (1/12): BÁO CÁO ĐẦY ĐỦ + CHỜ ANH QUYẾT ĐỊNH ===
+Mỗi đơn Vision gửi Telegram theo thứ tự: (1) ĐỀ XUẤT + căn cứ (luật khớp, lý do, các dữ kiện đã tính); (2) THÔNG TIN ĐƠN (hình thức nhận, ngày, người gửi, thủ tục, nội dung); (3) NGƯỜI ĐỨNG ĐƠN (tên, tư cách, giới tính, ngày sinh, CCCD, SĐT); (4) BẢN ÁN ĐỀ NGHỊ (số, ngày, tòa, cấp, thời hạn kháng nghị); (5) BẢN ÁN LIÊN QUAN; (6) KẾT QUẢ GIẢI QUYẾT LIÊN QUAN; (7) TỪNG ĐƠN LIÊN QUAN (số hiệu, trạng thái, người, BA/QĐ, thủ tục, thẩm phán, KQ GQ, người nhập…); rồi ảnh bảng đơn liên quan (đã nới khung để không bị cắt) và file PDF.
+Sau đó Vision hỏi bằng nút: "Duyệt: <đề xuất>" / "Tôi tự xử lý đơn này" / "Bỏ qua đơn này" / "Dừng cả lượt".
+- Duyệt hoặc Tôi tự xử lý: Vision GIỮ NGUYÊN đơn đang mở trong cửa sổ trình duyệt của Vision; anh thao tác và lưu ngay trong cửa sổ đó, xong bấm "Xong, sang đơn kế". Vision đọc thanh tóm tắt kết quả đã lưu và báo lại anh, rồi sang đơn kế.
+- Phiên bản này Vision CHƯA tự bấm "Chọn làm đơn trùng" hay "Lưu".
+- Mọi quyết định được ghi vào data\quyet-dinh.jsonl (đề xuất của Vision so với quyết định thật của anh) để sau này chấm độ chính xác của bộ luật.
+- Thời gian chờ tối đa: hoiTelegramChoMs (quyết định, mặc định 20 phút), choXuLyThuCongMs (anh xử lý xong, mặc định 60 phút).

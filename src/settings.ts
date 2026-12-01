@@ -87,6 +87,8 @@ export interface Settings {
   hoiTelegramKhiLoiDon: boolean;
   /** Thời gian tối đa chờ người dùng trả lời Telegram (ms); hết hạn thì bỏ qua đơn đó, KHÔNG dừng cả lượt. */
   hoiTelegramChoMs: number;
+  /** Thời gian tối đa chờ người dùng tự xử lý một đơn xong (ms) sau khi chọn "Tôi tự xử lý"/"Duyệt" trên Telegram. */
+  choXuLyThuCongMs: number;
   /** Selector tùy chọn cho trang đăng nhập SSO; để trống = tự nhận diện. */
   loginSelectors: { username: string; password: string; submit: string };
   /** Dấu hiệu cho biết đã vào được ứng dụng (khung giao diện chính). */
@@ -134,6 +136,7 @@ export const DEFAULT_SETTINGS: Settings = {
   ocrThuLaiTuDong: 2,
   hoiTelegramKhiLoiDon: true,
   hoiTelegramChoMs: 20 * 60 * 1000,
+  choXuLyThuCongMs: 60 * 60 * 1000,
   loginSelectors: { username: '', password: '', submit: '' },
   appReadySelector: '[data-menu-id], .ant-menu, .ant-layout-sider',
   telegramEnabled: false,
@@ -230,6 +233,7 @@ export function updateSettings(input: Record<string, any>): { credentialsChanged
   next.ocrTimeoutMs = num(input.ocrTimeoutMs, cur.ocrTimeoutMs, 10000, 900000);
   next.ocrThuLaiTuDong = num(input.ocrThuLaiTuDong, cur.ocrThuLaiTuDong, 0, 5);
   next.hoiTelegramChoMs = num(input.hoiTelegramChoMs, cur.hoiTelegramChoMs, 2000, 3600000);
+  next.choXuLyThuCongMs = num(input.choXuLyThuCongMs, cur.choXuLyThuCongMs, 2000, 6 * 3600000);
   next.slowMoMs = num(input.slowMoMs, cur.slowMoMs, 0, 5000);
   next.stepTimeoutMs = num(input.stepTimeoutMs, cur.stepTimeoutMs, 3000, 300000);
   next.navTimeoutMs = num(input.navTimeoutMs, cur.navTimeoutMs, 3000, 300000);

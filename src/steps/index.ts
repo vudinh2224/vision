@@ -8,7 +8,7 @@ import { read_don } from './don_read';
 import { read_related } from './don_related';
 import { luu_hinh_scan } from './scan';
 import { ocr_lai, tai_pdf_don, xoa_pdf_don } from './ocr';
-import { gui_don_telegram } from './don_telegram';
+import { gui_don_telegram, cho_quyet_dinh } from './don_telegram';
 import { liet_ke_ca_da_luu, luu_ho_so } from './don_save';
 import { bao_cao_goi_y, goi_y_don } from './don_suggest';
 import { read_tab_count, telegram_report } from './telegram';
@@ -40,6 +40,7 @@ export const actions: Record<string, StepFn> = {
   xoa_pdf_don,
   ocr_lai,
   gui_don_telegram,
+  cho_quyet_dinh,
   liet_ke_ca_da_luu,
   luu_ho_so,
   goi_y_don,
@@ -109,6 +110,7 @@ export const actionDocs: Record<string, { title: string; params: string; outcome
   read_related: { title: 'Đọc 3 bảng liên quan: bản án, kết quả giải quyết, đơn liên quan (chỉ đọc).', params: '{}', outcomes: 'ok · error' },
   tai_pdf_don: { title: 'Bấm nút tải tệp đang xem của khung tài liệu, lưu PDF TẠM vào data/pdf-tam/<uuid>/ (thao tác ĐỌC). Dùng xoa_pdf_don sau khi phân tích.', params: '{ "tatCa":false, "maxTep":5 }', outcomes: 'ok · khong_co_khung · khong_tai_duoc · khong_co_nut_tai · error' },
   xoa_pdf_don: { title: 'Xóa PDF tạm của đơn đang xử lý để giải phóng dung lượng.', params: '{}', outcomes: 'ok' },
+  cho_quyet_dinh: { title: 'Hỏi người dùng qua Telegram (Duyệt đề xuất / Tôi tự xử lý / Bỏ qua / Dừng) và CHỜ; không tự ghi lên hệ thống. Ghi quyết định vào data/quyet-dinh.jsonl.', params: '{ "choXongMs": số ms (tùy chọn) }', outcomes: 'ok' },
   gui_don_telegram: { title: 'Gửi Telegram báo cáo MỘT đơn: gợi ý + tóm tắt đơn liên quan + ảnh bảng đơn liên quan + PDF tạm (Phong tự quyết). Không bấm gì trên e-QLTA.', params: '{ "guiPdf":"luon|khi_can_hoi|khong", "chupBang":true }', outcomes: 'ok · khong_co_goi_y' },
   ocr_lai: { title: 'GHI TRÊN FORM (mutates:true, mặc định chặn): bấm "OCR lại" → "Bắt đầu OCR", chờ hệ thống điền form. Không bấm Lưu. Cần Cài đặt choPhepOcrLai = bật.', params: '{ "batBuoc": true }', outcomes: 'ok · bi_chan · khong_co_nut · error' },
   luu_hinh_scan: { title: 'Lưu cục bộ response/ảnh của khung bản scan, không bấm Tải tài liệu/OCR và không gửi dữ liệu ra ngoài.', params: '{}', outcomes: 'ok · khong_tai_duoc · error' },
