@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import type { Locator } from 'playwright';
-import { WorkError, type RunContext, type StepFn } from '../engine/types';
+import { CancelledError, WorkError, type RunContext, type StepFn } from '../engine/types';
 import { dirs } from '../paths';
 import { sanitizeTelegramError, telegramBot } from '../telegram';
 import { splitTelegramMessage, type RuntimeSuggestionEntry } from './don_suggest';
@@ -270,13 +270,22 @@ export const cho_quyet_dinh: StepFn = async (ctx, params) => {
   const ma = entry?.soHieuDon ?? entry?.maDon ?? urlDonId.slice(0, 8);
   const coDeXuat = Boolean(huong && huong !== 'can_hoi');
   const options = [...(coDeXuat ? [`✅ Duyệt: ${HUONG_TEN[huong as string] ?? huong}`] : []), 'Tôi tự xử lý đơn này', 'Bỏ qua đơn này', 'Dừng cả lượt'];
-  const askMs = ctx.settings.hoiTelegramChoMs;
-  ctx.log.warn(`Đơn ${ma}: đã gửi báo cáo, đang chờ bạn quyết định qua Telegram.`, undefined, 'work');
-  const idx = await telegramBot.askChoice(null, `Đơn ${ma}: Vision đề xuất ${coDeXuat ? HUONG_TEN[huong as string] : 'CẦN HỎI'}.\nAnh quyết định thế nào?`, options, askMs, () => ctx.checkCancel());
+  const askMs = Number(ctx.settings.hoiTelegramChoMs);
+  // Nguyên tắc: bước này LÀ chỗ chờ người. Không hỏi được / hết hạn thì DỪNG để người can thiệp, KHÔNG được chạy tiếp sang đơn kế.
+  if (!Number.isFinite(askMs) || askMs < 1000) throw new WorkError('ask_timeout_invalid', `Thời gian chờ trả lời Telegram không hợp lệ (${String(ctx.settings.hoiTelegramChoMs)}). Kiểm tra hoiTelegramChoMs trong Cài đặt.`, undefined, 'needs_human');
+  if (!telegramBot.getStatus().running) throw new WorkError('telegram_not_running', 'Telegram Bot không chạy nên không hỏi được quyết định (xem nhật ký lỗi kết nối Telegram). Đã dừng để anh xử lý, không tự chạy tiếp.', undefined, 'needs_human');
+  ctx.log.warn(`Đơn ${ma}: đã gửi báo cáo, đang chờ bạn quyết định qua Telegram (chờ tối đa ${Math.round(askMs / 60000)} phút).`, undefined, 'work');
+  const t0 = Date.now();
+  let idx: number | null;
+  try {
+    idx = await telegramBot.askChoice(null, `Đơn ${ma}: Vision đề xuất ${coDeXuat ? HUONG_TEN[huong as string] : 'CẦN HỎI'}.\nAnh quyết định thế nào?`, options, askMs, () => ctx.checkCancel());
+  } catch (e) {
+    if (e instanceof CancelledError) throw e;
+    throw new WorkError('telegram_ask_failed', `Không gửi được câu hỏi qua Telegram: ${sanitizeTelegramError((e as Error).message)}. Đã dừng để anh xử lý, không tự chạy tiếp.`, undefined, 'needs_human');
+  }
   if (idx === null) {
-    ctx.log.warn(`Đơn ${ma}: hết hạn chờ quyết định, bỏ qua đơn này (chưa xử lý).`, undefined, 'work');
-    ghiQuyetDinh(ctx, entry, 'het_han');
-    return { outcome: 'ok', message: 'Hết hạn chờ quyết định; bỏ qua đơn.' };
+    ghiQuyetDinh(ctx, entry, 'het_han', `đã chờ ${Math.round((Date.now() - t0) / 1000)} giây`);
+    throw new WorkError('het_han_cho_quyet_dinh', `Đơn ${ma}: chưa nhận được quyết định của anh (đã chờ ${Math.round((Date.now() - t0) / 1000)} giây). Đã dừng, đơn này CHƯA xử lý; chạy lại M2d khi anh sẵn sàng.`, undefined, 'needs_human');
   }
   const label = options[idx];
   const loai = label.startsWith('✅') ? 'duyet' : label.startsWith('Tôi tự') ? 'tu_xu_ly' : label.startsWith('Bỏ qua') ? 'bo_qua' : 'dung';
@@ -288,9 +297,15 @@ export const cho_quyet_dinh: StepFn = async (ctx, params) => {
     ? `Đã ghi nhận anh DUYỆT "${HUONG_TEN[huong as string]}" cho đơn ${ma}. Hiện Vision chưa tự thao tác lưu: anh xử lý giúp trong cửa sổ trình duyệt của Vision (đã mở sẵn đúng đơn), xong bấm nút bên dưới.`
     : `Anh xử lý đơn ${ma} trong cửa sổ trình duyệt của Vision (đã mở sẵn đúng đơn), xong bấm nút bên dưới.`;
   const xongMs = Number(params.choXongMs ?? ctx.settings.choXuLyThuCongMs);
-  const idx2 = await telegramBot.askChoice(null, nhac, ['Xong, sang đơn kế', 'Dừng cả lượt'], xongMs, () => ctx.checkCancel());
+  let idx2: number | null;
+  try {
+    idx2 = await telegramBot.askChoice(null, nhac, ['Xong, sang đơn kế', 'Dừng cả lượt'], xongMs, () => ctx.checkCancel());
+  } catch (e) {
+    if (e instanceof CancelledError) throw e;
+    throw new WorkError('telegram_ask_failed', `Không gửi được câu hỏi qua Telegram: ${sanitizeTelegramError((e as Error).message)}. Đã dừng để anh xử lý.`, undefined, 'needs_human');
+  }
   if (idx2 === 1) throw new WorkError('nguoi_dung_dung', 'Bạn chọn dừng cả lượt.', undefined, 'needs_human');
-  if (idx2 === null) { ctx.log.warn(`Đơn ${ma}: hết hạn chờ bạn xử lý xong; chuyển sang đơn kế (kiểm tra lại đơn này sau).`, undefined, 'work'); ghiQuyetDinh(ctx, entry, 'het_han_cho_xong'); return { outcome: 'ok', message: 'Hết hạn chờ xử lý.' }; }
+  if (idx2 === null) { ghiQuyetDinh(ctx, entry, 'het_han_cho_xong'); throw new WorkError('het_han_cho_xong', `Đơn ${ma}: hết thời gian chờ anh báo xử lý xong. Đã dừng (không sang đơn kế); kiểm tra lại đơn này.`, undefined, 'needs_human'); }
   const tomTat = await docTomTatDaLuu(ctx);
   ghiQuyetDinh(ctx, entry, `${loai}_xong`, tomTat);
   ctx.log.info(`Đơn ${ma}: bạn báo đã xử lý xong. Hệ thống ghi: ${tomTat || '(không đọc được thanh tóm tắt)'}`);

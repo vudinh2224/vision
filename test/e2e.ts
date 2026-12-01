@@ -1774,7 +1774,7 @@ if (include('ocr')) {
       else {
         if (method === 'sendMessage') text = JSON.parse(raw.toString('utf8') || '{}').text;
         const mm = /c:([a-z0-9]+):0/.exec(raw.toString('latin1'));
-        if (mm) { choices.push(choice); queue.push({ update_id: uid++, callback_query: { id: 'cb' + uid, data: `c:${mm[1]}:${choice}`, message: { message_id: 1, chat: { id: CHAT } } } }); }
+        if (mm && choice >= 0) { choices.push(choice); queue.push({ update_id: uid++, callback_query: { id: 'cb' + uid, data: `c:${mm[1]}:${choice}`, message: { message_id: 1, chat: { id: CHAT } } } }); }
         got.push({ method, text, bytes: raw.length, pdf: raw.includes(Buffer.from('%PDF')) });
       }
       res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ ok: true, result }));
@@ -1787,6 +1787,7 @@ if (include('ocr')) {
       await resetMockEdit(); await ctl('__clicks_reset');
       fs.rmSync(path.join(dirs.data, 'quyet-dinh.jsonl'), { force: true });
       updateSettings({ choPhepOcrLai: true, ocrTimeoutMs: 20000, hoiTelegramChoMs: 15000, choXuLyThuCongMs: 15000, telegramEnabled: true, telegramBotToken: TOK, telegramChatId: CHAT, telegramApiBaseUrl: `http://127.0.0.1:${port}` });
+      telegramBot.resetForTest();
       await telegramBot.syncConfig();
       // f1: chọn "Tôi tự xử lý" (nút 0 khi đề xuất là cần hỏi) rồi "Xong" (nút 0)
       choice = 0;
@@ -1813,6 +1814,13 @@ if (include('ocr')) {
       choice = 2; await resetMockEdit();
       const st3 = await runAny('m2d-xu-ly-cho-xu-ly');
       assert.equal(st3.state, 'needs_attention');
+      // f4: anh KHÔNG trả lời (hết hạn) → Vision phải DỪNG chờ người, tuyệt đối không tự chạy một mạch sang đơn kế
+      choice = -1; await resetMockEdit(); got.length = 0; updateSettings({ hoiTelegramChoMs: 3000 });
+      m = mark(); const st4 = await runAny('m2d-xu-ly-cho-xu-ly');
+      assert.equal(st4.state, 'needs_attention', 'không có quyết định thì phải dừng');
+      assert.equal(got.filter((x) => x.method === 'sendDocument').length, 1, 'chỉ được xử lý đúng 1 đơn rồi dừng');
+      assert.ok(logs.slice(m).some((e) => /chưa nhận được quyết định/.test(e.msg)));
+      ok('ocr f4: không có quyết định → dừng ở đơn đầu, không chạy một mạch');
       ok('ocr f: M2d báo cáo đầy đủ (đề xuất+căn cứ, đơn, người, bản án, đơn liên quan, ảnh, PDF) rồi chờ quyết định: tự xử lý / bỏ qua / dừng; xóa PDF; không bấm Lưu');
     } finally {
       updateSettings({ telegramEnabled: false, telegramBotToken: '', telegramApiBaseUrl: 'https://api.telegram.org' });
