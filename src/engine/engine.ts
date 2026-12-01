@@ -302,13 +302,19 @@ async function askItemFailure(ctx: RunContext, index: number, total: number, key
   if (!ctx.settings.hoiTelegramKhiLoiDon || !telegramBot.isConfigured()) return 'skip';
   const shot = await ctx.page.screenshot({ timeout: 10000 }).catch(() => null);
   ctx.log.warn(`Đơn ${index + 1}/${total} gặp lỗi lạ; đã gửi Telegram và chờ bạn chọn (thử lại / bỏ qua / dừng).`, undefined, 'work');
-  const idx = await telegramBot.askChoice(
+  let idx: number | null;
+  try {
+  idx = await telegramBot.askChoice(
     shot,
     `Đơn ${index + 1}/${total} (${key.slice(0, 8)}) gặp lỗi: ${err.code} — ${err.message}`.slice(0, 900) + '\nAnh chọn cách xử lý:',
     ['Thử lại đơn này', 'Bỏ qua đơn này, sang đơn kế', 'Dừng cả lượt'],
     ctx.settings.hoiTelegramChoMs,
     () => ctx.checkCancel(),
   );
+  } catch (e) {
+    if (e instanceof CancelledError) throw e;
+    ctx.log.warn(`Không hỏi được qua Telegram (${(e as Error).message.split('\n')[0]}): bỏ qua đơn này, chạy tiếp.`, undefined, 'work'); return 'skip';
+  }
   if (idx === null) { ctx.log.warn('Không nhận được lựa chọn từ Telegram (hết hạn): bỏ qua đơn này, chạy tiếp.', undefined, 'work'); return 'skip'; }
   return idx === 0 ? 'retry' : idx === 2 ? 'stop' : 'skip';
 }
