@@ -17,6 +17,37 @@ const PAGE_SIZE = 10;
 const row = fs.readFileSync(path.join(import.meta.dirname, 'fixtures', 'row-template.html'), 'utf8');
 const editTrung = fs.readFileSync(path.join(import.meta.dirname, 'fixtures', 'edit-don-trung.html'), 'utf8');
 const editTraLai = fs.readFileSync(path.join(import.meta.dirname, 'fixtures', 'edit-don-tra-lai.html'), 'utf8');
+/** Thay chuỗi `from` xuất hiện ĐẦU TIÊN sau id của một ô (để đổi giá trị đang hiện của ô chọn antd trong fixture). */
+const sauId = (html: string, id: string, from: string, to: string) => { const i = html.indexOf(`id="${id}"`); const j = i < 0 ? -1 : html.indexOf(from, i); return j < 0 ? html : html.slice(0, j) + to + html.slice(j + from.length); };
+/** Biến thể "đơn CHỜ XỬ LÝ" của fixture đơn GĐT/TT (giống hệ thật 02/12): bước chưa xong, thủ tục trống (OCR không điền), khối Xử lý đơn để mặc định. */
+const choXuLyVariant = (html: string) => {
+  let h = html.replace('htd-buoc__cham--xong', 'htd-buoc__cham--dang-lam').replace('Nội bộ · Đơn đủ điều kiện · Đã thụ lý · 19/11/2026', 'Nội bộ · Đơn không đủ điều kiện · Không');
+  h = sauId(h, 'thongTinBanAn_thuTucGiaiQuyet', '<span class="ant-select-selection-item" title="Chưa xác định">Chưa xác định</span>', '<span class="ant-select-selection-placeholder">Chọn thủ tục giải quyết</span>');
+  h = sauId(h, 'thongTinChuyenDonVO_maDonViChuyenDenNoiBo', 'title="Vụ Giám đốc, kiểm tra về kinh doanh, thương mại, phá sản, lao động, gia đình và người chưa thành niên">Vụ Giám đốc, kiểm tra về kinh doanh, thương mại, phá sản, lao động, gia đình và người chưa thành niên', 'title="Phòng Tiếp công dân và Xử lý đơn tư pháp">Phòng Tiếp công dân và Xử lý đơn tư pháp');
+  h = sauId(h, 'thongTinChuyenDonVO_trangThaiDon', 'title="Đơn đủ điều kiện">Đơn đủ điều kiện', 'title="Đơn không đủ điều kiện">Đơn không đủ điều kiện');
+  h = sauId(h, 'thongTinChuyenDonVO_trangThaiThuLyDon', 'title="Đã thụ lý">Đã thụ lý', 'title="Không">Không');
+  return h;
+};
+/** Biến thể "đơn chờ xử lý sau OCR còn thiếu ô bắt buộc" (giống đơn 5710 hệ thật 03/12): Giới tính, Tỉnh/Thành phố, Phường/Xã trống
+ * trong khi chữ địa danh OCR (ô ẩn tenTinh/tenXa) đã có; CCCD giả (chữ số thứ 4 = 1 → Nữ) hoặc trống (thieu-gt); SĐT người gửi có dấu chấm. Dữ liệu GIẢ. */
+const thieuVariant = (html: string, coCccd: boolean, kho = false) => {
+  let h = choXuLyVariant(html);
+  h = sauId(h, 'nguoiLienQuan_dsNguoiDungDon_0_gioiTinh', '<span class="ant-select-selection-item" title="Nam">Nam</span>', '<span class="ant-select-selection-placeholder">Chọn giới tính</span>');
+  h = sauId(h, 'thongTinChiTietDon_diaChiLienLac_maTinh', '<span class="ant-select-selection-item" title="Tỉnh Tỉnh Mẫu">Tỉnh Tỉnh Mẫu</span>', '<span class="ant-select-selection-placeholder">Chọn tỉnh</span>');
+  h = sauId(h, 'thongTinChiTietDon_diaChiLienLac_maXa', '<span class="ant-select-selection-item" title="Phường Mẫu Dầu">Phường Mẫu Dầu</span>', '<span class="ant-select-selection-placeholder">Chọn phường/xã</span>');
+  if (coCccd) h = sauId(h, 'nguoiLienQuan_dsNguoiDungDon_0_soCccd', 'value=""', 'value="001185012345"');
+  h = sauId(h, 'thongTinChiTietDon_soDienThoaiNguoiGui', 'value=""', 'value="0912.345.678"');
+  h = h.replace(/(id="thongTinBanAn_idDonTrung"[^>]*value=")[^"]*"/, '$1"'); // chưa có đơn trùng nào được chọn
+  if (kho) {
+    // "kho": OCR không đọc được CCCD (ô Số CCCD bắt buộc, chưa tick "Không có thông tin CCCD") và không đọc được bản án (số, ngày, tòa trống).
+    h = h.replace('<label class="ant-checkbox-wrapper ant-checkbox-wrapper-checked  ant-checkbox-"><span class="ant-checkbox ant-wave-target  ant-checkbox-checked">', '<label class="ant-checkbox-wrapper ant-checkbox-"><span class="ant-checkbox ant-wave-target">');
+    h = h.replace('<label  for="nguoiLienQuan_dsNguoiDungDon_0_soCccd"', '<label class="ant-form-item-required" for="nguoiLienQuan_dsNguoiDungDon_0_soCccd"');
+    h = h.replace('class="ant-input ant-input-disabled" disabled="" id="nguoiLienQuan_dsNguoiDungDon_0_soCccd"', 'class="ant-input" id="nguoiLienQuan_dsNguoiDungDon_0_soCccd"');
+    h = h.replace(/(id="thongTinBanAn_soBanAnQd"[^>]*value=")[^"]*"/, '$1"').replace(/(id="thongTinBanAn_ngayBanAnQd"[^>]*value=")[^"]*"/, '$1"');
+    h = sauId(h, 'thongTinBanAn_maToaXetXu', '<span class="ant-select-selection-item" title="Tòa án nhân dân tỉnh Tỉnh Mẫu">Tòa án nhân dân tỉnh Tỉnh Mẫu</span>', '<span class="ant-select-selection-placeholder">Chọn tòa</span>');
+  }
+  return h;
+};
 const fixtureBody = (html: string) => /<body[^>]*>([\s\S]*)<\/body>/i.exec(html)?.[1] ?? html;
 
 const NAMES = ['Nguyễn Văn An', 'Trần Thị Bình', 'Lê Văn Cường', 'Phạm Thị Dung', 'Hoàng Văn Em', 'Công ty TNHH Mộc Lan', 'Đỗ Thị Hoa', 'Vũ Văn Khánh'];
@@ -39,7 +70,7 @@ function renderRow(d: Don, stt: number, mixedSoHieu = false): string {
   const map: Record<string, string> = {
     rowKey: d.id, stt: String(stt), nguoiGui: d.ten, diaChi: `Số ${d.i + 1}, Phố Thử, Hà Nội`,
     ngayTrenDon: dd(d.i), ngayToaNhan: dd(d.i + 1), maDon: d.ma, soHieu: mixedSoHieu && d.i % 2 === 1 ? String(20260000 + d.i) : `TN-20261117-${(0xa0000 + d.i * 977).toString(16).toUpperCase()}`,
-    hinhThucDon: 'Đơn đề nghị GĐT/TT', hinhThucTiepNhan: d.i % 2 ? 'Bưu điện' : 'Điện tử',
+    hinhThucDon: d.i === 1 ? 'Đơn đề nghị GĐT, TT kèm CV' : 'Đơn đề nghị GĐT/TT', hinhThucTiepNhan: d.i % 2 ? 'Bưu điện' : 'Điện tử',
     quaHanTag: late ? '<span class="ant-tag ant-tag-red"><span>⚠</span><span>Đơn đã vượt quá hạn giải quyết</span></span>' : '',
     han: `${dd(d.i + 2).replace('/2026', '/2029')} (còn ${800 + d.i} ngày)`,
     soBa: `${100 + d.i}/2026/DS-PT`, ngayBa: dd(d.i), toaBa: COURTS[d.i % COURTS.length], thuTuc: 'Giám đốc thẩm',
@@ -121,6 +152,8 @@ async function render(){
         if(!dlBtn && ocrBtn){ ocrBtn.insertAdjacentHTML('afterend','<button type="button" class="ant-btn ant-btn-default"><span class="ant-btn-icon"><span role="img" aria-label="download" class="anticon anticon-download"></span></span></button>'); dlBtn=rp.querySelector('button:has([aria-label="download"])'); }
         if(dlBtn) dlBtn.addEventListener('click',()=>{ const a=document.createElement('a'); a.href='/qla/api/mock-scan.pdf'; a.download='Scan_0009.pdf'; document.body.appendChild(a); a.click(); a.remove(); });
         if(ocrBtn) ocrBtn.addEventListener('click',()=>{
+          // Kịch bản hệ thật 01/12: toast "Đã OCR lại" của ĐƠN TRƯỚC vẫn còn hiện khi bấm OCR đơn này
+          if(flags.ocrStaleToast){ const host=document.querySelector('.ant-message')||Object.assign(document.createElement('div'),{className:'ant-message ant-message-top'}); if(!host.parentNode) document.body.appendChild(host); const n=document.createElement('div'); n.className='ant-message-notice ant-message-notice-success'; n.innerHTML='<div class="ant-message-notice-content"><div class="ant-message-custom-content ant-message-success"><span>Đã OCR lại "Don_truoc.pdf" và điền thông tin vào form</span></div></div>'; host.appendChild(n); setTimeout(()=>n.remove(),8000); }
           document.body.insertAdjacentHTML('beforeend','<div class="ant-modal-root" id="mockOcrModal"><div class="ant-modal-wrap"><div role="dialog" class="ant-modal"><div class="ant-modal-content"><div class="ant-modal-title">OCR lại · chọn trang · Scan_0009.pdf</div><div role="listbox" aria-multiselectable="true"><div role="option" aria-selected="false">Trang 1</div></div><button type="button"><span>Chọn tất cả</span></button><button type="button"><span>Bỏ chọn</span></button><button type="button" data-x="cancel"><span>Hủy</span></button><button type="button" data-x="start" disabled><span>Bắt đầu OCR</span></button></div></div></div></div>');
           // Hệ thật: "Đang tải tệp…" + nút Bắt đầu OCR vô hiệu cho tới khi tải xong
           { const mm=document.getElementById('mockOcrModal'); const sp=document.createElement('div'); sp.className='ant-spin ant-spin-spinning'; sp.textContent='Đang tải tệp...'; mm.querySelector('.ant-modal-content').appendChild(sp); setTimeout(()=>{ sp.remove(); const b=mm.querySelector('[data-x="start"]'); if(b) b.removeAttribute('disabled'); }, 1500); }
@@ -139,6 +172,8 @@ async function render(){
               }
               const i=document.createElement('input'); i.id='thongTinChiTietDon_ocrGia'; i.value='giá trị OCR giả'; (document.querySelector('.ocr-don-left-panel')||div).appendChild(i);
               toast('success','Đã OCR lại "Scan_0009.pdf" và điền thông tin vào form');
+              // Hệ thật 02/12: OCR tìm ra nhiều bản án → hộp thoại "Chọn bản án", mỗi hàng một nút "Chọn" (trùng nhãn) + nút đóng X
+              if(f.chonBanAnModal){ document.body.insertAdjacentHTML('beforeend','<div class="ant-modal-root" id="mockChonBA"><div class="ant-modal-wrap"><div role="dialog" class="ant-modal"><div class="ant-modal-content"><button type="button" aria-label="Close" class="ant-modal-close"><span class="ant-modal-close-x"></span></button><div class="ant-modal-title">Chọn bản án</div><table><thead><tr><th>Số bản án</th><th>Ngày bản án</th><th>Tòa xét xử</th><th>Thao tác</th></tr></thead><tbody><tr><td>11/2026/HSST</td><td>01/02/2026</td><td>Tòa án nhân dân tỉnh Giả</td><td><button type="button" data-i="0"><span>Chọn</span></button></td></tr><tr><td>12/2026/HSST</td><td>02/02/2026</td><td>Tòa án nhân dân khu vực 9 - Giả</td><td><button type="button" data-i="1"><span>Chọn</span></button></td></tr></tbody></table></div></div></div></div>'); const mb=document.getElementById('mockChonBA'); mb.querySelectorAll('button[data-i]').forEach(b=>b.addEventListener('click',()=>{ fetch('/__chon_ban_an_da_chon?i='+b.dataset.i); mb.remove(); })); mb.querySelector('.ant-modal-close').addEventListener('click',()=>{ fetch('/__chon_ban_an_da_chon?i=dong'); mb.remove(); }); }
             }, f.ocrSlowMs||1200);
           });
           document.querySelector('#mockOcrModal [data-x="cancel"]').addEventListener('click',()=>document.getElementById('mockOcrModal').remove());
@@ -155,6 +190,73 @@ document.addEventListener('click',(e)=>{
   const x=e.target.closest('button,a');
   if(x){ fetch('/__clicks',{method:'POST',body:JSON.stringify({text:(x.innerText||'').trim(),aria:x.getAttribute('aria-label')||'',at:Date.now(),modal:!!x.closest('.ant-modal')})}).catch(()=>{}); }
 },true);
+// Ô chọn antd giả trên trang sửa đơn (giống hệ thật: danh sách thả xuống gắn vào body, có listbox id=<id>_list; ô readonly không gõ tìm được).
+document.head.insertAdjacentHTML('beforeend','<style>.ant-select-dropdown-hidden{display:none}</style>'); // như CSS antd thật
+const MOCK_OPTS={
+ thongTinBanAn_thuTucGiaiQuyet:['Giám đốc thẩm','Tái thẩm','Giám đốc thẩm, tái thẩm','Chưa xác định'],
+ thongTinChuyenDonVO_noiChuyenDen:['Nội bộ','Tòa khác','Ngoài Tòa án','Trả lại đơn','Xếp đơn','Lưu theo dõi'],
+ thongTinChuyenDonVO_maDonViChuyenDenNoiBo:['Phòng Tiếp công dân và Xử lý đơn tư pháp','Văn phòng Mẫu 1','Văn phòng Mẫu 2','Văn phòng Mẫu 3','Văn phòng Mẫu 4','Văn phòng Mẫu 5','Văn phòng Mẫu 6','Văn phòng Mẫu 7','Vụ Giám đốc kiểm tra về hình sự','Vụ Giám đốc, kiểm tra về dân sự','Vụ Giám đốc, kiểm tra về hành chính','Vụ Giám đốc, kiểm tra về kinh doanh, thương mại, phá sản, lao động, gia đình và người chưa thành niên'],
+ thongTinChuyenDonVO_trangThaiDon:['Đơn đủ điều kiện','Đơn không đủ điều kiện'],
+ nguoiLienQuan_dsNguoiDungDon_0_gioiTinh:['Nam','Nữ'],
+ loaiDon:['Đơn đề nghị GĐT/TT','Đơn khiếu nại tố cáo trong tố tụng','Đơn khác'],
+ thongTinChiTietDon_diaChiLienLac_maTinh:['Thành phố Hà Nội','Tỉnh Mẫu Sơn','Tỉnh Tỉnh Mẫu','Tỉnh Thử Nghiệm','Thành phố Mẫu'],
+ thongTinChiTietDon_diaChiLienLac_maXa:['Phường Mẫu Dầu','Xã Mẫu Dầu Hai','Phường Thử','Xã Thử Nghiệm'],
+ thongTinChuyenDonVO_trangThaiThuLyDon:['Thụ lý mới','Thụ lý mới trùng thẩm phán','Đơn khiếu nại khi có TLĐ','Không'],
+};
+document.addEventListener('click',(e)=>{
+  const selr=e.target.closest('.edit-page .ant-select .ant-select-selector'); if(!selr) return;
+  const sel=selr.closest('.ant-select'); const inp=sel.querySelector('input[role="combobox"]'); const id=inp&&inp.id; const opts=id&&MOCK_OPTS[id]; if(!opts) return;
+  document.querySelectorAll('.ant-select-dropdown.mock-form-dd').forEach(x=>x.remove());
+  const r=sel.getBoundingClientRect(); const dd=document.createElement('div'); dd.className='ant-select-dropdown mock-form-dd';
+  dd.style.cssText='position:absolute;z-index:2000;background:#fff;border:1px solid #ccc;left:'+(r.left+window.scrollX)+'px;top:'+(r.bottom+window.scrollY)+'px;width:'+Math.max(r.width,300)+'px';
+  // danh sách ảo: chỉ vẽ tối đa 8 mục đầu (sau khi lọc) như rc-virtual-list
+  const draw=(q)=>{ const list=opts.filter(o=>!q||o.toLowerCase().includes(q.toLowerCase())).slice(0,8);
+    dd.innerHTML='<div><div role="listbox" id="'+id+'_list" style="height:0;width:0;overflow:hidden"></div><div class="rc-virtual-list"><div class="rc-virtual-list-holder" style="max-height:256px;overflow-y:auto">'+list.map((o,k)=>'<div class="ant-select-item ant-select-item-option'+(q&&k===0?' ant-select-item-option-active':'')+'" title="'+o+'"><div class="ant-select-item-option-content">'+o+'</div></div>').join('')+'</div></div></div>'; };
+  draw(''); document.body.appendChild(dd); inp.setAttribute('aria-expanded','true');
+  // Hệ thật 03/12 (ô tìm ProForm): gõ xong → vòng xoay → danh sách vẽ lại HAI lần (mục cũ bị tháo khỏi trang); Enter chọn mục đang tô sáng.
+  if(!inp.readOnly){
+    inp.oninput=()=>{ const q=inp.value; dd.innerHTML='<div class="ant-spin ant-spin-spinning">…</div>'; setTimeout(()=>draw(q),350); setTimeout(()=>draw(q),700); };
+    inp.onkeydown=(ev)=>{ if(ev.key==='Enter'){ const a=dd.querySelector('.ant-select-item-option-active'); if(a) a.click(); } };
+  }
+  dd.addEventListener('click',(ev)=>{ const o=ev.target.closest('.ant-select-item-option'); if(!o) return; const v=o.getAttribute('title');
+    sel.querySelectorAll('.ant-select-selection-placeholder').forEach(x=>x.remove());
+    let it=sel.querySelector('.ant-select-selection-item'); if(!it){ it=document.createElement('span'); it.className='ant-select-selection-item'; (sel.querySelector('.ant-select-selection-search')||selr).insertAdjacentElement('afterend',it); }
+    it.setAttribute('title',v); it.textContent=v; inp.value=''; dd.classList.add('ant-select-dropdown-hidden'); inp.setAttribute('aria-expanded','false');
+    fetch('/__form_set',{method:'POST',body:JSON.stringify({id:id,value:v})}).catch(()=>{});
+    if(id==='loaiDon'&&v==='Đơn khác'){ ['thongTinBanAn_soBanAnQd','thongTinBanAn_ngayBanAnQd','thongTinBanAn_maToaXetXu','thongTinBanAn_thuTucGiaiQuyet','thongTinBanAn_loaiQdBa'].forEach(x=>document.querySelector('label[for="'+x+'"]')?.classList.remove('ant-form-item-required')); }
+    // Hệ thật 03/12: chọn "Thụ lý mới" → e-QLTA TỰ điền Đơn vị chuyển đến theo loại án (và tự chọn thẩm quyền). Không phải thao tác của Vision.
+    if(id==='thongTinChuyenDonVO_trangThaiThuLyDon'&&v==='Thụ lý mới'){ fetch('/__edit_flags').then(r=>r.json()).then(f=>{ if(!f.autoDonVi) return;
+      const la=(document.getElementById('thongTinChuyenDonVO_loaiVuAn')?.closest('.ant-select')?.querySelector('.ant-select-selection-item')?.getAttribute('title'))||'';
+      const KD='Vụ Giám đốc, kiểm tra về kinh doanh, thương mại, phá sản, lao động, gia đình và người chưa thành niên';
+      const dv={'Dân sự':'Vụ Giám đốc, kiểm tra về dân sự','Hình sự':'Vụ Giám đốc kiểm tra về hình sự','Hành chính':'Vụ Giám đốc, kiểm tra về hành chính','Hôn nhân gia đình':KD,'Kinh doanh thương mại':KD}[la];
+      const s2=document.getElementById('thongTinChuyenDonVO_maDonViChuyenDenNoiBo')?.closest('.ant-select'); const it2=s2&&s2.querySelector('.ant-select-selection-item');
+      if(dv&&it2){ it2.setAttribute('title',dv); it2.textContent=dv; } }).catch(()=>{}); }
+  });
+});
+// Ô tick "Không có thông tin CCCD" (antd Checkbox): tick → ô Số CCCD bị khóa và hết bắt buộc; bỏ tick → ngược lại.
+document.addEventListener('change',(e)=>{ const cb=e.target; if(!cb.matches||!cb.matches('.edit-page .ant-checkbox-input')) return; const lb=cb.closest('label.ant-checkbox-wrapper'); if(!lb||!/Không có thông tin CCCD/.test(lb.textContent)) return;
+  lb.classList.toggle('ant-checkbox-wrapper-checked',cb.checked); lb.querySelector('.ant-checkbox')?.classList.toggle('ant-checkbox-checked',cb.checked);
+  const inp=document.getElementById('nguoiLienQuan_dsNguoiDungDon_0_soCccd'); const l2=document.querySelector('label[for="nguoiLienQuan_dsNguoiDungDon_0_soCccd"]'); if(inp) inp.disabled=cb.checked; if(l2) l2.classList.toggle('ant-form-item-required',!cb.checked); });
+// Nút "Lưu thông tin" giả (giống antd Form): ô bắt buộc trống / SĐT có ký tự ngoài chữ số → ô viền đỏ + dòng lỗi dưới ô + toast lỗi;
+// đủ → ghi /__saved rồi toast thành công. luuMode=loi_may_chu → chỉ toast "Máy chủ phản hồi chậm" (không rõ đã lưu chưa).
+document.addEventListener('click',async(e)=>{
+  const b=e.target.closest('.edit-page button'); if(!b||(b.innerText||'').trim()!=='Lưu thông tin') return;
+  const page=b.closest('.edit-page'); const f=await (await fetch('/__edit_flags')).json();
+  page.querySelectorAll('.mock-err').forEach(x=>x.remove()); page.querySelectorAll('.ant-form-item-has-error').forEach(x=>x.classList.remove('ant-form-item-has-error'));
+  if(f.luuMode==='loi_may_chu'){ visionToast('error','Máy chủ phản hồi chậm. Vui lòng thử lại.',3000); return; }
+  if(f.luuMode==='can_cong_van'){ visionToast('warning','Vui lòng thêm ít nhất một công văn trước khi lưu',3000); return; } // hệ thật 04/12: đơn kèm CV chưa có công văn
+  const errs=[];
+  page.querySelectorAll('label.ant-form-item-required[for]').forEach(lb=>{ if(!lb.getClientRects().length) return; const el=document.getElementById(lb.getAttribute('for')); if(!el) return; const sel=el.closest('.ant-select'); const v=sel?Array.from(sel.querySelectorAll('.ant-select-selection-item')).map(x=>x.textContent.trim()).join(''):(el.tagName==='INPUT'||el.tagName==='TEXTAREA')?String(el.value||'').trim():(el.querySelector('input:checked')?'x':''); if(!v) errs.push([lb,'Vui lòng nhập '+String(lb.getAttribute('title')||lb.textContent).trim().toLowerCase()]); });
+  page.querySelectorAll('input[id]').forEach(el=>{ if(/(_sdt|soDienThoai\\w*)$/.test(el.id)&&el.value&&!/^\\d+$/.test(el.value)&&el.getClientRects().length){ errs.push([page.querySelector('label[for="'+el.id+'"]')||el,'Số điện thoại không đúng định dạng']); } });
+  if(errs.length){ for(const [lb,msg] of errs){ const fi=lb.closest('.ant-form-item'); if(!fi) continue; fi.classList.add('ant-form-item-has-error'); const d=document.createElement('div'); d.className='ant-form-item-explain mock-err'; d.innerHTML='<div class="ant-form-item-explain-error"></div>'; d.firstChild.textContent=msg; (fi.querySelector('.ant-form-item-control')||fi).appendChild(d); } visionToast('error','Vui lòng kiểm tra lại thông tin',2500); return; }
+  const v={}; ['thongTinChuyenDonVO_noiChuyenDen','thongTinChuyenDonVO_maDonViChuyenDenNoiBo','thongTinChuyenDonVO_trangThaiDon','thongTinChuyenDonVO_trangThaiThuLyDon','nguoiLienQuan_dsNguoiDungDon_0_gioiTinh','thongTinChiTietDon_diaChiLienLac_maTinh','thongTinChiTietDon_diaChiLienLac_maXa','thongTinBanAn_thuTucGiaiQuyet','loaiDon'].forEach(id=>{ const s2=document.getElementById(id)?.closest('.ant-select'); v[id]=s2?.querySelector('.ant-select-selection-item')?.getAttribute('title')||''; });
+  v.thongTinChiTietDon_soDienThoaiNguoiGui=document.getElementById('thongTinChiTietDon_soDienThoaiNguoiGui')?.value||'';
+  v.khongCccd=document.getElementById('nguoiLienQuan_dsNguoiDungDon_0_soCccd')?.disabled?'1':'';
+  v.__uuid=location.pathname.split('/').pop();
+  await fetch('/__saved',{method:'POST',body:JSON.stringify(v)});
+  setTimeout(()=>visionToast('success','Cập nhật đơn thành công',2500),300);
+});
+document.addEventListener('keydown',(e)=>{ if(e.key==='Escape') document.querySelectorAll('.ant-select-dropdown.mock-form-dd').forEach(x=>x.classList.add('ant-select-dropdown-hidden')); });
 window.__leaveNow=()=>{ if(window.__fromList) history.back(); else { history.pushState({},'','/qla/quan-ly-don/danh-sach-don'); render(); } };
 document.addEventListener('click',async(e)=>{
   const eb=e.target.closest('button[aria-label="Sửa đơn"]');
@@ -178,6 +280,7 @@ const LIST=\`
   <label class="ant-radio-wrapper"><span class="ant-radio"><input class="ant-radio-input" type="radio" name="f" value="CHO_XU_LY"></span><span>Chờ xử lý</span></label>
   <label class="ant-radio-wrapper"><span class="ant-radio"><input class="ant-radio-input" type="radio" name="f" value="LANH_DAO_TRA_LAI"></span><span>Lãnh đạo trả lại</span></label>
 </div>
+<div class="ant-form mock-filter"><div class="ant-form-item"><div class="ant-form-item-label"><label>Số hiệu đơn</label></div><input class="ant-input" id="f_sohieu" placeholder="Nhập số hiệu"></div><div class="ant-form-item"><div class="ant-form-item-label"><label>Phạm vi tìm kiếm</label></div><div class="ant-select"><span class="ant-select-selection-search"><input role="combobox" readonly></span><span class="ant-select-selection-item" title="Tất cả">Tất cả</span></div></div><div class="ant-form-item"><div class="ant-form-item-label"><label>Loại án</label></div><div class="ant-select" id="f_loaian"><span class="ant-select-selection-search"><input role="combobox" readonly></span><span class="ant-select-selection-placeholder">--- Tất cả ---</span></div></div><div class="ant-form-item"><div class="ant-form-item-label"><label>Số văn bản</label></div><input class="ant-input" id="f_sovb"></div><button type="button" id="f_tim">Tìm kiếm</button><button type="button" id="f_xoa">Xóa bộ lọc</button></div>
 <div class="ant-spin ant-spin-spinning" id="spin">Đang tải…</div>
 <table class="ant-table-container"><thead><tr><th>STT</th><th>Thông tin người gửi</th><th>Thông tin đơn</th><th>Số đơn</th><th>Thông tin giải quyết</th><th>Xử lý / Sửa</th><th>Thao tác</th></tr></thead>
 <tbody class="ant-table-tbody" id="tb"></tbody></table>
@@ -189,11 +292,13 @@ const LIST=\`
 function initList(root){
   let tab='tong-so', radio='TAT_CA', page=1, pageSize=${PAGE_SIZE}, counters={all:0,mine:0,wait:0,doing:0};
   const q=(s)=>root.querySelector(s);
+  let loaiAn='';
+  const veLoc=()=>{ const sel=q('#f_loaian'); if(!sel) return; sel.querySelectorAll('.ant-select-selection-item,.ant-select-selection-placeholder').forEach(x=>x.remove()); sel.insertAdjacentHTML('beforeend', loaiAn?'<span class="ant-select-selection-item" title="'+loaiAn+'">'+loaiAn+'</span>':'<span class="ant-select-selection-placeholder">--- Tất cả ---</span>'); };
   const TABS=[['tong-so','Tổng số','all'],['don-cua-toi','Đơn của tôi','mine'],['cho-xu-ly','Chờ xử lý','wait'],['dang-xu-ly','Đang xử lý','doing'],['da-xu-ly','Đã xử lý',null]];
   const drawTabs=()=>{ q('#tabs').innerHTML=TABS.map(([k,l,c])=>'<div data-node-key="'+k+'" class="ant-tabs-tab'+(k===tab?' ant-tabs-tab-active':'')+'"><div role="tab" aria-selected="'+(k===tab)+'" class="ant-tabs-tab-btn"><span>'+l+(c&&counters[c]!==null?' ('+counters[c]+')':'')+'</span></div></div>').join(''); };
   async function load(){
     q('#spin').classList.add('ant-spin-spinning');
-    const r=await fetch('/qla/api/don?tab='+tab+'&radio='+radio+'&page='+page+'&pageSize='+pageSize);
+    const r=await fetch('/qla/api/don?tab='+tab+'&radio='+radio+'&page='+page+'&pageSize='+pageSize+'&loaiAn='+encodeURIComponent(loaiAn)+'&soVb='+encodeURIComponent(q('#f_sovb')?q('#f_sovb').value:''));
     if(r.status===401){ location.href='/sso/login'; return; }
     if(!r.ok){ return; }
     const j=await r.json(); counters=j.counters;
@@ -230,7 +335,10 @@ function initList(root){
   }));
   q('.ant-pagination-prev button').addEventListener('click',()=>{ if(q('.ant-pagination-prev').classList.contains('ant-pagination-disabled')) return; page--; load(); });
   q('.ant-pagination-next button').addEventListener('click',()=>{ if(q('.ant-pagination-next').classList.contains('ant-pagination-disabled')) return; page++; load(); });
-  drawTabs(); load();
+  q('#f_xoa').addEventListener('click',()=>{ loaiAn=''; q('#f_sovb').value=''; q('#f_sohieu').value=''; veLoc(); page=1; load(); });
+  q('#f_tim').addEventListener('click',()=>{ page=1; load(); });
+  // e-QLTA khôi phục "Lần tìm gần nhất" (lưu phía máy chủ) mỗi khi mở lại danh sách.
+  fetch('/__list_filter').then(r=>r.json()).then(f=>{ loaiAn=f.loaiAn||''; q('#f_sovb').value=f.soVb||''; veLoc(); drawTabs(); load(); });
 }
 const VAN_BAN_LIST=\`
 <h2>Danh sách văn bản</h2>
@@ -296,11 +404,12 @@ export function startMock(port = 0): Promise<Mock> {
   let apiFailures = 0; let apiFailureStatus = 503; const toasts: Array<{ level: string; text: string; ms: number }> = [];
   let listDelayMs = 250; let emptyButCounter: number | null = null; let counterMissing = false; let waitingCount = 22; let vanBanWaitingCount = 0;
   let mixedSoHieu = false;
-  let editBrokenN = 0; let editExpireOnce = false; let editFailN = 0; let editToastText = ''; let blankAfterEdit = false; let scanBroken = false; let scanCanvas = false; let ocrEmpty = false; let ocrSlowMs = 0; let blankRootN = 0; let ocrFailN = 0;
-  let editFixture: 'trung' | 'tra-lai' = 'trung'; let leaveModal = false; let errPopup = false; let errPopupOnLoad = false; let noBackButton = false; let noHistory = false; let dropdownCloseImmediately = false;
+  let editBrokenN = 0; let editExpireOnce = false; let editFailN = 0; let editToastText = ''; let blankAfterEdit = false; let scanBroken = false; let scanCanvas = false; let ocrEmpty = false; let ocrSlowMs = 0; let blankRootN = 0; let ocrFailN = 0; let ocrStaleToast = false; let chonBanAnModal = false; let chonBanAnDaChon = '';
+  let editFixture: 'trung' | 'tra-lai' = 'trung'; let editVariant = ''; let luuMode = ''; let listFilter = { loaiAn: '', soVb: '' }; const daLuuIds = new Set<string>(); /* hệ thật: lưu xong (Xử lý = Nội bộ…) đơn rời tab Chờ xử lý */ const saved: Array<Record<string, string>> = []; let autoDonVi = true; let leaveModal = false; let errPopup = false; let errPopupOnLoad = false; let noBackButton = false; let noHistory = false; let dropdownCloseImmediately = false;
   const missingUuids = new Set<string>();
   const uuidFixtures = new Map<string, string>();
   const clicks: Array<{ text: string; aria: string; at: number; modal: boolean }> = [];
+  const formSets: Array<{ id: string; value: string }> = [];
 
   const sid = (req: http.IncomingMessage) => /(?:^|;\s*)mock_sid=([\w-]+)/.exec(req.headers.cookie ?? '')?.[1];
   const authed = (req: http.IncomingMessage) => { const s = sid(req); return !!s && sessions.has(s); };
@@ -326,6 +435,12 @@ export function startMock(port = 0): Promise<Mock> {
     if (p === '/__list_delay') { listDelayMs = Math.max(0, Number(url.searchParams.get('ms') ?? 0)); res.end('ok'); return; }
     if (p === '/__list_empty_but_counter') { emptyButCounter = Math.max(0, Number(url.searchParams.get('n') ?? 4)); res.end('ok'); return; }
     if (p === '/__counter_missing') { counterMissing = true; res.end('ok'); return; }
+    if (p === '/__list_filter') { if (url.searchParams.has('loaiAn')) { listFilter = { loaiAn: url.searchParams.get('loaiAn') ?? '', soVb: url.searchParams.get('soVb') ?? '' }; res.end('ok'); return; } res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify(listFilter)); return; }
+    if (p === '/__da_luu_reset') { daLuuIds.clear(); res.end('ok'); return; }
+    if (p === '/__luu_mode') { luuMode = url.searchParams.get('value') ?? ''; res.end('ok'); return; }
+    if (p === '/__saved') { if (req.method === 'POST') { let body = ''; for await (const c of req) body += c; try { const x = JSON.parse(body); saved.push(x); if (x.__uuid) daLuuIds.add(String(x.__uuid)); } catch {} res.end('ok'); return; } res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(saved.splice(0))); return; }
+    if (p === '/__auto_don_vi') { autoDonVi = url.searchParams.get('value') !== '0'; res.end('ok'); return; }
+    if (p === '/__edit_variant') { editVariant = url.searchParams.get('value') ?? ''; res.end('ok'); return; }
     if (p === '/__edit_fixture') { editFixture = url.searchParams.get('value') === 'tra-lai' || url.searchParams.get('fixture') === 'tra-lai' ? 'tra-lai' : 'trung'; res.end('ok'); return; }
     if (p === '/__err_popup') { errPopup = url.searchParams.get('value') !== '0'; res.end('ok'); return; }
     if (p === '/__err_popup_on_load') { errPopupOnLoad = url.searchParams.get('value') !== '0'; res.end('ok'); return; }
@@ -334,7 +449,7 @@ export function startMock(port = 0): Promise<Mock> {
     if (p === '/__no_back_button') { noBackButton = url.searchParams.get('value') !== '0'; res.end('ok'); return; }
     if (p === '/__no_history') { noHistory = url.searchParams.get('value') !== '0'; res.end('ok'); return; }
     if (p === '/__clicks') { if (req.method === 'POST') { let body = ''; for await (const c of req) body += c; try { clicks.push(JSON.parse(body)); } catch {} res.end('ok'); return; } res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(clicks)); return; }
-    if (p === '/__edit_flags') { const oncePopup = errPopupOnLoad; errPopupOnLoad = false; res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify({ errPopup, errPopupOnLoad: oncePopup, leaveModal, noBackButton, noHistory, dropdownCloseImmediately, scanBroken, scanCanvas, ocrEmpty, ocrSlowMs })); return; }
+    if (p === '/__edit_flags') { const oncePopup = errPopupOnLoad; errPopupOnLoad = false; res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' }); res.end(JSON.stringify({ errPopup, errPopupOnLoad: oncePopup, leaveModal, noBackButton, noHistory, dropdownCloseImmediately, scanBroken, scanCanvas, ocrEmpty, ocrSlowMs, ocrStaleToast, chonBanAnModal, autoDonVi, luuMode })); return; }
     if (p === '/__dropdown_close') { dropdownCloseImmediately = url.searchParams.get('value') !== '0'; res.end('ok'); return; }
     if (p === '/__edit_expire') { editExpireOnce = url.searchParams.get('value') !== '0'; res.end('ok'); return; }
     if (p === '/__edit_broken') { editBrokenN = Math.max(0, Number(url.searchParams.get('n') ?? 1)); res.end('ok'); return; }
@@ -346,9 +461,14 @@ export function startMock(port = 0): Promise<Mock> {
     if (p === '/__ocr_fail_n') { ocrFailN = Math.max(0, Number(url.searchParams.get('n') ?? 0)); res.end('ok'); return; }
     if (p === '/__ocr_fail_take') { const fail = ocrFailN > 0; if (fail) ocrFailN--; res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ fail })); return; }
     if (p === '/__ocr_empty') { ocrEmpty = url.searchParams.get('value') !== '0'; res.end('ok'); return; }
+    if (p === '/__chon_ban_an') { chonBanAnModal = url.searchParams.get('value') !== '0'; chonBanAnDaChon = ''; res.end('ok'); return; }
+    if (p === '/__chon_ban_an_da_chon') { chonBanAnDaChon = String(url.searchParams.get('i') ?? ''); res.end('ok'); return; }
+    if (p === '/__chon_ban_an_ket_qua') { res.end(chonBanAnDaChon); return; }
+    if (p === '/__ocr_stale_toast') { ocrStaleToast = url.searchParams.get('value') !== '0'; res.end('ok'); return; }
     if (p === '/__ocr_slow') { ocrSlowMs = Math.max(0, Number(url.searchParams.get('ms') ?? 0)); res.end('ok'); return; }
     if (p === '/__scan_canvas') { scanCanvas = url.searchParams.get('value') !== '0'; res.end('ok'); return; }
     if (p === '/__clicks_reset') { clicks.length = 0; res.end('ok'); return; }
+    if (p === '/__form_set') { if (req.method === 'POST') { let body = ''; for await (const c of req) body += c; try { formSets.push(JSON.parse(body)); } catch {} res.end('ok'); return; } res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(formSets.splice(0))); return; }
 
     if (p === '/sso/login') {
       stats.ssoHits++;
@@ -389,13 +509,14 @@ export function startMock(port = 0): Promise<Mock> {
       const page = Math.max(1, Number(url.searchParams.get('page') ?? 1));
       const reqPageSize = Math.max(1, Number(url.searchParams.get('pageSize') ?? PAGE_SIZE));
       const byTab = (d: Don) => tab === 'cho-xu-ly' ? d.status === 'CHO_XU_LY' : tab === 'dang-xu-ly' ? d.status === 'DANG_XU_LY' : tab === 'da-xu-ly' ? false : true;
-      const list = blank || emptyButCounter !== null ? [] : data.filter((d) => byTab(d) && (radio === 'TAT_CA' || d.status === radio)).filter((d) => tab !== 'cho-xu-ly' || d.i < waitingCount);
+      const locSan = !!(url.searchParams.get('loaiAn') || url.searchParams.get('soVb'));
+      const list = blank || emptyButCounter !== null || locSan ? [] : data.filter((d) => byTab(d) && (radio === 'TAT_CA' || d.status === radio)).filter((d) => tab !== 'cho-xu-ly' || (d.i < waitingCount && !daLuuIds.has(d.id)));
       const slice = list.slice((page - 1) * reqPageSize, page * reqPageSize);
       await new Promise((r) => setTimeout(r, listDelayMs)); // độ trễ mạng giả
       res.writeHead(200, { 'content-type': 'application/json' });
       res.end(JSON.stringify({
         total: list.length,
-        counters: { all: counterMissing ? null : 294318, mine: counterMissing ? null : 4634, wait: counterMissing ? null : (emptyButCounter ?? (blank ? 0 : waitingCount)), doing: counterMissing ? null : 8 },
+        counters: { all: counterMissing ? null : 294318, mine: counterMissing ? null : 4634, wait: counterMissing ? null : (emptyButCounter ?? (blank || locSan ? 0 : data.filter((d) => d.status === 'CHO_XU_LY' && d.i < waitingCount && !daLuuIds.has(d.id)).length)), doing: counterMissing ? null : 8 },
         rows: slice.map((d, k) => renderRow(d, (page - 1) * reqPageSize + k + 1, mixedSoHieu)),
       }));
       return;
@@ -429,7 +550,8 @@ export function startMock(port = 0): Promise<Mock> {
       const uuid = url.searchParams.get('uuid') ?? '';
       if (missingUuids.has(uuid)) { res.writeHead(404, { 'content-type': 'application/json' }); res.end('{"error":"not_found"}'); return; }
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' });
-      const rawBody = uuidFixtures.get(uuid) ?? (editFixture === 'trung' ? editTrung : editTraLai);
+      const rawBody0 = uuidFixtures.get(uuid) ?? (editFixture === 'trung' ? editTrung : editTraLai);
+      const rawBody = editVariant === 'cho-xu-ly' ? choXuLyVariant(rawBody0) : editVariant === 'thieu' ? thieuVariant(rawBody0, true) : editVariant === 'thieu-gt' ? thieuVariant(rawBody0, false) : editVariant === 'kho' ? thieuVariant(rawBody0, false, true) : editVariant === 'ten-co-quan' ? thieuVariant(rawBody0, true).replace('value="Lê Văn Mẫu A"', 'value="Tòa án nhân dân Tối cao; Cơ quan Điều tra Viện kiểm sát nhân dân Tối cao"') : rawBody0;
       res.end(fixtureBody(rawBody).replace(/[0-9a-f]{8}-[0-9a-f-]{27,}/gi, uuid));
       return;
     }

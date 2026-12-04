@@ -18,6 +18,7 @@ const NON_VKS_ALWAYS_ASK_FLAGS = new Set<CanhBaoHoiCode>([
 ]);
 
 const INFO_ONLY_FLAGS = new Set<CanhBaoHoiCode>([
+  'thu_tuc_vision_doan',
   'don_co_canh_bao_doc',
   'noi_dung_chua_co_text',
   'chua_ro_ban_scan',
@@ -42,6 +43,25 @@ const FLAG_AFFECTED_PATHS: Partial<Record<CanhBaoHoiCode, string[]>> = {
     'qua_3_nam',
     'qua_5_nam',
     'da_tung_nop_trong_nam_dau',
+  ],
+  llm_ban_an_khac_form: [
+    'ngay_hieu_luc',
+    'cap_xet_xu',
+    'so_nam_tu_hieu_luc_den_gui',
+    'trong_han_1_nam',
+    'qua_1_nam_trong_3_nam',
+    'qua_3_nam',
+    'qua_5_nam',
+    'la_toa_cap_duoi',
+    'toa_cap_tren',
+  ],
+  cong_van_chuyen_moc_ngay: [
+    'ngay_gui',
+    'so_nam_tu_hieu_luc_den_gui',
+    'trong_han_1_nam',
+    'qua_1_nam_trong_3_nam',
+    'qua_3_nam',
+    'qua_5_nam',
   ],
   ngay_gui_khong_chac_chan: [
     'ngay_gui',
@@ -77,6 +97,9 @@ const FLAG_MESSAGES: Record<CanhBaoHoiCode, string> = {
   chua_biet_toa_nhan: 'Chưa xác định được tòa nhận cụ thể cho đơn kháng cáo không có bản án.',
   can_xem_scan: 'Cá nhân chưa có số CCCD trong biểu mẫu và nội dung đơn rỗng — cần xem bản scan trước khi kết luận.',
   thieu_cccd_ca_nhan: 'Khung nhập không có CCCD — cần xem bản scan.',
+  thu_tuc_vision_doan: 'Ô Thủ tục giải quyết đang trống: Vision tạm coi là Giám đốc thẩm (nội dung đơn không nhắc tái thẩm/tình tiết mới) — anh kiểm tra khi duyệt.',
+  llm_ban_an_khac_form: 'LLM đọc nội dung đơn thấy đơn đề nghị xem xét bản án/quyết định KHÁC bản án đang điền ở form (có thể OCR điền nhầm, vd bản sơ thẩm thay vì phúc thẩm) — kiểm tra ô bản án trước khi kết luận.',
+  cong_van_chuyen_moc_ngay: 'Đơn kèm công văn chuyển: tính thời hạn theo ngày công văn và theo ngày dấu bưu điện cho kết luận khác nhau — cần anh chọn mốc.',
   co_don_lien_quan_cung_nguoi_cung_ban_an: 'Trong bảng đơn liên quan đã có đơn của cùng người đứng đơn và cùng bản án — không tự trả lại do hết thời hạn.',
 };
 
@@ -91,6 +114,11 @@ function summarizeFacts(facts: Facts): FactsTomTat {
     loai_form: facts.loai_form,
     co_ban_scan: facts.co_ban_scan,
     thu_tuc: facts.thu_tuc,
+    thu_tuc_vision_doan: facts.thu_tuc_vision_doan,
+    la_cong_van_chuyen: facts.la_cong_van_chuyen,
+    co_quan_chuyen: facts.co_quan_chuyen,
+    llm_thu_tuc: facts.llm_thu_tuc,
+    llm_ban_an_so: facts.llm_ban_an_so,
     cap_xet_xu: facts.cap_xet_xu,
     co_ban_an: facts.co_ban_an,
     toa_so_tham: facts.toa_so_tham,

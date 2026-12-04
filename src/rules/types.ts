@@ -108,6 +108,19 @@ export interface CaRecord {
     thanhTienTrinh?: {
       tomTatKetQuaDaLuu?: string | null;
       daXuLy?: boolean;
+      buocXong?: boolean | null;
+    } | null;
+    /** Trang "CV chuyển đơn": loại đơn được chuyển + bảng "Danh sách công văn". */
+    /** Kết quả LLM cục bộ đã kiểm chứng (bước llm_doc_don). */
+    llm?: {
+      thu_tuc?: 'giam_doc_tham' | 'tai_tham' | 'ca_hai' | 'khong_ro';
+      gui_vien_kiem_sat?: boolean | null;
+      ban_an_de_nghi?: { so?: string | null; ngay_iso?: string | null; cap?: string } | null;
+    } | null;
+    congVanChuyen?: {
+      loaiDonChuyen?: string | null;
+      danhSach?: Array<{ soCongVan?: string | null; ngayCongVan?: NgayInfo | null; donViGui?: string | null; trichYeu?: string | null }>;
+      soDonThuLyKem?: number;
     } | null;
     thongTinChung?: {
       hinhThucNhan?: string | null;
@@ -237,12 +250,26 @@ export type CanhBaoHoiCode =
   | 'chua_biet_toa_nhan'
   | 'can_xem_scan'
   | 'thieu_cccd_ca_nhan'
-  | 'co_don_lien_quan_cung_nguoi_cung_ban_an';
+  | 'co_don_lien_quan_cung_nguoi_cung_ban_an'
+  | 'thu_tuc_vision_doan'
+  | 'llm_ban_an_khac_form'
+  | 'cong_van_chuyen_moc_ngay';
 
 export interface Facts {
   loai_form: 'gdt_tt' | 'khieu_nai_to_cao' | null;
   co_ban_scan: boolean | null;
   thu_tuc: ThuTucChuan | null;
+  /** true: ô Thủ tục trống, Vision tạm coi là Giám đốc thẩm (tham số thuTucDoanKhiTrong) – cần Phong xác nhận khi duyệt. */
+  thu_tuc_vision_doan: boolean;
+  /** Kết quả LLM cục bộ đã kiểm chứng (null = không chạy LLM). Chỉ là dữ kiện tham khảo. */
+  llm_thu_tuc: 'giam_doc_tham' | 'tai_tham' | 'ca_hai' | 'khong_ro' | null;
+  llm_ban_an_so: string | null;
+  /** LLM thấy đơn đề nghị xem xét bản án khác bản án đang điền ở form. */
+  llm_ban_an_khac_form: boolean;
+  /** Đơn kèm công văn chuyển (trang "CV chuyển đơn"). */
+  la_cong_van_chuyen: boolean;
+  co_quan_chuyen: string | null;
+  ngay_cong_van: string | null;
   cap_xet_xu: CapXetXuChuan | null;
   co_ban_an: boolean;
   toa_so_tham: string | null;
@@ -329,6 +356,13 @@ export interface Params {
     xacNhanBoi?: string;
     ghiChu?: string;
   };
+  /** Ô Thủ tục trống → tạm coi là Giám đốc thẩm, trừ khi nội dung đơn chứa một trong các dấu hiệu tái thẩm (giaTri). bat=false để tắt. */
+  thuTucDoanKhiTrong?: {
+    giaTri: string[];
+    bat?: boolean;
+    xacNhanBoi?: string;
+    ghiChu?: string;
+  };
   donViTheoLoaiAn: {
     xacNhanBoi?: string;
     ghiChu?: string;
@@ -350,6 +384,11 @@ export interface FactsTomTat {
   loai_form: Facts['loai_form'];
   co_ban_scan: boolean | null;
   thu_tuc: Facts['thu_tuc'];
+  thu_tuc_vision_doan: boolean;
+  la_cong_van_chuyen: boolean;
+  co_quan_chuyen: string | null;
+  llm_thu_tuc: Facts['llm_thu_tuc'];
+  llm_ban_an_so: string | null;
   cap_xet_xu: Facts['cap_xet_xu'];
   co_ban_an: boolean;
   toa_so_tham: string | null;

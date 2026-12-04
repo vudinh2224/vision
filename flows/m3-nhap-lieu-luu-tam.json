@@ -1,0 +1,36 @@
+{
+  "id": "m3-nhap-lieu-luu-tam",
+  "version": 2,
+  "name": "M3 · Nhập liệu bù + lưu tạm đơn Chờ xử lý (tối đa 3 đơn)",
+  "description": "Với mỗi đơn Chờ xử lý chưa được Vision lưu tạm (tối đa 3 đơn/lượt): mở trang sửa → OCR lại → đọc đơn → LLM đọc nội dung → đọc bảng liên quan → luật gợi ý (để biết có thể đoán thủ tục GĐT không) → điền các ô BẮT BUỘC còn trống có căn cứ (giới tính theo CCCD/\"ông, bà\"; Tỉnh, Phường/Xã theo chữ OCR; không chắc thì hỏi Telegram 1 chạm) → đặt khối Xử lý đơn = Nội bộ · Phòng Tiếp công dân · Đơn đủ điều kiện · Thụ lý \"Không\" → bấm \"Lưu thông tin\" (e-QLTA báo lỗi nhập thì tự sửa rồi lưu lại, tối đa 3 lần) → báo Telegram ngắn → đơn kế. Cần bật Cài đặt: OCR lại, Điền sẵn form, Lưu tạm.",
+  "steps": [
+    { "id": "dang_nhap", "action": "login", "label": "Đăng nhập", "next": { "ok": "mo_danh_sach" } },
+    {
+      "id": "mo_danh_sach", "action": "open_menu", "label": "Mở danh sách Đơn đề nghị GĐT/TT",
+      "params": { "route": "quan-ly-don/danh-sach-don", "path": ["Đơn - HCTP", "Tiếp nhận & thụ lý", "Quản lý đơn", "Đơn đề nghị GĐT/TT"], "expectedTab": "cho-xu-ly", "expectedLabel": "Chờ xử lý" },
+      "next": { "ok": "chon_tab" }
+    },
+    { "id": "chon_tab", "action": "select_tab", "label": "Chọn tab Chờ xử lý", "params": { "tab": "cho-xu-ly" }, "next": { "ok": "doc_danh_sach" } },
+    { "id": "doc_danh_sach", "action": "collect_rows", "label": "Đọc danh sách chờ xử lý (gồm cả đơn kèm CV)", "params": { "soHieuPrefix": "", "boQuaDaLay": false }, "next": { "ok": "loc" } },
+    { "id": "loc", "action": "loc_da_luu_tam", "label": "Bỏ các đơn Vision đã lưu tạm ở lượt trước", "next": { "ok": "moi_don" } },
+    {
+      "id": "moi_don", "action": "foreach", "label": "Với mỗi đơn (tối đa 3 đơn)",
+      "params": {
+        "over": "rows", "as": "item", "keyOf": "rowKey", "max": 3,
+        "steps": ["mo_don", "ocr", "doc_don", "llm", "doc_lien_quan", "goi_y", "nhap_lieu", "luu", "xoa_pdf", "ve_danh_sach"],
+        "cleanup": ["xoa_pdf", "ve_danh_sach"]
+      },
+      "next": { "ok": null }
+    },
+    { "id": "mo_don", "action": "open_don", "label": "Mở trang sửa đơn", "params": {} },
+    { "id": "ocr", "action": "ocr_lai", "label": "OCR lại và chờ hệ thống điền form", "effect": "write", "params": { "batBuoc": false } },
+    { "id": "doc_don", "action": "read_don", "label": "Đọc thông tin đơn" },
+    { "id": "llm", "action": "llm_doc_don", "label": "LLM cục bộ đọc nội dung đơn (tắt/lỗi thì bỏ qua)" },
+    { "id": "doc_lien_quan", "action": "read_related", "label": "Đọc 3 bảng liên quan" },
+    { "id": "goi_y", "action": "goi_y_don", "label": "Luật gợi ý (dùng để biết có được đoán thủ tục GĐT)" },
+    { "id": "nhap_lieu", "action": "nhap_lieu_bu", "label": "Điền các ô bắt buộc còn trống (không lưu)", "params": { "hoiTelegram": true } },
+    { "id": "luu", "action": "luu_an_toan", "label": "Đặt khối Xử lý đơn an toàn rồi bấm \"Lưu thông tin\"", "params": { "soLanToiDa": 3, "baoTelegram": true, "hoiTelegram": true } },
+    { "id": "xoa_pdf", "action": "xoa_pdf_don", "label": "Xóa file đơn tạm (đã tải để gửi Telegram khi hỏi anh)" },
+    { "id": "ve_danh_sach", "action": "back_to_list", "label": "Về danh sách" }
+  ]
+}

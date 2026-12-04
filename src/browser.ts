@@ -1,4 +1,4 @@
-import { chromium, type BrowserContext } from 'playwright';
+import { chromium, type BrowserContext, type Page } from 'playwright';
 import os from 'node:os';
 import path from 'node:path';
 import fs from 'node:fs';
@@ -26,8 +26,15 @@ async function launchBrowserRaw(s: Settings): Promise<BrowserContext> {
   const chosen = testing && ['msedge', 'chrome', 'chromium'].includes(String(testChannel)) ? testChannel as Settings['browserChannel'] : s.browserChannel;
   const channel = chosen === 'chromium' ? undefined : chosen;
   const executablePath = process.env.QLTA_BROWSER_PATH || undefined;
-  const profile = testing ? path.join(os.tmpdir(), `vision-e2e-profile-${process.pid}`) : dirs.profile;
-  const args = testing ? ['--no-proxy-server', '--proxy-bypass-list=<-loopback>'] : [];
+  // Chrome và Edge không dùng chung được một thư mục hồ sơ → Chrome có hồ sơ riêng (lần đầu Vision tự đăng nhập lại bằng mật khẩu đã lưu).
+  const profile = testing ? path.join(os.tmpdir(), `vision-e2e-profile-${process.pid}`) : chosen === 'chrome' ? `${dirs.profile}-chrome` : dirs.profile;
+  // khongDungProxy: Windows bật "tự dò proxy" (WPAD) mà mạng không trả lời → Edge do Vision mở treo khi tải trang (máy Phong 03/12).
+  const args = testing || s.khongDungProxy ? ['--no-proxy-server', '--proxy-bypass-list=<-loopback>'] : [];
+  // Phong 04/12: cửa sổ phải tự to hết màn hình đang dùng (laptop, màn hình rời khác cỡ) → phóng to cửa sổ và để trang theo cỡ cửa sổ.
+  // Kiểm thử và chạy ẩn giữ cỡ cố định 1440x900 cho kết quả ổn định.
+  const coDinh = testing || s.headless;
+  if (!coDinh) args.push('--start-maximized');
+  if (!testing && s.khongDungProxy) console.log('[Vision] Trình duyệt chạy không qua proxy (Cài đặt khongDungProxy).');
   if (testing) console.log(`[E2E] Browser=${chosen}; args=${JSON.stringify(args)}; profile=${profile}`);
   clearDownloadHistory(profile);
   const ctx = await chromium.launchPersistentContext(profile, {
@@ -35,8 +42,8 @@ async function launchBrowserRaw(s: Settings): Promise<BrowserContext> {
     executablePath,
     headless: s.headless,
     slowMo: s.slowMoMs || undefined,
-    // Cỡ cố định: giao diện e-QLTA co/ẩn thanh menu khi cửa sổ hẹp, nên không để cửa sổ tự do.
-    viewport: { width: 1440, height: 900 },
+    // viewport null = trang theo đúng cỡ cửa sổ thật. Màn hình hẹp làm e-QLTA ẩn thanh menu: open_menu đã có dự phòng gõ thẳng địa chỉ.
+    viewport: coDinh ? { width: 1440, height: 900 } : null,
     locale: 'vi-VN',
     timezoneId: 'Asia/Ho_Chi_Minh',
     acceptDownloads: true,
@@ -91,4 +98,22 @@ function clearDownloadHistory(profile: string): void {
       console.warn(`[Vision] Không xóa được ${name} của hồ sơ trình duyệt (có thể trình duyệt cũ còn đang mở): ${(err as Error).message}`);
     }
   }
+}
+
+/**
+ * Tạm đặt khung nhìn cỡ (w x h) để chụp ảnh, trả về hàm khôi phục.
+ * Cửa sổ theo cỡ thật (viewport null) không có "cỡ cũ" để đặt lại → dùng CDP rồi gỡ bỏ, trang về đúng cỡ cửa sổ.
+ */
+export async function tamDatKhungNhin(page: Page, w: number, h: number): Promise<() => Promise<void>> {
+  const cu = page.viewportSize();
+  if (cu) {
+    await page.setViewportSize({ width: w, height: h });
+    return async () => { await page.setViewportSize(cu).catch(() => undefined); };
+  }
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Emulation.setDeviceMetricsOverride', { width: w, height: h, deviceScaleFactor: 0, mobile: false });
+  return async () => {
+    await cdp.send('Emulation.clearDeviceMetricsOverride').catch(() => undefined);
+    await cdp.detach().catch(() => undefined);
+  };
 }

@@ -296,3 +296,114 @@ Sau đó Vision hỏi bằng nút: "Duyệt: <đề xuất>" / "Tôi tự xử l
 - Phiên bản này Vision CHƯA tự bấm "Chọn làm đơn trùng" hay "Lưu".
 - Mọi quyết định được ghi vào data\quyet-dinh.jsonl (đề xuất của Vision so với quyết định thật của anh) để sau này chấm độ chính xác của bộ luật.
 - Thời gian chờ tối đa: hoiTelegramChoMs (quyết định, mặc định 20 phút), choXuLyThuCongMs (anh xử lý xong, mặc định 60 phút).
+
+=== SỬA LỖI SAU LẦN CHẠY THẬT 01/12 ===
+- OCR: Vision từng báo "OCR xong" chỉ sau 1 giây vì đọc nhầm thông báo "Đã OCR lại ..." của ĐƠN TRƯỚC còn đang hiện; OCR của đơn sau vẫn chạy nên khi rời trang hệ thống hiện "Còn 1 tệp đang OCR" và Vision bị kẹt. Nay Vision bỏ qua mọi thông báo có sẵn trước khi bấm "Bắt đầu OCR", chỉ tin thông báo của chính lần OCR đó.
+- Ảnh bảng đơn liên quan: đơn không có đơn liên quan thì không chụp nữa. Ảnh có kích thước Telegram không nhận (lỗi PHOTO_INVALID_DIMENSIONS) thì gửi dạng tệp PNG. Lỗi gửi ảnh không còn làm mất bản PDF.
+- Anh bấm "Dừng cả lượt": nhật ký ghi "Đã dừng lượt chạy theo lựa chọn của bạn", không chụp chẩn đoán và không còn báo nhầm "bước lỗi và chưa khai báo đường đi".
+- Hộp thoại có nhiều nút cùng tên (vd "Chọn bản án" hiện sau OCR, mỗi hàng một nút "Chọn"): Vision hỏi qua Telegram, mỗi nút kèm nội dung hàng; anh chọn hàng nào Vision bấm đúng hàng đó (chỉ lần này, KHÔNG nhớ thành quy tắc). Có thêm nút "Đóng hộp thoại, không chọn gì".
+
+=== GIAI ĐOẠN 1 (2/12): ANH CHỌN HƯỚNG, VISION HỌC CÁCH ANH NHẬP ===
+M2d nay tối đa 3 đơn/lượt. Sau báo cáo mỗi đơn, Telegram hiện các nút:
+  Trùng · Thụ lý mới · Trả lại · Chưa đủ điều kiện · Chuyển ngoài · Lưu theo dõi · Tôi tự xử lý · Bỏ qua đơn này · Dừng cả lượt
+  Nút có dấu ✅ là đề xuất của Vision (bấm = đồng ý).
+- (Sửa tối 2/12) Vision KHÔNG còn hỏi "Vì sao / Căn cứ nào" sau khi anh chọn hướng. Dữ liệu học lấy từ chính cách anh nhập và lưu đơn.
+- Giai đoạn này Vision CHƯA tự nhập hướng nào: anh nhập và LƯU trong cửa sổ trình duyệt của Vision (đơn đã mở sẵn), xong bấm "Xong (đã lưu), sang đơn kế". Không lưu thì bấm "Không lưu gì, sang đơn kế".
+- Sau "Xong": Vision mở đơn ở một THẺ MỚI (chỉ đọc), so với lúc trước khi anh nhập: các ô khối Xử lý đơn, đơn trùng, ô được tick trong bảng liên quan, thanh tóm tắt. Phần thay đổi ghi vào data\quyet-dinh.jsonl (mục "congThuc") và báo lại anh qua Telegram ("Em ghi nhận cách anh nhập: ..."). Nếu không thấy thay đổi nào, Vision nhắc anh kiểm tra đơn đã được lưu chưa.
+- Sau vài lượt có đủ "công thức" của từng hướng, Vision mới được viết bước tự nhập (giai đoạn 2, bắt đầu với hướng Trùng).
+
+=== TỐI 2/12: ĐƠN "KÈM CV", THỦ TỤC TRỐNG, LLM CỤC BỘ ===
+1) Đơn "CV chuyển đơn" (đơn kèm công văn chuyển của cơ quan khác – khoảng 24/42 đơn chờ xử lý):
+   - Nếu ô "Loại đơn chuyển" là "Đơn đề nghị GĐT/TT": Vision đọc như đơn GĐT/TT, kèm bảng "Danh sách công văn" (số, ngày công văn, cơ quan chuyển).
+   - Loại đơn chuyển khác: vẫn báo "loại đơn chưa hỗ trợ" (không đoán).
+   - Thời hạn: nếu tính theo NGÀY CÔNG VĂN và theo NGÀY DẤU BƯU ĐIỆN cho ra kết luận khác nhau (vd một mốc còn trong 1 năm, mốc kia đã quá), Vision hỏi anh chọn mốc; cho cùng kết luận thì không hỏi.
+   - M2d vẫn đang bỏ qua đơn "kèm CV" ở danh sách (boQuaHinhThucDon). Khi anh muốn thử, xóa "kèm CV" khỏi tham số đó trong quy trình M2d.
+2) Đơn chưa xử lý trước đây bị đọc nhầm là "đã xử lý" (vì thanh tiến trình vẫn hiện dòng mặc định "Nội bộ · Đơn đủ điều kiện · Không"). Nay Vision xem chấm của bước "Thêm mới và xử lý đơn": chỉ khi bước đã XONG mới coi là đã xử lý.
+3) Ô "Thủ tục giải quyết" TRỐNG ở đơn chờ xử lý (OCR không điền ô này): Vision TẠM coi là Giám đốc thẩm, và ghi rõ trong đề xuất "Vision tạm coi là Giám đốc thẩm — anh kiểm tra khi duyệt". KHÔNG đoán khi:
+   - ô ghi rõ "Chưa xác định" (vẫn hỏi anh như quy tắc đã chốt);
+   - nội dung đơn ghi "tái thẩm", hoặc thuộc loại tố cáo/kháng cáo/gửi Viện kiểm sát/bổ sung hồ sơ;
+   - LLM (nếu bật) đọc thấy tái thẩm hoặc đơn gửi Viện kiểm sát;
+   - đơn đã lưu (ô trống là do anh cố ý để trống, vd lưu theo dõi).
+   Ghi chú: cụm "tình tiết mới" KHÔNG được coi là dấu hiệu tái thẩm (đơn 5710 có cụm này nhưng anh xác định là GĐT).
+   Tắt quy tắc này: thêm vào data\rules\params.user.json mục  "thuTucDoanKhiTrong": { "bat": false, "giaTri": ["tái thẩm"] }
+4) LLM CỤC BỘ (Ollama, chạy trên chính máy này, nội dung đơn KHÔNG gửi ra ngoài; địa chỉ ngoài máy bị từ chối):
+   - Bật: tab Cài đặt → tick "Bật LLM cục bộ", mô hình mặc định qwen2.5:14b (chính xác hơn, ~20–40 giây/đơn); qwen2.5:7b nhanh gấp đôi nhưng kém hơn. Ollama phải đang chạy.
+   - LLM đọc ô "Nội dung đơn" và trả lời: thủ tục (GĐT/tái thẩm/cả hai/không rõ), bản án được đề nghị xem xét, có gửi Viện kiểm sát không. Code kiểm chứng lại từng giá trị với nguyên văn đơn: số bản án phải có trong đơn; NGÀY bản án không lấy từ LLM mà code tự tìm ngay sau số bản án (LLM hay bịa ngày).
+   - LLM chỉ làm Vision THẬN TRỌNG hơn, không tự quyết: (a) LLM thấy tái thẩm → Vision không đoán GĐT; (b) LLM thấy đơn đề nghị xem xét bản án KHÁC bản án đang điền trong form (vd OCR điền nhầm bản sơ thẩm, như đơn 5708) → Vision không tự kết luận thời hạn, hỏi anh.
+   - Tự học: mỗi khi anh lưu một đơn (bấm "Xong (đã lưu)"), thủ tục + số bản án anh đã lưu được ghi thành một ví dụ trong data\llm-vi-du.jsonl (chỉ trên máy này). Các lần sau LLM được xem vài ví dụ gần nhất (có cả ví dụ tái thẩm nếu có), nên đọc ngày càng sát cách anh làm. Khi LLM đọc khác cách anh lưu, nhật ký ghi rõ.
+   - LLM tắt, Ollama chưa chạy hoặc bị lỗi: Vision chỉ cảnh báo trong nhật ký và chạy tiếp như không có LLM.
+
+=== 3/12: VISION ĐIỀN SẴN FORM, ANH CHỈ KIỂM TRA VÀ BẤM LƯU ===
+1) Bật: tab Cài đặt → tick "Cho phép Vision điền sẵn form theo hướng anh chọn". Mặc định TẮT.
+2) Cách chạy (quy trình M2d): Vision gửi báo cáo đơn → anh bấm hướng (vd "✅ Thụ lý mới") → Vision tự chọn sẵn các ô trong cửa sổ trình duyệt của Vision → gửi Telegram:
+   - danh sách ô đã điền dạng "giá trị cũ → giá trị mới" kèm căn cứ;
+   - ảnh khối "Xử lý đơn" sau khi điền;
+   - các ô BẮT BUỘC còn trống (nếu có) và những gì hệ thống tự đổi thêm.
+   Anh kiểm tra trong cửa sổ Vision, sửa nếu cần, TỰ BẤM "Lưu thông tin", rồi bấm "Xong (đã lưu)" trên Telegram.
+3) Vision điền gì:
+   - Thủ tục giải quyết = "Giám đốc thẩm": chỉ khi ô đang trống và Vision đã đoán GĐT (xem mục 3 phần TỐI 2/12). Ô đã có giá trị thì không đụng.
+   - Hướng Thụ lý mới: Nơi chuyển đến "Nội bộ" · Đơn vị chuyển đến theo Loại án · Trạng thái đơn "Đơn đủ điều kiện" · Thụ lý đơn "Thụ lý mới".
+     Đơn vị theo loại án lấy từ các đơn anh đã lưu: Dân sự → Vụ GĐKT về dân sự; Hình sự → Vụ GĐKT về hình sự; Hành chính → Vụ GĐKT về hành chính;
+     Hôn nhân gia đình / Kinh doanh thương mại / Phá sản → Vụ GĐKT về kinh doanh, thương mại, phá sản, lao động, gia đình và người chưa thành niên.
+     Lưu ý: 12/73 đơn Dân sự anh từng chuyển vụ khác → anh xem kỹ ô này. Sửa bảng: mục "donViTheoLoaiAn" trong data\rules\params.user.json.
+     Thực tế (thử đơn 5710): khi chọn "Thụ lý mới", e-QLTA TỰ điền Đơn vị theo loại án và tự chọn thẩm quyền "thẩm phán bậc 3"; Vision chỉ đối chiếu, khác bảng trên thì Vision chọn lại và báo anh.
+   - Các hướng khác (Trùng, Trả lại, Chưa đủ điều kiện): hiện mới điền thủ tục; phần Xử lý đơn anh nhập, Vision học theo.
+   - Chuyển ngoài, Lưu theo dõi: chưa điền gì.
+   - KHÔNG đoán giới tính theo tên (nhiều đơn đã lưu có tên đệm "Thị" mà giới tính "Nam"), chỉ nhắc nếu ô bắt buộc còn trống.
+4) Vision KHÔNG bấm "Lưu thông tin", "Lưu và tạo văn bản", "Chọn làm đơn trùng" hay bất kỳ nút nào khác; chỉ chọn giá trị trong các ô chọn.
+   Ô nào không chọn được (không có mục đó, ô bị khóa…) → Telegram báo rõ để anh chọn tay.
+5) Học: khi anh bấm "Xong (đã lưu)", Vision đọc lại đơn đã lưu và ghi vào data\quyet-dinh.jsonl ô nào anh giữ nguyên, ô nào anh sửa (nhật ký cũng báo "anh đã sửa N ô em điền sẵn").
+6) Nếu anh bấm "Không lưu gì": phần Vision điền vẫn còn trên trang CHƯA LƯU; khi Vision rời trang, những gì chưa lưu sẽ mất (không ảnh hưởng dữ liệu đơn).
+7) Nếu Vision báo "Timeout … exceeded" ngay ở bước Đăng nhập (mở trang) trong khi máy vẫn vào mạng bình thường: tab Cài đặt → tick "Trình duyệt của Vision không dùng proxy".
+   (Sáng 3/12 máy anh bị đúng lỗi này do Windows bật "Tự động dò cài đặt proxy"; em đã bật sẵn ô này. Nếu ở cơ quan bắt buộc đi qua proxy thì bỏ tick.)
+
+=== 3/12 CHIỀU: M3 · VISION TỰ NHẬP CÁC Ô BẮT BUỘC VÀ BẤM "LƯU THÔNG TIN" (LƯU TẠM) ===
+Mục đích: bớt cho anh phần nhập liệu. Vision lưu đơn ở trạng thái "vẫn nằm ở phòng", chưa chuyển đi đâu.
+1) Bật: tab Cài đặt → tick "OCR lại", "Cho phép Vision điền sẵn form…" và "Cho phép Vision bấm Lưu thông tin (lưu tạm)". Mặc định TẮT.
+2) Chạy: tab Điều khiển → quy trình "M3 · Nhập liệu bù + lưu tạm" (tối đa 3 đơn/lượt). Với mỗi đơn Chờ xử lý:
+   mở đơn → OCR lại, chờ xong → đọc đơn (LLM nếu bật) → điền các ô BẮT BUỘC còn trống → đặt khối Xử lý đơn → bấm "Lưu thông tin" → Telegram báo ngắn → đơn kế.
+3) Vision CHỈ bấm "Lưu thông tin" khi khối "Xử lý đơn" (hoặc "Xử lý công văn chuyển đơn") đúng là:
+   Nơi chuyển đến "Nội bộ" · Đơn vị chuyển đến "Phòng Tiếp công dân…" · Trạng thái đơn "Đơn đủ điều kiện" · Thụ lý đơn "Không".
+   Không bao giờ bấm "Lưu và tạo văn bản", "Chọn làm đơn trùng", "Lấy thông tin", Chuyển/Trả lại/Xóa.
+   Đơn đang có "đơn trùng" do hệ thống tự chọn → Vision KHÔNG lưu, báo anh xem.
+4) Vision điền gì (chỉ khi có căn cứ):
+   - Giới tính: theo số CCCD (chữ số thứ 4), hoặc chữ "ông/bà" đứng ngay trước tên trong đơn, hoặc dòng "Giới tính: …". KHÔNG đoán theo tên đệm. Không có căn cứ → hỏi anh Nam/Nữ 1 chạm.
+   - Tỉnh/Thành phố, Phường/Xã: theo chữ OCR đã đọc được (địa chỉ cũ có huyện/quận thì không tự chọn xã).
+   - Thủ tục giải quyết: "Giám đốc thẩm" khi Vision đã đoán được; không thì hỏi anh.
+   - Không có CCCD → tick "Không có thông tin CCCD" (theo cách anh dặn).
+   - OCR không lấy được cả số, ngày, tòa của bản án → đổi Hình thức đơn sang "Đơn khác". Thiếu một phần → hỏi anh.
+   - Số điện thoại có dấu chấm/cách (0912.345.678) → sửa thành 0912345678.
+5) Sau khi bấm Lưu mà e-QLTA báo lỗi nhập (thiếu ô, sai định dạng): Vision tự sửa rồi lưu lại (tối đa 3 lần). Vẫn kẹt → Telegram gửi ảnh và hỏi anh phương án:
+   "Anh tự nhập trong cửa sổ Vision" (anh nhập + tự bấm Lưu, rồi bấm "Đã lưu xong") / "Bỏ qua đơn này" / "Dừng cả lượt".
+6) Máy chủ báo lỗi hoặc không rõ đã lưu chưa → Vision KHÔNG bấm lại, dừng lượt chờ anh kiểm tra.
+7) Đơn đã xử lý ở lượt trước (lưu được hoặc bị lỗi) sẽ được bỏ qua ở lượt sau; nhật ký ghi ở data\luu-tam.jsonl.
+8) Khi Vision đang chạy mà trang hiện hộp "Rời trang / Thông tin đơn vừa nhập chưa được lưu": đó là Vision tự xử lý, anh đừng bấm. (Vision bấm "Rời trang".)
+9) Nếu trang danh sách đang bị lọc sẵn (ô tìm kiếm có giá trị, vd do e-QLTA nhớ "Lần tìm gần nhất"), Vision tự bấm "Xóa bộ lọc" để thấy đủ đơn.
+   Vision không bấm "Bỏ ghi nhớ lần tìm gần nhất". Nhật ký ghi rõ đã xóa bộ lọc nào.
+
+10) Khi Vision cần hỏi anh điều gì về một đơn, Telegram gửi kèm FILE ĐƠN (PDF) trước câu hỏi để anh đọc lại.
+    Mỗi đơn chỉ gửi file MỘT lần, dù hỏi nhiều câu. File tạm được xóa khi Vision xong đơn đó.
+11) Đơn kèm công văn mà bảng công văn đang trống (e-QLTA báo "Vui lòng thêm ít nhất một công văn trước khi lưu"): Vision hỏi anh phương án.
+12) Ô tên người đứng đơn là tên Tòa án / Viện kiểm sát / Cơ quan điều tra (OCR ghi nhầm phần "Kính gửi"): Vision không tự lưu, hỏi anh phương án.
+
+4/12: CỬA SỔ TRÌNH DUYỆT CỦA VISION
+- Cửa sổ Edge của Vision nay tự mở TO HẾT màn hình đang dùng (laptop hay màn hình rời đều vừa), thay cho cỡ cố định 1440x900 trước đây.
+- Nếu màn hình hẹp khiến e-QLTA ẩn thanh menu, Vision vẫn tự vào được trang danh sách (gõ thẳng địa chỉ).
+
+4/12: GIAO VIỆC TỪ ĐIỆN THOẠI (TELEGRAM) VÀ DÙNG CHROME
+1) Bật máy, bật Vision (Chay.bat). Telegram nhận tin "Vision đã bật và sẵn sàng" kèm các NÚT dưới ô chat:
+   - "Xử lý các đơn đang chờ": Vision làm LẦN LƯỢT mọi đơn Chờ xử lý chưa làm: OCR lại, điền ô bắt buộc còn trống,
+     đặt Xử lý đơn = Nội bộ · Phòng Tiếp công dân · Đơn đủ điều kiện · Thụ lý "Không", bấm "Lưu thông tin".
+   - "Số đơn chờ xử lý": báo số đơn đang chờ.
+   - "Trạng thái": Vision đang rảnh hay đang làm gì.
+   - "Dừng": dừng việc đang làm.
+   Không thấy nút: gõ /start cho bot. Gõ /xuly cũng giống bấm nút "Xử lý các đơn đang chờ".
+2) Khi đang xử lý:
+   - Xong đơn nào, Telegram báo đơn đó (✅ đã lưu / ⚠️ chưa lưu kèm lý do).
+   - Gặp khó thì Vision hỏi, gửi kèm file đơn (mỗi đơn một lần). Anh trả lời thì Vision làm theo.
+   - Anh KHÔNG trả lời sau 5 phút: Vision bỏ qua đơn đó (không lưu), sang đơn kế. Lượt sau Vision hỏi lại các đơn này.
+   - Hết lượt: Telegram gửi danh sách chi tiết (đã lưu / anh tự lưu / bỏ qua vì chưa trả lời / chưa lưu và lý do / không làm được).
+   - Nếu lượt phải dừng giữa chừng (vd e-QLTA báo lỗi máy chủ sau khi bấm Lưu), Vision vẫn gửi danh sách các đơn đã làm tới lúc dừng.
+3) Đổi thời gian chờ trả lời: tab Cài đặt, ô thời gian chờ trả lời Telegram (mặc định 5 phút).
+4) Trình duyệt: Vision nay dùng Google Chrome (đã có sẵn trên máy) thay cho Edge. Chrome có hồ sơ riêng (data\browser-profile-chrome),
+   nên lần đầu Vision tự đăng nhập lại bằng mật khẩu đã lưu. Muốn quay về Edge: tab Cài đặt, mục Trình duyệt tự động.

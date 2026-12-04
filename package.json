@@ -13,7 +13,7 @@
     "test:e2e": "node test/run-e2e-groups.mjs",
     "test:e2e:group": "node test/run-e2e-groups.mjs",
     "test:e2e:win": "node --import tsx test/run-e2e.mjs",
-    "test:watch": "tsx test/watch.unit.ts && tsx test/ten.unit.ts",
+    "test:watch": "tsx test/watch.unit.ts && tsx test/ten.unit.ts && tsx test/anh.unit.ts && tsx test/llm.unit.ts && tsx test/nhap-lieu.unit.ts",
     "test:rules": "tsx test/rules.unit.ts",
     "backtest": "tsx src/rules/backtest-cli.ts",
     "soi-ca": "tsx src/rules/soi-ca.ts",

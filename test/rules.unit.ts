@@ -16,6 +16,7 @@ import { evalWhen } from '../src/rules/when';
 import { mergeDefaultTelegramCommands } from '../src/settings';
 import { chuanHoaTen } from '../src/util/ten';
 import { khopTrangThai } from '../src/steps/collect';
+import { donViTheoLoaiAn, keHoachDien } from '../src/steps/dien_form';
 const params = loadParams();
 const { rules, phien_ban_luat } = loadRules();
 
@@ -730,10 +731,10 @@ assert.deepEqual(diffCalendar('2025-07-21', '2026-11-18'), { nam: 1, thang: 3, n
     assert.equal(report.tom_tat.so_chua_xu_ly, 1);
     assert.equal(report.tom_tat.so_loai_tru, 1);
     assert.equal(report.tom_tat.tong_ca_doi_chieu, 8);
-    assert.equal(report.tom_tat.khop, 5); // thu_ly_moi, trung, tra_lai, chua_du_dieu_kien, chuyen_ngoai
+    assert.equal(report.tom_tat.khop, 4); // thu_ly_moi, trung, tra_lai, chuyen_ngoai (T-20: thiếu CCCD ở khung nhập chỉ là thông tin → 04 thành bỏ sót, cần xem scan)
     assert.equal(report.tom_tat.dung_cho_can_hoi, 1); // 08-dung-cho-can-hoi
     assert.equal(report.tom_tat.lech, 1); // 09-lech-r04
-    assert.equal(report.tom_tat.bo_sot, 1); // 10-bo-sot-so-tham
+    assert.equal(report.tom_tat.bo_sot, 2); // 04-chua-du-cccd (T-20) + 10-bo-sot-so-tham
 
     // Độ chính xác theo từng luật
     const r04Stat = report.do_chinh_xac_theo_luat.find((r) => r.id === 'R04')!;
@@ -750,8 +751,8 @@ assert.deepEqual(diffCalendar('2025-07-21', '2026-11-18'), { nam: 1, thang: 3, n
 
     const rawKq = fs.readFileSync(path.join(outDir, 'ketqua.json'), 'utf8');
     assert.equal(report.tom_tat.so_luat_da_duyet, 3);
-    assert.equal(report.tom_tat.so_luat_nhap, 10);
-    assert.ok(reportText.includes('3 đã duyệt, 10 nháp'), 'báo cáo backtest phải ghi rõ số luật đã duyệt');
+    assert.equal(report.tom_tat.so_luat_nhap, rules.filter((r) => r.trang_thai !== 'da_duyet').length);
+    assert.ok(reportText.includes(`3 đã duyệt, ${rules.filter((r) => r.trang_thai !== 'da_duyet').length} nháp`), 'báo cáo backtest phải ghi rõ số luật đã duyệt');
     assert.ok(reportText.includes('coBanScan='), 'báo cáo backtest phải ghi nhãn coBanScan của từng ca');
     assert.ok(!reportText.includes(secretContent) && !rawKq.includes(secretContent), 'báo cáo không được chứa nội dung đơn');
     for (const fullName of sampleNames) {
@@ -1526,6 +1527,100 @@ for (const thuTuc of ['Chưa xác định', 'Giám đốc thẩm - Tái thẩm']
     xuLy: { noiChuyenDen: 'Nội bộ', trangThaiDon: 'Đơn đủ điều kiện', trangThaiThuLyDon: 'Thụ lý mới trùng thẩm phán' },
   }));
   assert.equal(tThuLyMoiTrung.nhan, 'thu_ly_moi');
+}
+
+// (02/12) Ô Thủ tục trống ở đơn CHỜ XỬ LÝ → Vision tạm coi là Giám đốc thẩm (cờ thông tin thu_tuc_vision_doan), có điều kiện chặt.
+{
+  const choXuLy = (opts: Parameters<typeof makeCa>[0] = {}) => { const ca = makeCa({ ngayBanAn: '2025-10-01', ngayBuuDien: '2026-01-15', thuTuc: null, ...opts }); (ca.don!.thanhTienTrinh as any).buocXong = false; return ca; };
+  const f = computeFacts(choXuLy(), params);
+  assert.equal(f.thu_tuc, 'giam_doc_tham');
+  assert.equal(f.thu_tuc_vision_doan, true);
+  assert.ok(f.canh_bao_hoi.includes('thu_tuc_vision_doan') && !f.canh_bao_hoi.includes('thu_tuc_chua_xac_dinh'));
+  const s = suggest(choXuLy(), rules, params);
+  assert.equal(s.huong, 'thu_ly_moi', 'đơn chờ xử lý rõ ràng (kiểu 5710) phải ra thụ lý mới');
+  assert.deepEqual(s.luat_khop, ['R04']);
+  assert.ok(s.ly_do.some((l) => /Vision tạm coi là Giám đốc thẩm/.test(l)), 'lý do phải nói rõ thủ tục là do Vision đoán');
+  // "tình tiết mới" KHÔNG phải dấu hiệu tái thẩm (đơn 5710 có cụm này nhưng là GĐT)
+  assert.equal(computeFacts(choXuLy({ noiDungText: 'Sau khi bản án có hiệu lực, phát sinh tình tiết mới. Đề nghị xem xét lại.' }), params).thu_tuc_vision_doan, true);
+  // Các trường hợp KHÔNG đoán
+  const khong = (ca: CaRecord, why: string) => { const x = computeFacts(ca, params); assert.equal(x.thu_tuc_vision_doan, false, why); assert.ok(x.canh_bao_hoi.includes('thu_tuc_chua_xac_dinh'), why); };
+  khong(choXuLy({ thuTuc: 'Chưa xác định' }), 'ô ghi rõ "Chưa xác định" → vẫn hỏi (quy tắc đã chốt)');
+  khong(choXuLy({ noiDungText: 'Đề nghị xem xét bản án theo thủ tục tái thẩm' }), 'đơn ghi rõ tái thẩm');
+  khong(choXuLy({ noiDungText: 'Kính gửi Viện kiểm sát nhân dân tối cao, đề nghị kháng nghị' }), 'nội dung gửi VKS');
+  khong(choXuLy({ noiDungText: null }), 'không có nội dung đơn để kiểm tra');
+  khong(makeCa({ ngayBanAn: '2025-10-01', ngayBuuDien: '2026-01-15', thuTuc: null }), 'không biết bước đã xong hay chưa (hồ sơ cũ) → không đoán');
+  const caDaLuu = choXuLy(); (caDaLuu.don!.thanhTienTrinh as any).buocXong = true; caDaLuu.don!.thanhTienTrinh!.daXuLy = true;
+  khong(caDaLuu, 'đơn đã lưu mà ô trống là Phong cố ý để trống');
+  const fTat = computeFacts(choXuLy(), { ...params, thuTucDoanKhiTrong: { ...params.thuTucDoanKhiTrong!, bat: false } });
+  assert.equal(fTat.thu_tuc_vision_doan, false, 'tắt bằng tham số bat=false');
+}
+
+// (02/12) Đơn kèm công văn chuyển (trang "CV chuyển đơn"): chỉ hỏi mốc ngày khi ngày công văn và ngày bưu điện cho kết luận thời hạn khác nhau.
+{
+  const caCv = (ngayCongVan: string) => {
+    const ca = makeCa({ ngayBanAn: '2025-01-10', ngayBuuDien: '2026-02-20' }); // theo bưu điện: quá 1 năm
+    (ca.don as any).congVanChuyen = { loaiDonChuyen: 'Đơn đề nghị GĐT/TT', danhSach: [{ soCongVan: '1/CV-GIA', ngayCongVan: { iso: ngayCongVan, raw: '' }, donViGui: 'Cơ quan giả' }], soDonThuLyKem: 0 };
+    return ca;
+  };
+  const lech = computeFacts(caCv('2025-12-20'), params); // theo công văn: còn trong 1 năm
+  assert.equal(lech.la_cong_van_chuyen, true);
+  assert.equal(lech.co_quan_chuyen, 'Cơ quan giả');
+  assert.equal(lech.ngay_cong_van, '2025-12-20');
+  assert.ok(lech.canh_bao_hoi.includes('cong_van_chuyen_moc_ngay'));
+  assert.equal(suggest(caCv('2025-12-20'), rules, params, { baoGomLuatNhap: true }).huong, 'can_hoi', 'không tự trả lại khi mốc ngày công văn cho kết luận khác');
+  const cungNhom = computeFacts(caCv('2026-01-20'), params); // cả hai mốc đều quá 1 năm
+  assert.ok(!cungNhom.canh_bao_hoi.includes('cong_van_chuyen_moc_ngay'));
+  const thuong = computeFacts(makeCa(), params);
+  assert.equal(thuong.la_cong_van_chuyen, false);
+  assert.equal(thuong.co_quan_chuyen, null);
+}
+
+// (02/12) LLM cục bộ chỉ làm luật THẬN TRỌNG hơn: thấy tái thẩm → không đoán GĐT; bản án đề nghị khác form → cờ chặn luật thời hạn.
+{
+  const choXuLy = (llm: any) => { const ca = makeCa({ ngayBanAn: '2025-10-01', ngayBuuDien: '2026-01-15', thuTuc: null }); (ca.don!.thanhTienTrinh as any).buocXong = false; (ca.don as any).llm = llm; return ca; };
+  assert.equal(computeFacts(choXuLy({ thu_tuc: 'giam_doc_tham' }), params).thu_tuc_vision_doan, true);
+  for (const tt of ['tai_tham', 'ca_hai']) {
+    const f = computeFacts(choXuLy({ thu_tuc: tt }), params);
+    assert.equal(f.thu_tuc_vision_doan, false, `LLM thấy ${tt} → không đoán`); assert.ok(f.canh_bao_hoi.includes('thu_tuc_chua_xac_dinh'));
+    assert.equal(f.llm_thu_tuc, tt);
+  }
+  assert.equal(computeFacts(choXuLy({ thu_tuc: 'giam_doc_tham', gui_vien_kiem_sat: true }), params).thu_tuc_vision_doan, true, 'ý kiến gửi VKS của LLM không tin (sai cả 3 đơn kèm CV thật 02/12)');
+
+  const caBa = (so: string | null) => { const ca = makeCa({ ngayBanAn: '2025-10-01', ngayBuuDien: '2026-01-15', soBanAn: '10/2025/DS-ST', capXetXu: 'Sơ thẩm' }); (ca.don as any).llm = { thu_tuc: 'giam_doc_tham', ban_an_de_nghi: { so, cap: 'phuc_tham' } }; return ca; };
+  const khac = computeFacts(caBa('22/2025/DS-PT'), params);
+  assert.ok(khac.canh_bao_hoi.includes('llm_ban_an_khac_form')); assert.equal(khac.llm_ban_an_so, '22/2025/DS-PT');
+  assert.ok(!computeFacts(caBa('10 / 2025 / DS-ST'), params).canh_bao_hoi.includes('llm_ban_an_khac_form'), 'cùng số (khác khoảng trắng) → không cờ');
+  assert.ok(!computeFacts(caBa('10/2025/DS/ST'), params).canh_bao_hoi.includes('llm_ban_an_khac_form'), 'cùng số, khác dấu gạch (DS/ST = DS-ST = DSST) → không cờ');
+  assert.ok(!computeFacts(caBa(null), params).canh_bao_hoi.includes('llm_ban_an_khac_form'));
+  const caPt = makeCa({ ngayBanAn: '2024-06-01', ngayBuuDien: '2026-01-10', soBanAn: '10/2025/DS-PT' }); // quá 1 năm → R05 trả lại (nháp)
+  assert.equal(suggest(caPt, rules, params, { baoGomLuatNhap: true }).huong, 'tra_lai');
+  (caPt.don as any).llm = { thu_tuc: 'giam_doc_tham', ban_an_de_nghi: { so: '77/2025/DS-PT', cap: 'phuc_tham' } };
+  assert.equal(suggest(caPt, rules, params, { baoGomLuatNhap: true }).huong, 'can_hoi', 'bản án LLM đọc khác form → không tự trả lại theo thời hạn');
+  const fKhong = computeFacts(makeCa(), params);
+  assert.equal(fKhong.llm_thu_tuc, null); assert.equal(fKhong.llm_ban_an_khac_form, false);
+}
+
+// Điền sẵn form (Phong cho phép 03/12): bảng kế hoạch theo hướng — chỉ điền ô có căn cứ
+{
+  const params = loadParams();
+  assert.equal(donViTheoLoaiAn(params, 'Dân sự'), 'Vụ Giám đốc, kiểm tra về dân sự');
+  assert.equal(donViTheoLoaiAn(params, 'HÔN NHÂN GIA ĐÌNH'), donViTheoLoaiAn(params, 'Kinh doanh thương mại'), 'so khớp bỏ dấu/hoa thường');
+  assert.equal(donViTheoLoaiAn(params, 'Lao động'), null, 'chuỗi rỗng = chưa có ca thật → không điền');
+  assert.equal(donViTheoLoaiAn(params, null), null);
+  const tlm = keHoachDien('thu_ly_moi', { thuTucDoan: true, thuTucHienTai: '', loaiAn: 'Hình sự', params });
+  assert.deepEqual(tlm.muc.map((m) => [m.id, m.giaTri]), [
+    ['thongTinBanAn_thuTucGiaiQuyet', 'Giám đốc thẩm'], ['thongTinChuyenDonVO_noiChuyenDen', 'Nội bộ'], ['thongTinChuyenDonVO_trangThaiDon', 'Đơn đủ điều kiện'],
+    ['thongTinChuyenDonVO_trangThaiThuLyDon', 'Thụ lý mới'], ['thongTinChuyenDonVO_maDonViChuyenDenNoiBo', 'Vụ Giám đốc kiểm tra về hình sự']], 'đơn vị xét SAU Thụ lý mới (hệ thống tự điền theo loại án)');
+  assert.ok(tlm.muc[0].chiKhiTrong, 'thủ tục chỉ điền khi trống');
+  // Thủ tục đã có / chưa đoán được → không điền thủ tục; chưa đoán thì nhắc anh chọn
+  assert.ok(!keHoachDien('thu_ly_moi', { thuTucDoan: true, thuTucHienTai: 'Tái thẩm', loaiAn: 'Dân sự', params }).muc.some((m) => m.id === 'thongTinBanAn_thuTucGiaiQuyet'));
+  const khongDoan = keHoachDien('thu_ly_moi', { thuTucDoan: false, thuTucHienTai: '', loaiAn: 'Lao động', params });
+  assert.ok(!khongDoan.muc.some((m) => m.id === 'thongTinBanAn_thuTucGiaiQuyet' || m.id === 'thongTinChuyenDonVO_maDonViChuyenDenNoiBo'));
+  assert.ok(khongDoan.ghiChu.some((g) => /Thủ tục giải quyết/.test(g)) && khongDoan.ghiChu.some((g) => /Lao động/.test(g)));
+  // Hướng chưa có công thức đã kiểm chứng: chỉ thủ tục; chuyển ngoài / lưu theo dõi: không điền gì
+  assert.deepEqual(keHoachDien('tra_lai', { thuTucDoan: true, thuTucHienTai: '', loaiAn: 'Dân sự', params }).muc.map((m) => m.id), ['thongTinBanAn_thuTucGiaiQuyet']);
+  assert.deepEqual(keHoachDien('chuyen_ngoai', { thuTucDoan: true, thuTucHienTai: '', loaiAn: 'Dân sự', params }).muc, []);
+  assert.deepEqual(keHoachDien('luu_theo_doi', { thuTucDoan: true, thuTucHienTai: '', loaiAn: 'Dân sự', params }).muc, []);
 }
 
 console.log(`[UNIT] rules (${phien_ban_luat}): tất cả ca kiểm thử bộ luật & backtest đạt.`);

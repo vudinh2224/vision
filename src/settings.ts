@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import { files } from './paths';
 import { decryptSecret, encryptSecret } from './secret';
+import { laDiaChiNoiBo } from './llm/ollama';
 
 export type BrowserChannel = 'msedge' | 'chrome' | 'chromium';
 
@@ -14,6 +15,12 @@ export interface TelegramCommandRule {
 }
 
 export const DEFAULT_TELEGRAM_COMMANDS: TelegramCommandRule[] = [
+  {
+    // Phong 04/12: giao từ điện thoại — xử lý lần lượt mọi đơn chờ (Nội bộ · Phòng TCD · Đủ điều kiện · Thụ lý "Không").
+    triggers: ['/xuly', 'xử lý các đơn đang chờ', 'xử lý đơn đang chờ', 'xử lý đơn chờ'],
+    flowId: 'tg-xu-ly-don-cho',
+    label: 'Xử lý các đơn đang chờ',
+  },
   {
     triggers: ['/kiemtra', '/check', 'kiểm tra tất cả', 'báo cáo tổng hợp'],
     flowId: 'tg-bao-cao-tong-hop',
@@ -79,6 +86,14 @@ export interface Settings {
   readOnlyGuard: boolean;
   /** Cho phép bước "OCR lại" (bấm nút OCR của hệ thống để điền form, KHÔNG lưu). Mặc định TẮT; Phong bật rõ ràng. */
   choPhepOcrLai: boolean;
+  /** Cho phép Vision ĐIỀN SẴN một số ô của form sửa đơn theo hướng anh chọn (chỉ chọn giá trị trong ô chọn, KHÔNG bấm Lưu). Mặc định TẮT; Phong cho phép 03/12. */
+  choPhepDienForm: boolean;
+  /** Mở trình duyệt với --no-proxy-server: dùng khi Windows bật tự dò proxy (WPAD) mà mạng không trả lời, Edge của Vision treo khi tải trang. Mặc định TẮT. */
+  khongDungProxy: boolean;
+  /** Cho phép Vision bấm "Lưu thông tin" khi khối Xử lý đơn đúng bộ an toàn Nội bộ · Phòng Tiếp công dân · Đơn đủ điều kiện · Thụ lý "Không" (Phong cho phép 03/12). Mặc định TẮT. */
+  choPhepLuuTam: boolean;
+  /** Thời gian tối đa chờ e-QLTA phản hồi sau khi bấm Lưu (ms). */
+  luuTamChoMs: number;
   /** Thời gian tối đa chờ hệ thống OCR xong và điền form (ms). */
   ocrTimeoutMs: number;
   /** Số lần Vision tự thử lại OCR khi hệ thống báo lỗi OCR (trước khi hỏi người dùng qua Telegram). */
@@ -93,6 +108,14 @@ export interface Settings {
   loginSelectors: { username: string; password: string; submit: string };
   /** Dấu hiệu cho biết đã vào được ứng dụng (khung giao diện chính). */
   appReadySelector: string;
+  /** Bật LLM chạy cục bộ (Ollama) để đọc nội dung đơn lấy thêm dữ kiện (chỉ tham khảo, mọi giá trị được kiểm chứng). Mặc định TẮT. */
+  llmBat: boolean;
+  /** Địa chỉ Ollama. CHỈ chấp nhận 127.0.0.1/localhost: nội dung đơn không được rời máy. */
+  llmUrl: string;
+  /** Tên mô hình Ollama (vd qwen2.5:14b – chính xác hơn; qwen2.5:7b – nhanh hơn). */
+  llmModel: string;
+  /** Thời gian tối đa cho một lần LLM đọc một đơn (ms). */
+  llmTimeoutMs: number;
   /** Bật tích hợp Telegram Bot (nhận lệnh và gửi báo cáo). */
   telegramEnabled: boolean;
   /** Bot Token đã mã hóa (DPAPI trên Windows). */
@@ -132,13 +155,22 @@ export const DEFAULT_SETTINGS: Settings = {
   navStrategyTimeoutMs: 8000,
   readOnlyGuard: true,
   choPhepOcrLai: false,
+  choPhepDienForm: false,
+  khongDungProxy: false,
+  choPhepLuuTam: false,
+  luuTamChoMs: 30000,
   ocrTimeoutMs: 240000,
   ocrThuLaiTuDong: 2,
   hoiTelegramKhiLoiDon: true,
-  hoiTelegramChoMs: 20 * 60 * 1000,
+  // Phong 04/12: hỏi mà anh không trả lời sau 5 phút thì bỏ qua đơn, làm đơn khác.
+  hoiTelegramChoMs: 5 * 60 * 1000,
   choXuLyThuCongMs: 60 * 60 * 1000,
   loginSelectors: { username: '', password: '', submit: '' },
   appReadySelector: '[data-menu-id], .ant-menu, .ant-layout-sider',
+  llmBat: false,
+  llmUrl: 'http://127.0.0.1:11434',
+  llmModel: 'qwen2.5:14b',
+  llmTimeoutMs: 180000,
   telegramEnabled: false,
   telegramBotTokenEnc: '',
   telegramChatId: '',
@@ -227,11 +259,18 @@ export function updateSettings(input: Record<string, any>): { credentialsChanged
   str('baseUrl'); str('listPath'); str('username'); str('appReadySelector'); str('telegramChatId'); str('telegramApiBaseUrl');
   if (!next.telegramApiBaseUrl) next.telegramApiBaseUrl = DEFAULT_SETTINGS.telegramApiBaseUrl;
   if (['msedge', 'chrome', 'chromium'].includes(input.browserChannel)) next.browserChannel = input.browserChannel;
-  for (const k of ['headless', 'keepBrowserOpenAfterRun', 'screenshotOnError', 'snapshotsEnabled', 'telegramEnabled', 'choPhepOcrLai', 'hoiTelegramKhiLoiDon'] as const) {
+  for (const k of ['headless', 'keepBrowserOpenAfterRun', 'screenshotOnError', 'snapshotsEnabled', 'telegramEnabled', 'choPhepOcrLai', 'choPhepDienForm', 'khongDungProxy', 'choPhepLuuTam', 'hoiTelegramKhiLoiDon', 'llmBat'] as const) {
     if (typeof input[k] === 'boolean') next[k] = input[k];
   }
+  if (typeof input.llmModel === 'string' && input.llmModel.trim()) next.llmModel = input.llmModel.trim();
+  if (typeof input.llmUrl === 'string' && input.llmUrl.trim()) {
+    if (!laDiaChiNoiBo(input.llmUrl.trim())) throw new Error('Địa chỉ LLM phải là máy này (http://127.0.0.1:… hoặc http://localhost:…): Vision không gửi nội dung đơn ra ngoài.');
+    next.llmUrl = input.llmUrl.trim();
+  }
+  next.llmTimeoutMs = num(input.llmTimeoutMs, cur.llmTimeoutMs, 10000, 600000);
   next.ocrTimeoutMs = num(input.ocrTimeoutMs, cur.ocrTimeoutMs, 10000, 900000);
   next.ocrThuLaiTuDong = num(input.ocrThuLaiTuDong, cur.ocrThuLaiTuDong, 0, 5);
+  next.luuTamChoMs = num(input.luuTamChoMs, cur.luuTamChoMs, 5000, 120000);
   next.hoiTelegramChoMs = num(input.hoiTelegramChoMs, cur.hoiTelegramChoMs, 2000, 3600000);
   next.choXuLyThuCongMs = num(input.choXuLyThuCongMs, cur.choXuLyThuCongMs, 2000, 6 * 3600000);
   next.slowMoMs = num(input.slowMoMs, cur.slowMoMs, 0, 5000);

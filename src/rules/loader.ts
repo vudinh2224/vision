@@ -97,6 +97,8 @@ export function validateParams(input: unknown, opts: { partial?: boolean } = {})
   checkStringListGroup('thuTucKhongThoiHan', true, true);
   checkStringListGroup('tagThuLyMoi', false, true);
   checkStringListGroup('bieuThucNoiDungGuiVks', false, false);
+  checkStringListGroup('thuTucDoanKhiTrong', false, true);
+  if (obj.thuTucDoanKhiTrong && typeof obj.thuTucDoanKhiTrong === 'object' && 'bat' in (obj.thuTucDoanKhiTrong as object) && typeof (obj.thuTucDoanKhiTrong as any).bat !== 'boolean') errors.push('Tham số "thuTucDoanKhiTrong.bat": phải là true/false.');
 
   if (!partial && !('donViTheoLoaiAn' in obj)) {
     errors.push('Tham số: thiếu mục "donViTheoLoaiAn".');
@@ -278,6 +280,9 @@ export function loadParams(opts: RulesLoadOptions = {}): Params {
     },
     tagThuLyMoi: pickList(u.tagThuLyMoi, base.tagThuLyMoi)!,
     bieuThucNoiDungGuiVks: pickList(u.bieuThucNoiDungGuiVks, base.bieuThucNoiDungGuiVks),
+    thuTucDoanKhiTrong: u.thuTucDoanKhiTrong && typeof u.thuTucDoanKhiTrong === 'object' && !Array.isArray(u.thuTucDoanKhiTrong)
+      ? { giaTri: [], ...(base.thuTucDoanKhiTrong ?? {}), ...u.thuTucDoanKhiTrong }
+      : base.thuTucDoanKhiTrong,
   };
 }
 

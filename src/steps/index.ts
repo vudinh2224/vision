@@ -5,6 +5,9 @@ import { branch, dat_so_dong, fail, foreach, goto_list, log_message, open_menu, 
 import { snapshot } from './snapshot';
 import { open_don, open_don_url, back_to_list } from './don';
 import { read_don } from './don_read';
+import { llm_doc_don } from './llm';
+import { dien_form } from './dien_form';
+import { bao_cao_luot_luu_tam, loc_da_luu_tam, luu_an_toan, nhap_lieu_bu } from './luu_tam';
 import { read_related } from './don_related';
 import { luu_hinh_scan } from './scan';
 import { ocr_lai, tai_pdf_don, xoa_pdf_don } from './ocr';
@@ -34,6 +37,12 @@ export const actions: Record<string, StepFn> = {
   open_don_url,
   back_to_list,
   read_don,
+  llm_doc_don,
+  dien_form,
+  nhap_lieu_bu,
+  luu_an_toan,
+  bao_cao_luot_luu_tam,
+  loc_da_luu_tam,
   read_related,
   luu_hinh_scan,
   tai_pdf_don,
@@ -50,6 +59,9 @@ export const actions: Record<string, StepFn> = {
 /** Tất cả action hiện có chỉ đọc; action ghi bắt buộc phải khai báo rõ khi được bổ sung ở TASK sau. */
 export const actionEffects: Record<string, 'read' | 'write'> = Object.fromEntries(Object.keys(actions).map((k) => [k, 'read']));
 
+actionEffects.dien_form = 'write'; // chọn giá trị trong form (chưa lưu) → không thử lại mù quáng
+actionEffects.nhap_lieu_bu = 'write'; // điền ô bắt buộc còn trống (chưa lưu)
+actionEffects.luu_an_toan = 'write'; // bấm "Lưu thông tin" khi khối Xử lý đơn đúng bộ an toàn
 actionEffects.ocr_lai = 'write'; // làm thay đổi form trên hệ thật → không thử lại mù quáng khi gặp thông báo lỗi
 
 /**
@@ -106,6 +118,12 @@ export const actionDocs: Record<string, { title: string; params: string; outcome
   foreach: { title: 'Lặp tuần tự các step con. Outcome khác ok dừng item: unsupported_form = bỏ qua không tính ngắt mạch; not_found/error = skipped_error và tính ngắt mạch. Không hỗ trợ next nội bộ.', params: '{ "over":"rows", "as":"don", "steps":["step_con"], "max":50, "keyOf":"rowKey" }', outcomes: 'ok · needs_human' },
   open_don: { title: 'Mở đúng đơn bằng nút Sửa đơn (chỉ đọc).', params: '{ "rowKey":"uuid" } hoặc { "index":0 } hoặc { "maDon":"100" }', outcomes: 'ok · not_found · error' },
   open_don_url: { title: 'Mở thẳng trang chi tiết đơn theo UUID (chỉ đọc, không qua danh sách).', params: '{ "rowKey":"uuid" }', outcomes: 'ok · error' },
+  nhap_lieu_bu: { title: 'GHI TRÊN FORM (mặc định chặn, cần choPhepDienForm): điền các ô BẮT BUỘC còn trống có căn cứ chắc chắn — giới tính (CCCD / "ông, bà" trên đơn), Tỉnh & Phường/Xã (chữ OCR đã đọc / địa chỉ trên đơn, khớp đúng một mục), thủ tục GĐT khi đã đoán; không chắc thì hỏi Telegram 1 chạm. Không lưu.', params: '{ "hoiTelegram": true }', outcomes: 'ok' },
+  luu_an_toan: { title: 'BẤM "LƯU THÔNG TIN" (mặc định chặn, cần choPhepLuuTam): đặt khối Xử lý đơn = Nội bộ · Phòng Tiếp công dân… · Đơn đủ điều kiện · Thụ lý "Không", đọc lại đúng mới bấm; e-QLTA báo lỗi nhập thì tự sửa (SĐT, ô trống, LLM kiểm chứng) và lưu lại (tối đa soLanToiDa). Không rõ kết quả → dừng cả lượt.', params: '{ "soLanToiDa": 3, "baoTelegram": true, "hoiTelegram": true }', outcomes: 'ok · needs_human' },
+  bao_cao_luot_luu_tam: { title: 'Gửi Telegram danh sách kết quả cả lượt lưu tạm (đã lưu / anh tự lưu / bỏ qua vì chưa trả lời / chưa lưu / không làm được) theo data/luu-tam.jsonl của lượt này.', params: '{}', outcomes: 'ok' },
+  loc_da_luu_tam: { title: 'Bỏ khỏi danh sách các đơn Vision đã xử lý ở lượt trước (data/luu-tam.jsonl): đã lưu tạm hoặc không lưu được. thuLaiDonLoi=true: chỉ bỏ đơn đã lưu. chiDon: chỉ giữ các đơn có rowKey/số hiệu trong danh sách.', params: '{ "over": "rows", "thuLaiDonLoi": false, "chiDon": [] }', outcomes: 'ok' },
+  dien_form: { title: 'GHI TRÊN FORM (mutates:true, mặc định chặn): điền sẵn các ô Vision có căn cứ theo hướng xử lý (thủ tục GĐT khi trống và đã đoán; thụ lý mới: Nội bộ · đơn vị theo loại án · Đơn đủ điều kiện · Thụ lý mới). Chỉ chọn giá trị trong ô chọn, KHÔNG bấm Lưu. Cần Cài đặt choPhepDienForm = bật.', params: '{ "huong": "thu_ly_moi" (mặc định: hướng bộ luật đề xuất) }', outcomes: 'ok · bi_chan' },
+  llm_doc_don: { title: 'LLM CỤC BỘ (Ollama trên máy này) đọc nội dung đơn → dữ kiện tham khảo (thủ tục, bản án đề nghị), đã kiểm chứng với văn bản gốc; gắn vào don.llm. Tắt/lỗi → bỏ qua, không chặn. Bật ở Cài đặt (llmBat).', params: '{}', outcomes: 'ok' },
   read_don: { title: 'Đọc trang sửa đơn đang mở thành dữ liệu có cấu trúc (chỉ đọc).', params: '{}', outcomes: 'ok · unsupported_form · error' },
   read_related: { title: 'Đọc 3 bảng liên quan: bản án, kết quả giải quyết, đơn liên quan (chỉ đọc).', params: '{}', outcomes: 'ok · error' },
   tai_pdf_don: { title: 'Bấm nút tải tệp đang xem của khung tài liệu, lưu PDF TẠM vào data/pdf-tam/<uuid>/ (thao tác ĐỌC). Dùng xoa_pdf_don sau khi phân tích.', params: '{ "tatCa":false, "maxTep":5 }', outcomes: 'ok · khong_co_khung · khong_tai_duoc · khong_co_nut_tai · error' },

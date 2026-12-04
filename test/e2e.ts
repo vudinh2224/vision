@@ -9,6 +9,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+import { guiDuocDangPhoto } from '../src/util/anh';
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'vision-e2e-'));
 process.env.QLTA_DATA = tmp;
@@ -18,7 +19,7 @@ const include = (name: string) => !group || group === name;
 
 const { ensureDirs, files } = await import('../src/paths');
 ensureDirs();
-const { seedFlows, saveFlowText } = await import('../src/flows');
+const { seedFlows, saveFlowText, readFlowText } = await import('../src/flows');
 seedFlows();
 const { hub } = await import('../src/logger');
 const { loadSettings, updateSettings } = await import('../src/settings');
@@ -426,13 +427,26 @@ if (include('list')) {
 
   mock.resetListScenario(); st = await runFlow(); assert.equal(st.last?.status, 'ok'); assert.equal(lastRows().rowCount, 22); assert.equal(lastRows().listVerified, true);
   ok('list 5: 22 đơn ba trang được xác minh');
+
+  // list 6: bỏ qua theo "Hình thức đơn" ngay ở danh sách (loại chưa hỗ trợ "kèm CV": khỏi mở + OCR)
+  {
+    const m1 = JSON.parse(readFlowText('m1-duyet-danh-sach'));
+    const f = { ...m1, id: 'loc-hinh-thuc', name: 'loc-hinh-thuc', steps: m1.steps.map((x: any) => (x.action === 'collect_rows' ? { ...x, params: { ...(x.params ?? {}), boQuaHinhThucDon: ['kèm CV'] } } : x)) };
+    assert.deepEqual(saveFlowText('loc-hinh-thuc', JSON.stringify(f)), []);
+    mock.resetListScenario(); m = mark(); st = await runFlow('loc-hinh-thuc');
+    assert.equal(st.last?.status, 'ok', JSON.stringify(st.last));
+    assert.equal(lastRows().rowCount, 21, 'phải bỏ 1 đơn "kèm CV"');
+    assert.ok(!lastRows().rows.some((r: any) => /kèm CV/.test(r.hinhThucDon)));
+    assert.ok(has(m, (e) => /Bỏ qua 1 đơn theo hình thức đơn/.test(e.msg)));
+    ok('list 6: boQuaHinhThucDon bỏ đơn "kèm CV" ngay ở danh sách');
+  }
 }
 
 const ROOT = mock.base.replace(/qla\/$/, '');
 const ctl = async (route: string) => { await fetch(ROOT + route.replace(/^\//, '')); };
 const clicksNow = async (): Promise<Array<{ text: string; aria: string; modal: boolean }>> => (await fetch(ROOT + '__clicks')).json();
 const resetMockEdit = async () => {
-  for (const r of ['__clicks_reset', '__leave_modal?value=0', '__err_popup?value=0', '__err_popup_on_load?value=0', '__edit_missing?uuids=', '__no_back_button?value=0', '__no_history?value=0', '__edit_fixture?value=trung', '__edit_expire?value=0', '__edit_fail?n=0', '__edit_toast?text=', '__blank_after_edit?value=0', '__scan_broken?value=0', '__scan_canvas?value=0', '__ocr_empty?value=0', '__ocr_slow?ms=0', '__blank_root?n=0', '__ocr_fail_n?n=0']) await ctl(r);
+  for (const r of ['__clicks_reset', '__leave_modal?value=0', '__err_popup?value=0', '__err_popup_on_load?value=0', '__edit_missing?uuids=', '__no_back_button?value=0', '__no_history?value=0', '__edit_fixture?value=trung', '__edit_variant?value=', '__auto_don_vi?value=1', '__edit_expire?value=0', '__edit_fail?n=0', '__edit_toast?text=', '__blank_after_edit?value=0', '__scan_broken?value=0', '__scan_canvas?value=0', '__ocr_empty?value=0', '__ocr_slow?ms=0', '__blank_root?n=0', '__ocr_fail_n?n=0', '__ocr_stale_toast?value=0', '__chon_ban_an?value=0', '__luu_mode?value=', '__list_filter?loaiAn=&soVb=', '__da_luu_reset']) await ctl(r);
   mock.setHideMenu('none'); mock.resetListScenario();
 };
 const DON_PRE = [
@@ -760,6 +774,27 @@ if (include('don_read')) {
   const la = await fixturePage('trung', async (pg) => parseDon(await dumpPage(pg)), async (pg) => { await pg.evaluate(() => { const el = document.querySelector('.app-page-container-title-with-back'); if (el) el.textContent = 'Chỉnh sửa Đơn phản ánh kiến nghị - Mã đơn: 1 - Người đứng đơn: A'; }); });
   assert.equal(la.outcome, 'unsupported_form');
   ok('don_read e: loại đơn lạ → unsupported_form, không đoán');
+  // e2. Trang "CV chuyển đơn" (đơn kèm công văn chuyển, hệ thật 02/12): cùng bộ ô GĐT/TT + ô "Loại đơn chuyển" + bảng "Danh sách công văn".
+  //     Đơn chờ xử lý: tóm tắt mặc định "Nội bộ · Đơn đủ điều kiện · Không" nhưng chấm bước là --dang-lam → daXuLy=false.
+  const thanhCv = async (pg: any, loaiChuyen: string) => { await pg.evaluate((lc: string) => {
+    const t = document.querySelector('.app-page-container-title-with-back'); if (t) t.textContent = 'Chỉnh sửa CV chuyển đơn - Mã đơn: 900001 - Người đứng đơn: ông Nguyễn Văn Giả';
+    const host = document.getElementById('thongTinBanAn_soBanAnQd')!.closest('form') || document.body;
+    const sel = document.createElement('div'); sel.className = 'ant-select'; sel.innerHTML = `<input id="loaiDonChuyen" value=""><span class="ant-select-selection-item" title="${lc}">${lc}</span>`; host.appendChild(sel);
+    const w = document.createElement('div'); w.className = 'ant-table-wrapper';
+    w.innerHTML = '<table><thead><tr><th>STT</th><th>Số công văn</th><th>Ngày công văn</th><th>Loại công văn</th><th>Ngày nhận</th><th>Trích yếu</th><th>Công văn chính</th><th>Đơn vị gửi/Người gửi</th><th>Địa chỉ</th><th>Thao tác</th></tr></thead>'
+      + '<tbody><tr class="ant-table-row" data-row-key="cv-1"><td>1</td><td>123/CV-GIA</td><td>05/10/2026</td><td></td><td></td><td>Công văn chuyển đơn giả</td><td></td><td>Cơ quan giả</td><td></td><td></td></tr></tbody></table>';
+    host.appendChild(w);
+    document.querySelectorAll('.htd-buoc__cham--xong').forEach((e) => e.classList.remove('htd-buoc__cham--xong'));
+  }, loaiChuyen); };
+  const cv = await fixturePage('trung', async (pg) => parseDon(await dumpPage(pg)), (pg) => thanhCv(pg, 'Đơn đề nghị GĐT/TT'));
+  assert.equal(cv.outcome, 'ok'); assert.equal(cv.don.loaiForm, 'gdt_tt'); assert.equal(cv.don.tieuDe.loaiHinhDon, 'CV chuyển đơn');
+  assert.equal(cv.don.congVanChuyen.loaiDonChuyen, 'Đơn đề nghị GĐT/TT');
+  assert.deepEqual(cv.don.congVanChuyen.danhSach.map((x: any) => [x.soCongVan, x.ngayCongVan?.iso, x.donViGui]), [['123/CV-GIA', '2026-10-05', 'Cơ quan giả']]);
+  assert.equal(cv.don.thanhTienTrinh.buocXong, false); assert.equal(cv.don.thanhTienTrinh.daXuLy, false, 'bước chưa xong → chưa xử lý dù có dòng tóm tắt');
+  assert.equal(cv.don.banAn.capXetXu, 'Phúc thẩm');
+  const cvKhac = await fixturePage('trung', async (pg) => parseDon(await dumpPage(pg)), (pg) => thanhCv(pg, 'Đơn khiếu nại'));
+  assert.equal(cvKhac.outcome, 'unsupported_form'); assert.match(cvKhac.formName, /loại đơn chuyển: Đơn khiếu nại/);
+  ok('don_read e2: CV chuyển đơn GĐT/TT → đọc như GĐT/TT kèm công văn; loại đơn chuyển khác → unsupported_form; bước chưa xong → daXuLy=false');
   // g. chuanHoaTen (đủ ca nằm ở test/ten.unit.ts); kiểm nhanh cầu nối
   assert.equal(chuanHoaTen('Ông Nguyễn Bà Hà').hoTenChuanHoa, 'Nguyễn Bà Hà');
   ok('don_read g: chuanHoaTen không cắt nhầm chữ "Bà" trong tên');
@@ -1172,6 +1207,7 @@ if (include('m2b')) {
     const method = url.pathname.slice(`/bot${M2B_TOKEN}/`.length);
     if (method === 'getUpdates') {
       const off = Number(JSON.parse(raw.toString('utf8') || '{}').offset ?? 0);
+      if (!tgUpdatesM2b.some((u) => u.update_id >= off)) await new Promise((r) => setTimeout(r, 150)); // giống long-poll thật: không có tin thì chờ, tránh vòng lặp nóng làm nghẽn tiến trình kiểm thử
       res.writeHead(200, { 'content-type': 'application/json' });
       res.end(JSON.stringify({ ok: true, result: tgUpdatesM2b.filter((u) => u.update_id >= off) }));
       return;
@@ -1469,6 +1505,7 @@ if (include('telegram')) {
     if (method === 'getUpdates') {
       const body = JSON.parse(raw.toString('utf8') || '{}');
       const off = Number(body.offset ?? 0);
+      if (!tgUpdates.some((u) => u.update_id >= off)) await new Promise((r) => setTimeout(r, 150)); // giống long-poll thật: không có tin thì chờ, tránh vòng lặp nóng làm nghẽn tiến trình kiểm thử
       const list = tgUpdates.filter((u) => u.update_id >= off);
       res.writeHead(200, { 'content-type': 'application/json' });
       res.end(JSON.stringify({ ok: true, result: list }));
@@ -1713,6 +1750,16 @@ if (include('ocr')) {
     assert.ok(!(await has('Gửi lỗi')), 'không được bấm "Gửi lỗi"');
     ok('ocr h: OCR lỗi tạm thời → đóng popup bằng "Bỏ qua", tự thử lại, rồi thành công');
   }
+  // j. Hệ thật 01/12: toast "Đã OCR lại" của ĐƠN TRƯỚC còn hiện lúc bấm OCR đơn này → không được kết luận xong sớm.
+  {
+    await resetMockEdit(); await ctl('__ocr_stale_toast?value=1'); await ctl('__ocr_slow?ms=3000'); updateSettings({ choPhepOcrLai: true, ocrTimeoutMs: 20000 });
+    const m = mark(); const st = await runFlow('m2c-thu-ocr-pdf');
+    assert.equal(st.last?.status, 'ok', JSON.stringify(st.last));
+    const mm = /OCR xong: số ô đã có giá trị (\d+) → (\d+)/.exec(logs.slice(m).map((e) => e.msg).join('\n'));
+    assert.ok(mm, 'phải có dòng OCR xong');
+    assert.ok(Number(mm![2]) > Number(mm![1]), `phải chờ OCR thật xong (form được điền), không tin toast cũ: ${mm![0]}`);
+    ok('ocr j: toast "Đã OCR lại" cũ còn hiện → bỏ qua, chờ toast của chính lần OCR này');
+  }
   // i. OCR lỗi mãi: hỏi qua Telegram; thử các lựa chọn: bỏ qua OCR / bỏ qua đơn / dừng cả lượt.
   {
     const TOK = 'tok-ask'; const CHAT = '555';
@@ -1721,7 +1768,7 @@ if (include('ocr')) {
       const chunks: Buffer[] = []; for await (const c of req) chunks.push(c as Buffer);
       const raw = Buffer.concat(chunks); const method = (req.url ?? '').split('/').pop()!.split('?')[0];
       let result: any = { message_id: 1 };
-      if (method === 'getUpdates') { const off = Number(JSON.parse(raw.toString('utf8') || '{}').offset ?? 0); result = queue.filter((u) => u.update_id >= off); }
+      if (method === 'getUpdates') { const off = Number(JSON.parse(raw.toString('utf8') || '{}').offset ?? 0); result = queue.filter((u) => u.update_id >= off); if (!result.length) await new Promise((r) => setTimeout(r, 150)); }
       else if (method === 'sendMessage' || method === 'sendPhoto') {
         const s = raw.toString('latin1'); const mm = /c:([a-z0-9]+):0/.exec(s);
         if (mm) { asked.push(method); queue.push({ update_id: uid++, callback_query: { id: 'cb' + uid, data: `c:${mm[1]}:${choice}`, message: { message_id: 1, chat: { id: CHAT } } } }); }
@@ -1746,7 +1793,9 @@ if (include('ocr')) {
       await resetMockEdit(); await ctl('__ocr_empty?value=1'); choice = 2; asked.length = 0;
       m = mark(); st = await runAny('m2c-thu-ocr-pdf');
       assert.ok(logs.slice(m).some((e) => /bo_qua_don/.test(e.msg)), 'đơn phải bị đánh dấu bỏ qua');
-      assert.ok(!logs.slice(m).some((e) => /Đã tải PDF tạm/.test(e.msg)));
+      // Phong 04/12: hỏi về đơn thì gửi file đơn (tải 1 lần để gửi kèm câu hỏi); bỏ qua đơn thì bước tải PDF của quy trình KHÔNG chạy thêm.
+      assert.equal(logs.slice(m).filter((e) => /Đã tải PDF tạm/.test(e.msg)).length, 1, 'chỉ tải 1 lần để gửi kèm câu hỏi');
+      assert.ok(logs.slice(m).some((e) => /Đã gửi 1 tệp đơn .* qua Telegram/.test(e.msg)), 'phải gửi file đơn trước khi hỏi');
       assert.notEqual(st.state, 'needs_attention');
       // i3: chọn "Dừng cả lượt" (index 3) → cần can thiệp
       await resetMockEdit(); await ctl('__ocr_empty?value=1'); choice = 3; asked.length = 0;
@@ -1755,6 +1804,14 @@ if (include('ocr')) {
       assert.ok(logs.slice(m).some((e) => /chọn dừng cả lượt/.test(e.msg)));
       assert.ok(!(await has('Lưu thông tin')));
       ok('ocr i: OCR lỗi mãi → hỏi Telegram: bỏ qua OCR / bỏ qua đơn / dừng cả lượt đều chạy đúng');
+      // k. Hệ thật 02/12: sau OCR hiện "Chọn bản án" (2 nút "Chọn" trùng nhãn). Anh chọn hàng 2 → bấm ĐÚNG nút hàng 2, không học quy tắc.
+      await resetMockEdit(); await ctl('__chon_ban_an?value=1'); choice = 1; asked.length = 0;
+      m = mark(); st = await runAny('m2c-thu-ocr-pdf');
+      assert.equal(await (await fetch(ROOT + "__chon_ban_an_ket_qua")).text(), '1', 'phải bấm nút "Chọn" của hàng thứ 2');
+      assert.ok(logs.slice(m).some((e) => /chỉ lần này, không nhớ thành quy tắc/.test(e.msg)), 'nút trùng nhãn: bấm theo lựa chọn, không học');
+      const userRules = fs.existsSync(files.modalsUser) ? fs.readFileSync(files.modalsUser, 'utf8') : '';
+      assert.ok(!/Chọn bản án/.test(userRules), 'không được học quy tắc cho hộp thoại chọn theo nội dung');
+      ok('ocr k: hộp thoại "Chọn bản án" (nút trùng nhãn) → hỏi kèm nội dung hàng, bấm đúng hàng anh chọn, không học');
     } finally {
       updateSettings({ telegramEnabled: false, telegramBotToken: '', telegramApiBaseUrl: 'https://api.telegram.org', hoiTelegramKhiLoiDon: false });
       await telegramBot.syncConfig();
@@ -1764,18 +1821,29 @@ if (include('ocr')) {
   // f. M2d: OCR lại → đọc → gợi ý → tải PDF → báo cáo Telegram đầy đủ (tin + ảnh + PDF) → CHỜ quyết định → xóa PDF; không bấm Lưu.
   {
     const TOK = 'tok-m2d'; const CHAT = '777';
-    const got: Array<{ method: string; text?: string; bytes: number; pdf: boolean }> = [];
-    const queue: any[] = []; let uid = 1; let choice = 0; const choices: number[] = [];
+    const got: Array<{ method: string; text?: string; bytes: number; pdf: boolean; xld?: boolean }> = [];
+    const queue: any[] = []; let uid = 1; const choices: number[] = [];
+    // Kịch bản trả lời của "Phong giả": theo nội dung câu hỏi. A = chọn hướng; LD = hỏi lý do; X = báo xong.
+    // Trả về số (bấm nút), chuỗi (gõ chữ) hoặc null (không trả lời).
+    let traLoi: (loai: 'A' | 'LD' | 'X' | 'khac') => Promise<number | string | null> = async () => null;
+    const LY_DO_GO = 'Đơn này cùng người cùng bản án nhưng nội dung khác';
     const srv = http.createServer(async (req, res) => {
       const chunks: Buffer[] = []; for await (const c of req) chunks.push(c as Buffer);
       const raw = Buffer.concat(chunks); const method = (req.url ?? '').split('/').pop()!.split('?')[0];
       let text: string | undefined; let result: any = { message_id: 1 };
-      if (method === 'getUpdates') { const off = Number(JSON.parse(raw.toString('utf8') || '{}').offset ?? 0); result = queue.filter((u) => u.update_id >= off); }
+      if (method === 'getUpdates') { const off = Number(JSON.parse(raw.toString('utf8') || '{}').offset ?? 0); result = queue.filter((u) => u.update_id >= off); if (!result.length) await new Promise((r) => setTimeout(r, 150)); }
       else {
-        if (method === 'sendMessage') text = JSON.parse(raw.toString('utf8') || '{}').text;
+        if (method === 'sendMessage') { const b = JSON.parse(raw.toString('utf8') || '{}'); text = b.text + (b.reply_markup ? ' [nút] ' + (b.reply_markup.inline_keyboard ?? b.reply_markup.keyboard).flat().map((x: any) => x.text).join(' | ') : ''); }
         const mm = /c:([a-z0-9]+):0/.exec(raw.toString('latin1'));
-        if (mm && choice >= 0) { choices.push(choice); queue.push({ update_id: uid++, callback_query: { id: 'cb' + uid, data: `c:${mm[1]}:${choice}`, message: { message_id: 1, chat: { id: CHAT } } } }); }
-        got.push({ method, text, bytes: raw.length, pdf: raw.includes(Buffer.from('%PDF')) });
+        if (mm) {
+          const loai = /Anh chọn hướng xử lý/.test(text ?? '') ? 'A' : /GÕ CHỮ/.test(text ?? '') ? 'LD' : /bấm nút bên dưới/.test(text ?? '') ? 'X' : 'khac';
+          const a = await traLoi(loai);
+          if (typeof a === 'number') { choices.push(a); queue.push({ update_id: uid++, callback_query: { id: 'cb' + uid, data: `c:${mm[1]}:${a}`, message: { message_id: 1, chat: { id: CHAT } } } }); }
+          else if (typeof a === 'string') queue.push({ update_id: uid++, message: { message_id: uid, text: a, chat: { id: CHAT } } });
+        }
+        // Giống Telegram thật: sendPhoto với ảnh quá dẹt/quá lớn → 400 PHOTO_INVALID_DIMENSIONS
+        if (method === 'sendPhoto') { const at = raw.indexOf(Buffer.from([0x89, 0x50, 0x4e, 0x47])); if (at < 0 || !guiDuocDangPhoto(raw.subarray(at))) { got.push({ method: 'sendPhoto_bi_tu_choi', bytes: raw.length, pdf: false }); res.writeHead(400, { 'content-type': 'application/json' }); res.end(JSON.stringify({ ok: false, error_code: 400, description: 'Bad Request: PHOTO_INVALID_DIMENSIONS' })); return; } }
+        got.push({ method, text, bytes: raw.length, pdf: raw.includes(Buffer.from('%PDF')), xld: raw.includes(Buffer.from('Khối "Xử lý đơn"')) });
       }
       res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ ok: true, result }));
     });
@@ -1789,39 +1857,140 @@ if (include('ocr')) {
       updateSettings({ choPhepOcrLai: true, ocrTimeoutMs: 20000, hoiTelegramChoMs: 15000, choXuLyThuCongMs: 15000, telegramEnabled: true, telegramBotToken: TOK, telegramChatId: CHAT, telegramApiBaseUrl: `http://127.0.0.1:${port}` });
       telegramBot.resetForTest();
       await telegramBot.syncConfig();
-      // f1: chọn "Tôi tự xử lý" (nút 0 khi đề xuất là cần hỏi) rồi "Xong" (nút 0)
-      choice = 0;
+      // f1 (giai đoạn 1): chọn hướng "Trả lại" (nút 2, khác đề xuất hoặc Vision cần hỏi) → KHÔNG hỏi lý do (phản hồi 02/12)
+      // → "Phong" tự nhập + lưu (mock đổi sang trạng thái đã lưu "Trả lại đơn") → bấm Xong → Vision đọc lại đơn ở thẻ mới, ghi công thức.
+      let daLuu = false;
+      traLoi = async (loai) => {
+        if (loai === 'A') return 2;
+        if (loai === 'LD') return LY_DO_GO;
+        if (loai === 'X') { if (!daLuu) { daLuu = true; await ctl('__edit_fixture?value=tra-lai'); } return 0; }
+        return null;
+      };
       let m = mark(); const st = await runAny('m2d-xu-ly-cho-xu-ly');
       const texts = got.filter((x) => x.method === 'sendMessage').map((x) => x.text ?? '').join('\n');
       const txt = logs.slice(m).map((e) => e.msg).join('\n');
       assert.ok(/ĐỀ XUẤT:/.test(texts) && /CĂN CỨ/.test(texts), 'phải có đề xuất + căn cứ: ' + txt.slice(-600));
       for (const h of ['THÔNG TIN ĐƠN', 'NGƯỜI ĐỨNG ĐƠN', 'KẾT QUẢ GIẢI QUYẾT LIÊN QUAN', 'DANH SÁCH ĐƠN LIÊN QUAN']) assert.ok(texts.includes(h), 'thiếu khối ' + h);
-      assert.ok(got.some((x) => x.method === 'sendPhoto' && x.bytes > 100), 'phải gửi ảnh bảng đơn liên quan');
+      assert.ok(got.some((x) => (x.method === 'sendPhoto' || x.method === 'sendDocument') && !x.pdf && x.bytes > 100), 'phải gửi ảnh bảng đơn liên quan');
+      assert.ok(!got.some((x) => x.method === 'sendPhoto_bi_tu_choi'), 'không được gửi ảnh mà Telegram từ chối kích thước');
       assert.ok(got.some((x) => x.method === 'sendDocument' && x.pdf), 'phải gửi PDF');
       assert.equal(tempFiles().length, 0, 'PDF tạm phải được xóa');
       assert.ok(!(await has('Lưu thông tin')) && !(await has('Lưu và tạo văn bản')), 'tuyệt đối không bấm Lưu');
       const qd = fs.readFileSync(path.join(dirs.data, 'quyet-dinh.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
-      assert.ok(qd.some((x) => x.quyetDinh === 'tu_xu_ly') && qd.some((x) => x.quyetDinh === 'tu_xu_ly_xong'), 'phải ghi quyết định: ' + JSON.stringify(qd));
-      assert.ok(choices.length >= 2, 'phải hỏi 2 lần (quyết định + xong)');
+      const chon = qd.find((x) => x.huongChon === 'tra_lai' && !String(x.quyetDinh).endsWith('_xong'));
+      assert.ok(chon, 'phải ghi hướng anh chọn: ' + JSON.stringify(qd).slice(0, 800));
+      assert.equal(chon.lyDo, undefined, 'không còn hỏi lý do');
+      assert.ok(!/GÕ CHỮ|Vì sao\?|Căn cứ nào\?/.test(texts), 'không được hỏi "Vì sao / Căn cứ nào" sau khi anh chọn hướng');
+      const xong = qd.find((x) => String(x.quyetDinh).endsWith('_xong') && x.congThuc);
+      assert.ok(xong, 'phải ghi công thức sau khi anh báo xong: ' + JSON.stringify(qd).slice(0, 800));
+      assert.deepEqual(xong.congThuc.xuLyDon.thongTinChuyenDonVO_noiChuyenDen?.[1], 'Trả lại đơn', 'công thức phải thấy Nơi chuyển đến đổi sang Trả lại đơn: ' + JSON.stringify(xong.congThuc.xuLyDon));
+      assert.match(xong.congThuc.tomTatSau, /Trả lại đơn/);
+      assert.ok(texts.includes('Anh chọn hướng xử lý') && /\[nút\].*Thụ lý mới.*Lưu theo dõi.*Tôi tự xử lý/.test(texts), 'vòng A phải có đủ nút hướng');
+      assert.ok(got.some((x) => /Em ghi nhận cách anh nhập/.test(x.text ?? '')), 'phải báo lại anh công thức đã học');
+      assert.ok(choices.length >= 2, 'phải hỏi chọn hướng + xong');
       void st;
-      // f2: chọn "Bỏ qua đơn này" (nút 1): đơn không bị chờ xử lý tay; lượt vẫn chạy tiếp
-      got.length = 0; choices.length = 0; fs.rmSync(path.join(dirs.data, 'quyet-dinh.jsonl'), { force: true }); choice = 1; await resetMockEdit();
+      // f2: chọn "Bỏ qua đơn này" (nút 7): đơn không bị chờ xử lý tay; lượt vẫn chạy tiếp
+      got.length = 0; choices.length = 0; fs.rmSync(path.join(dirs.data, 'quyet-dinh.jsonl'), { force: true }); traLoi = async (l) => (l === 'A' ? 7 : null); await resetMockEdit();
       const st2 = await runAny('m2d-xu-ly-cho-xu-ly');
       const qd2 = fs.readFileSync(path.join(dirs.data, 'quyet-dinh.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
       assert.ok(qd2.length >= 1 && qd2.every((x) => x.quyetDinh === 'bo_qua'), 'chọn bỏ qua phải ghi bo_qua: ' + JSON.stringify(qd2));
       assert.equal(tempFiles().length, 0); assert.notEqual(st2.state, 'needs_attention');
-      // f3: chọn "Dừng cả lượt" (nút 2) → cần can thiệp
-      choice = 2; await resetMockEdit();
-      const st3 = await runAny('m2d-xu-ly-cho-xu-ly');
+      // f3: chọn "Dừng cả lượt" (nút 8) → cần can thiệp, nhật ký ghi rõ dừng theo lựa chọn (không báo nhầm là lỗi)
+      traLoi = async (l) => (l === 'A' ? 8 : null); await resetMockEdit();
+      m = mark(); const st3 = await runAny('m2d-xu-ly-cho-xu-ly');
       assert.equal(st3.state, 'needs_attention');
+      assert.ok(logs.slice(m).some((e) => /Đã dừng lượt chạy theo lựa chọn của bạn/.test(e.msg)));
+      assert.ok(!logs.slice(m).some((e) => /chưa khai báo đường đi/.test(e.msg)), 'dừng theo lựa chọn không phải lỗi');
       // f4: anh KHÔNG trả lời (hết hạn) → Vision phải DỪNG chờ người, tuyệt đối không tự chạy một mạch sang đơn kế
-      choice = -1; await resetMockEdit(); got.length = 0; updateSettings({ hoiTelegramChoMs: 3000 });
+      traLoi = async () => null; await resetMockEdit(); got.length = 0; updateSettings({ hoiTelegramChoMs: 3000 });
       m = mark(); const st4 = await runAny('m2d-xu-ly-cho-xu-ly');
       assert.equal(st4.state, 'needs_attention', 'không có quyết định thì phải dừng');
       assert.equal(got.filter((x) => x.method === 'sendDocument').length, 1, 'chỉ được xử lý đúng 1 đơn rồi dừng');
       assert.ok(logs.slice(m).some((e) => /chưa nhận được quyết định/.test(e.msg)));
       ok('ocr f4: không có quyết định → dừng ở đơn đầu, không chạy một mạch');
-      ok('ocr f: M2d báo cáo đầy đủ (đề xuất+căn cứ, đơn, người, bản án, đơn liên quan, ảnh, PDF) rồi chờ quyết định: tự xử lý / bỏ qua / dừng; xóa PDF; không bấm Lưu');
+      ok('ocr f: M2d báo cáo đầy đủ rồi vòng A: chọn hướng (không hỏi lý do) → anh tự lưu → Vision đọc lại ở thẻ mới, ghi công thức; bỏ qua / dừng; không bấm Lưu');
+      // f5: LLM cục bộ (Ollama GIẢ trên 127.0.0.1) đọc nội dung đơn → kết quả đã kiểm chứng được lưu kèm hồ sơ; Ollama không chạy → chỉ cảnh báo, lượt vẫn chạy.
+      const llmSrv = http.createServer(async (req, res) => {
+        for await (const _c of req) { /* đọc hết thân */ }
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ response: JSON.stringify({ thu_tuc: 'giam_doc_tham', can_cu_thu_tuc: 'không có trong đơn giả XYZ', ban_an_de_nghi: { so: '', cap: 'khong_ro' }, gui_vien_kiem_sat: false }) }));
+      });
+      await new Promise<void>((r) => llmSrv.listen(0, '127.0.0.1', () => r()));
+      try {
+        updateSettings({ hoiTelegramChoMs: 15000, llmBat: true, llmUrl: `http://127.0.0.1:${(llmSrv.address() as { port: number }).port}`, llmModel: 'qwen-gia', llmTimeoutMs: 10000 });
+        traLoi = async (l) => (l === 'A' ? 7 : null); await resetMockEdit();
+        m = mark(); const st5 = await runAny('m2d-xu-ly-cho-xu-ly');
+        const l5 = logs.slice(m).map((e) => e.msg).join(' | ');
+        assert.match(l5, /LLM \(qwen-gia, \d+ giây, \d+ ví dụ mẫu\): thủ tục giam_doc_tham; đã bỏ 1 giá trị không kiểm chứng được/, 'phải ghi kết quả LLM: ' + l5.slice(-800));
+        const hoSo = fs.readdirSync(path.join(dirs.runs, st5.last!.runId, 'don')).map((f) => JSON.parse(fs.readFileSync(path.join(dirs.runs, st5.last!.runId, 'don', f), 'utf8')));
+        assert.ok(hoSo.length >= 1 && hoSo.every((h) => h.don.llm?.thu_tuc === 'giam_doc_tham' && h.don.llm.can_cu_thu_tuc === null), 'hồ sơ phải có kết quả LLM đã kiểm chứng (trích dẫn bịa bị bỏ)');
+        // Ollama không chạy (cổng đóng) → cảnh báo, không chặn
+        updateSettings({ llmUrl: 'http://127.0.0.1:1' }); await resetMockEdit();
+        m = mark(); const st6 = await runAny('m2d-xu-ly-cho-xu-ly');
+        assert.notEqual(st6.state, 'needs_attention');
+        assert.ok(logs.slice(m).some((e) => /Không kết nối được Ollama.*Bỏ qua bước LLM/.test(e.msg)), 'Ollama không chạy phải cảnh báo rõ');
+        // Địa chỉ LLM ngoài máy bị từ chối ngay khi lưu cài đặt
+        assert.throws(() => updateSettings({ llmUrl: 'http://203.0.113.5:11434' }), /phải là máy này/);
+        ok('ocr f5: LLM cục bộ đọc nội dung đơn → lưu kết quả đã kiểm chứng; Ollama tắt → cảnh báo, không chặn; cấm địa chỉ ngoài máy');
+      } finally {
+        updateSettings({ llmBat: false, llmUrl: 'http://127.0.0.1:11434', llmModel: 'qwen2.5:14b' });
+        await new Promise<void>((r) => { llmSrv.closeAllConnections?.(); llmSrv.close(() => r()); });
+      }
+      // f6: ĐIỀN SẴN (Phong cho phép 03/12). Đơn chờ xử lý (thủ tục trống, Xử lý đơn mặc định), anh chọn "Thụ lý mới"
+      // → Vision chọn sẵn Thủ tục GĐT (đã đoán) · Nội bộ · đơn vị theo loại án (ô có gõ tìm, mục nằm ngoài khung) · Đơn đủ điều kiện · Thụ lý mới,
+      // gửi danh sách + ảnh khối Xử lý đơn, KHÔNG bấm Lưu; anh lưu → Vision ghi ô nào anh giữ/sửa.
+      try {
+        updateSettings({ choPhepDienForm: true, hoiTelegramChoMs: 15000, choXuLyThuCongMs: 15000 });
+        await resetMockEdit(); await ctl('__edit_variant?value=cho-xu-ly'); await fetch(ROOT + '__form_set');
+        got.length = 0; choices.length = 0; fs.rmSync(path.join(dirs.data, 'quyet-dinh.jsonl'), { force: true });
+        let soDon = 0; let daLuu6 = false;
+        traLoi = async (l) => {
+          if (l === 'A') return ++soDon === 1 ? 1 : 7; // đơn đầu: Thụ lý mới; các đơn sau: bỏ qua
+          if (l === 'X') { if (!daLuu6) { daLuu6 = true; await ctl('__edit_variant?value='); } return 0; }
+          return null;
+        };
+        m = mark(); const st6 = await runAny('m2d-xu-ly-cho-xu-ly');
+        const l6 = logs.slice(m).map((e) => e.msg).join(' | ');
+        const t6 = got.filter((x) => x.method === 'sendMessage').map((x) => x.text ?? '').join('\n');
+        const sets: Array<{ id: string; value: string }> = await (await fetch(ROOT + '__form_set')).json();
+        const giaTri = (id: string) => sets.filter((x) => x.id === id).map((x) => x.value).pop();
+        assert.equal(giaTri('thongTinChuyenDonVO_trangThaiDon'), 'Đơn đủ điều kiện', 'phải chọn Đơn đủ điều kiện: ' + JSON.stringify(sets) + ' | ' + l6.slice(-1500));
+        assert.equal(giaTri('thongTinChuyenDonVO_trangThaiThuLyDon'), 'Thụ lý mới');
+        assert.equal(giaTri('thongTinChuyenDonVO_maDonViChuyenDenNoiBo'), undefined, 'hệ thống đã tự điền đơn vị khi chọn Thụ lý mới → Vision không chọn lại');
+        assert.match(t6, /Đơn vị chuyển đến: Vụ Giám đốc, kiểm tra về kinh doanh.*\(đã đúng sẵn\)/, 'đơn vị theo loại án Hôn nhân gia đình được đối chiếu');
+        assert.equal(giaTri('thongTinChuyenDonVO_noiChuyenDen'), undefined, 'Nơi chuyển đến đã là Nội bộ → không chọn lại');
+        assert.equal(giaTri('thongTinBanAn_thuTucGiaiQuyet'), 'Giám đốc thẩm', 'thủ tục trống + đã đoán GĐT → chọn Giám đốc thẩm: ' + t6.slice(0, 600));
+        assert.match(t6, /Em đã điền sẵn \(CHƯA LƯU\)/);
+        assert.match(t6, /Đơn không đủ điều kiện → Đơn đủ điều kiện/);
+        assert.match(t6, /tự bấm "Lưu thông tin"/);
+        assert.ok(got.some((x) => (x.method === 'sendPhoto' || x.method === 'sendDocument') && x.xld), 'phải gửi ảnh khối Xử lý đơn');
+        assert.ok(!(await has('Lưu thông tin')) && !(await has('Lưu và tạo văn bản')), 'điền sẵn tuyệt đối không bấm Lưu');
+        const qd6 = fs.readFileSync(path.join(dirs.data, 'quyet-dinh.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+        const xong6 = qd6.find((x) => String(x.quyetDinh).endsWith('_xong'));
+        assert.ok(xong6?.dienSan?.length >= 4, 'phải ghi các ô đã điền sẵn: ' + JSON.stringify(qd6).slice(0, 600));
+        const tl = xong6.dienSan.find((d: any) => d.id === 'thongTinChuyenDonVO_trangThaiThuLyDon');
+        assert.equal(tl.daLuu, 'Đã thụ lý', 'ghi giá trị anh thực sự lưu để học');
+        assert.ok(/anh đã sửa \d+ ô em điền sẵn/.test(l6), 'ô anh sửa trước khi lưu phải được ghi nhận');
+        void st6;
+        // f6c: hệ thống KHÔNG tự điền đơn vị → Vision chọn ở ô có gõ tìm: mục nằm ngoài 8 mục đầu → cuộn không thấy → gõ;
+        // danh sách vòng xoay rồi vẽ lại 2 lần (như ProForm thật) → chờ ổn định, Enter mục đang tô sáng. Anh không lưu.
+        await resetMockEdit(); await ctl('__edit_variant?value=cho-xu-ly'); await ctl('__auto_don_vi?value=0'); await fetch(ROOT + '__form_set');
+        got.length = 0; soDon = 0; traLoi = async (l) => (l === 'A' ? (++soDon === 1 ? 1 : 7) : l === 'X' ? 1 : null);
+        m = mark(); await runAny('m2d-xu-ly-cho-xu-ly');
+        const sets6c: Array<{ id: string; value: string }> = await (await fetch(ROOT + '__form_set')).json();
+        assert.equal(sets6c.filter((x) => x.id === 'thongTinChuyenDonVO_maDonViChuyenDenNoiBo').map((x) => x.value).pop(), 'Vụ Giám đốc, kiểm tra về kinh doanh, thương mại, phá sản, lao động, gia đình và người chưa thành niên', 'Vision phải tự chọn đơn vị qua ô gõ tìm: ' + JSON.stringify(sets6c) + ' | ' + logs.slice(m).map((e) => e.msg).join(' | ').slice(-1200));
+        assert.ok(!got.some((x) => /Không chọn được/.test(x.text ?? '')), 'không được báo lỗi nhầm');
+        await ctl('__auto_don_vi?value=1');
+        // f6b: Cài đặt TẮT → không điền gì
+        updateSettings({ choPhepDienForm: false }); await resetMockEdit(); await ctl('__edit_variant?value=cho-xu-ly'); await fetch(ROOT + '__form_set');
+        got.length = 0; soDon = 0; traLoi = async (l) => (l === 'A' ? (++soDon === 1 ? 1 : 7) : l === 'X' ? 1 : null);
+        await runAny('m2d-xu-ly-cho-xu-ly');
+        assert.deepEqual(await (await fetch(ROOT + '__form_set')).json(), [], 'cài đặt tắt thì không được chọn ô nào');
+        assert.ok(!got.some((x) => /Em đã điền sẵn/.test(x.text ?? '')));
+        ok('ocr f6: điền sẵn theo hướng anh chọn (thủ tục GĐT đoán, Xử lý đơn thụ lý mới, ô gõ tìm), gửi ảnh + danh sách, không bấm Lưu; ghi ô anh sửa; cài đặt tắt → không điền');
+      } finally {
+        updateSettings({ choPhepDienForm: false }); await ctl('__edit_variant?value=');
+      }
     } finally {
       updateSettings({ telegramEnabled: false, telegramBotToken: '', telegramApiBaseUrl: 'https://api.telegram.org' });
       await telegramBot.syncConfig();
@@ -1829,6 +1998,266 @@ if (include('ocr')) {
     }
   }
   updateSettings({ choPhepOcrLai: false, ocrTimeoutMs: 240000 }); await resetMockEdit();
+}
+
+if (include('luu_tam')) {
+  // M3 (Phong giao 03/12): OCR lại → nhập bù ô bắt buộc còn trống → đặt khối Xử lý đơn an toàn → bấm "Lưu thông tin" → tự sửa lỗi → báo Telegram.
+  updateSettings({ username: MOCK_USER, password: MOCK_PASS, keepBrowserOpenAfterRun: false, stepTimeoutMs: 15000, noticeRetryDelaysMs: [200, 400, 800] });
+  resetBadLogins(); await resetMockEdit();
+  const { dirs, files: f2 } = await import('../src/paths');
+  seedFlows();
+  const coBam = async (text: string) => (await clicksNow()).filter((c) => c.text.trim() === text).length;
+  const runAny = async (flowId: string) => {
+    const r = runner.start(flowId); assert.ok(r.ok, r.error);
+    for (let i = 0; i < 3000; i++) { await new Promise((x) => setTimeout(x, 100)); const st = runner.getStatus().state; if (st === 'idle' || st === 'needs_attention') break; }
+    const st = runner.getStatus(); assert.ok(st.state === 'idle' || st.state === 'needs_attention', 'run không kết thúc'); return st;
+  };
+  // Quy trình thử = M3 với 1 đơn/lượt (và tùy chọn không hỏi Telegram ở bước nhập bù để kiểm thử vòng "lưu → lỗi → sửa → lưu lại").
+  const m3 = JSON.parse(readFlowText('m3-nhap-lieu-luu-tam') ?? '{}');
+  const thuM3 = (id: string, hoiKhiNhap: boolean) => {
+    const f = JSON.parse(JSON.stringify(m3)); f.id = id; f.name = id;
+    f.steps.find((x: any) => x.id === 'moi_don').params.max = 1;
+    f.steps.find((x: any) => x.id === 'nhap_lieu').params.hoiTelegram = hoiKhiNhap;
+    assert.deepEqual(saveFlowText(id, JSON.stringify(f)), []); return id;
+  };
+  thuM3('m3-thu', true); thuM3('m3-thu-khong-hoi', false);
+
+  const TOK = 'tok-m3'; const CHAT = '778';
+  const got: Array<{ method: string; text?: string }> = []; const queue: any[] = []; let uid = 1;
+  let traLoi: (text: string) => number | null = () => null;
+  const srv = http.createServer(async (req, res) => {
+    const chunks: Buffer[] = []; for await (const c of req) chunks.push(c as Buffer);
+    const raw = Buffer.concat(chunks); const method = (req.url ?? '').split('/').pop()!.split('?')[0];
+    let result: any = { message_id: 1 };
+    if (method === 'getUpdates') { const off = Number(JSON.parse(raw.toString('utf8') || '{}').offset ?? 0); result = queue.filter((u) => u.update_id >= off); if (!result.length) await new Promise((r) => setTimeout(r, 150)); }
+    else {
+      let text: string | undefined;
+      if (method === 'sendMessage') { const b = JSON.parse(raw.toString('utf8') || '{}'); text = b.text + (b.reply_markup ? ' [nút] ' + (b.reply_markup.inline_keyboard ?? b.reply_markup.keyboard).flat().map((x: any) => x.text).join(' | ') : ''); }
+      else { const cap = /name="caption"\r\n\r\n([\s\S]*?)\r\n--/.exec(raw.toString('utf8')); text = cap?.[1]; }
+      const mm = /c:([a-z0-9]+):0/.exec(raw.toString('latin1'));
+      if (mm) { const a = traLoi(text ?? ''); if (a !== null) queue.push({ update_id: uid++, callback_query: { id: 'cb' + uid, data: `c:${mm[1]}:${a}`, message: { message_id: 1, chat: { id: CHAT } } } }); }
+      got.push({ method, text });
+    }
+    res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify({ ok: true, result }));
+  });
+  await new Promise<void>((r) => srv.listen(0, '127.0.0.1', () => r()));
+  process.env.QLTA_TG_POLL_SEC = '0';
+  const { telegramBot } = await import('../src/telegram');
+  const tin = () => got.map((x) => x.text ?? '').join('\n');
+  const daLuu = async (): Promise<Array<Record<string, string>>> => (await fetch(ROOT + '__saved')).json();
+  const nhatKy = () => (fs.existsSync(f2.luuTam) ? fs.readFileSync(f2.luuTam, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
+  try {
+    updateSettings({ choPhepOcrLai: true, choPhepDienForm: true, choPhepLuuTam: true, ocrTimeoutMs: 20000, luuTamChoMs: 8000, hoiTelegramKhiLoiDon: true, hoiTelegramChoMs: 15000, telegramEnabled: true, telegramBotToken: TOK, telegramChatId: CHAT, telegramApiBaseUrl: `http://127.0.0.1:${(srv.address() as { port: number }).port}` });
+    telegramBot.resetForTest(); await telegramBot.syncConfig();
+
+    // L1: thiếu Giới tính (có CCCD → Nữ), Tỉnh, Phường (chữ OCR có sẵn), thủ tục trống (đã đoán GĐT); SĐT "0912.345.678"; Xử lý đơn đang "Đơn không đủ điều kiện"
+    // → điền đủ, đặt bộ an toàn, chuẩn hóa SĐT, bấm Lưu ĐÚNG 1 lần, thành công, báo Telegram ✅, ghi luu-tam.jsonl.
+    {
+      fs.rmSync(f2.luuTam, { force: true }); await resetMockEdit(); await ctl('__edit_variant?value=thieu'); await ctl('__luu_mode?value='); await daLuu();
+      got.length = 0; traLoi = () => null;
+      const m = mark(); const st = await runAny('m3-thu');
+      const l = logs.slice(m).map((e) => e.msg).join(' | ');
+      const s = await daLuu();
+      assert.equal(s.length, 1, 'phải lưu đúng 1 lần: ' + l.slice(-1500));
+      const v = s[0];
+      assert.equal(v.thongTinChuyenDonVO_noiChuyenDen, 'Nội bộ');
+      assert.match(v.thongTinChuyenDonVO_maDonViChuyenDenNoiBo, /^Phòng Tiếp công dân/);
+      assert.equal(v.thongTinChuyenDonVO_trangThaiDon, 'Đơn đủ điều kiện');
+      assert.equal(v.thongTinChuyenDonVO_trangThaiThuLyDon, 'Không');
+      assert.equal(v.nguoiLienQuan_dsNguoiDungDon_0_gioiTinh, 'Nữ', 'giới tính theo CCCD');
+      assert.equal(v.thongTinChiTietDon_diaChiLienLac_maTinh, 'Tỉnh Tỉnh Mẫu', 'tỉnh theo chữ OCR');
+      assert.equal(v.thongTinChiTietDon_diaChiLienLac_maXa, 'Phường Mẫu Dầu', 'phường theo chữ OCR');
+      assert.equal(v.thongTinBanAn_thuTucGiaiQuyet, 'Giám đốc thẩm');
+      assert.equal(v.thongTinChiTietDon_soDienThoaiNguoiGui, '0912345678', 'SĐT chuẩn hóa trước khi lưu');
+      assert.equal(await coBam('Lưu thông tin'), 1);
+      assert.equal(await coBam('Lưu và tạo văn bản'), 0, 'tuyệt đối không bấm "Lưu và tạo văn bản"');
+      assert.match(tin(), /✅ Đơn .*đã lưu tạm/);
+      assert.match(tin(), /Giới tính = Nữ \(theo số CCCD\)/);
+      assert.ok(!/Anh chọn giúp/.test(tin()), 'đủ căn cứ thì không hỏi');
+      assert.equal(nhatKy().filter((x) => x.ketQua === 'da_luu').length, 1);
+      assert.equal(st.state, 'idle');
+      assert.ok(!got.some((x) => x.method === 'sendDocument'), 'không hỏi gì thì không gửi file đơn');
+      // L1a: lưu xong đơn rời tab Chờ xử lý (như hệ thật 03/12) → về danh sách KHÔNG bị lỗi chờ "đúng hàng".
+      assert.ok(!/quay lại đúng hàng danh sách/.test(l), 'về danh sách sau khi lưu không được chờ hàng của đơn đã rời tab');
+      // L1b: lượt sau bỏ qua đơn đã lưu tạm (giả sử e-QLTA vẫn còn liệt kê đơn đó trong Chờ xử lý)
+      await ctl('__da_luu_reset');
+      const m1b = mark(); await runAny('m3-thu');
+      assert.ok(logs.slice(m1b).some((e) => /Bỏ qua 1 đơn Vision đã xử lý ở lượt trước/.test(e.msg)));
+      const k = nhatKy().filter((x) => x.ketQua === 'da_luu').map((x) => x.urlDonId);
+      assert.equal(new Set(k).size, 2, 'lượt 2 phải xử lý đơn KHÁC đơn đã lưu');
+      await daLuu();
+      ok('luu_tam 1: nhập bù Giới tính (CCCD) · Tỉnh · Phường (chữ OCR) · thủ tục GĐT; đặt Xử lý đơn an toàn; chuẩn hóa SĐT; lưu đúng 1 lần; Telegram ✅; lượt sau bỏ qua đơn đã lưu');
+    }
+
+    // L2: không có CCCD, đơn không ghi ông/bà; bước nhập bù KHÔNG hỏi → bấm Lưu → e-QLTA báo "Vui lòng nhập giới tính"
+    // → Vision hỏi Telegram 1 chạm (anh bấm "Nữ") → điền → lưu lại thành công (2 lần bấm Lưu).
+    {
+      fs.rmSync(f2.luuTam, { force: true }); await resetMockEdit(); await ctl('__edit_variant?value=thieu-gt'); await daLuu();
+      got.length = 0; traLoi = (t) => (/giới tính/.test(t) ? 1 : null);
+      const m = mark(); await runAny('m3-thu-khong-hoi');
+      const l = logs.slice(m).map((e) => e.msg).join(' | ');
+      const s = await daLuu();
+      assert.equal(s.length, 1, 'phải lưu được sau khi sửa: ' + l.slice(-1800));
+      assert.equal(s[0].nguoiLienQuan_dsNguoiDungDon_0_gioiTinh, 'Nữ');
+      assert.equal(await coBam('Lưu thông tin'), 2, 'lần 1 lỗi, lần 2 thành công');
+      assert.match(l, /ô báo lỗi: Giới tính/);
+      assert.match(tin(), /chưa rõ giới tính.*\[nút\] Nam \| Nữ \| Bỏ qua/);
+      assert.match(tin(), /Giới tính = Nữ \(anh chọn qua Telegram\)/);
+      ok('luu_tam 2: e-QLTA báo thiếu Giới tính sau khi bấm Lưu → hỏi Telegram 1 chạm → điền → lưu lại thành công');
+    }
+
+    // L3: anh bấm "Bỏ qua" → không đủ dữ liệu → KHÔNG lưu được, báo Telegram ⚠ kèm ô còn thiếu; lượt KHÔNG dừng.
+    {
+      fs.rmSync(f2.luuTam, { force: true }); await resetMockEdit(); await ctl('__edit_variant?value=thieu-gt'); await daLuu();
+      got.length = 0; traLoi = (t) => (/Anh chọn cách xử lý/.test(t) ? 1 : /giới tính/.test(t) ? 2 : null);
+      const st = await runAny('m3-thu');
+      assert.equal((await daLuu()).length, 0);
+      assert.match(tin(), /⚠️ Đơn .*CHƯA lưu/);
+      assert.match(tin(), /Còn thiếu: Giới tính/);
+      assert.equal(nhatKy()[0]?.ketQua, 'loi_nhap');
+      assert.equal(st.state, 'idle');
+      assert.match(tin(), /Anh chọn cách xử lý.*\[nút\]|Anh chọn cách xử lý/s);
+      // Phong 04/12: hỏi về đơn nào thì gửi file đơn đó; hỏi 2 câu (giới tính + phương án) vẫn chỉ gửi file MỘT lần, và gửi TRƯỚC câu hỏi đầu.
+      const fileDon = got.map((x, i) => ({ ...x, i })).filter((x) => x.method === 'sendDocument' && /em gửi để anh đọc/.test(x.text ?? ''));
+      assert.equal(fileDon.length, 1, 'file đơn chỉ gửi 1 lần cho 1 đơn: ' + got.map((x) => x.method + ':' + (x.text ?? '').slice(0, 40)).join(' || '));
+      const cauDau = got.findIndex((x) => /\[nút\]/.test(x.text ?? ''));
+      assert.ok(cauDau > fileDon[0].i, 'file đơn phải đến trước câu hỏi đầu tiên');
+      assert.ok(got.findIndex((x) => /Anh chọn cách xử lý/.test(x.text ?? '')) > cauDau, 'ca này phải hỏi 2 câu: giới tính rồi phương án');
+      ok('luu_tam 3: không đủ căn cứ, anh bỏ qua → không lưu; hỏi anh phương án xử lý tình huống (anh chọn bỏ qua đơn), chạy tiếp; file đơn gửi 1 lần trước câu hỏi đầu');
+    }
+
+    // L7: OCR không đọc được CCCD và bản án (số, ngày, tòa) → tick "Không có thông tin CCCD", Hình thức đơn → "Đơn khác"; giới tính anh chọn (Nam) → lưu được.
+    {
+      fs.rmSync(f2.luuTam, { force: true }); await resetMockEdit(); await ctl('__edit_variant?value=kho'); await daLuu();
+      got.length = 0; traLoi = (t) => (/giới tính/.test(t) ? 0 : null);
+      const m = mark(); await runAny('m3-thu');
+      const l = logs.slice(m).map((e) => e.msg).join(' | ');
+      const s = await daLuu();
+      assert.equal(s.length, 1, 'phải lưu được: ' + l.slice(-2000));
+      assert.equal(s[0].loaiDon, 'Đơn khác');
+      assert.equal(s[0].khongCccd, '1', 'phải tick Không có thông tin CCCD');
+      assert.equal(s[0].nguoiLienQuan_dsNguoiDungDon_0_gioiTinh, 'Nam');
+      assert.match(tin(), /Hình thức đơn = Đơn khác/);
+      assert.match(tin(), /tick "Không có thông tin CCCD"/);
+      ok('luu_tam 7: thiếu CCCD → tick "Không có thông tin CCCD"; thiếu bản án → Hình thức đơn "Đơn khác"; lưu được');
+    }
+
+    // L8 (hệ thật 03/12): danh sách bị lọc sẵn ("Lần tìm gần nhất" do e-QLTA khôi phục mỗi lần mở danh sách) → tab Chờ xử lý (0).
+    // Vision bấm "Xóa bộ lọc" (được phép dù có chữ "xóa"), thấy đủ đơn, xử lý và lưu được; mở lại danh sách cũng xóa lại.
+    {
+      fs.rmSync(f2.luuTam, { force: true }); await resetMockEdit(); await ctl('__edit_variant?value=thieu'); await daLuu();
+      await ctl('__list_filter?loaiAn=' + encodeURIComponent('Dân sự') + '&soVb=120');
+      got.length = 0; traLoi = () => null;
+      const m = mark(); const st = await runAny('m3-thu');
+      const l = logs.slice(m).map((e) => e.msg).join(' | ');
+      await ctl('__list_filter?loaiAn=&soVb=');
+      assert.match(l, /Danh sách đang bị lọc sẵn \(Loại án: Dân sự; Số văn bản: 120\)/, l.slice(0, 2500));
+      assert.ok(!/forbidden_click|Chặn thao tác bấm/.test(l), 'không được bị bộ chặn chỉ-đọc chặn nút "Xóa bộ lọc"');
+      assert.equal((await daLuu()).length, 1, 'xóa lọc xong phải thấy đơn và lưu được: ' + l.slice(-1500));
+      assert.equal(st.state, 'idle');
+      ok('luu_tam 8: danh sách bị lọc sẵn → bấm "Xóa bộ lọc" → thấy đủ đơn, lưu được');
+    }
+
+    // L4: máy chủ báo lỗi sau khi bấm Lưu (không rõ đã lưu chưa) → KHÔNG bấm lại, dừng cả lượt chờ người.
+    {
+      fs.rmSync(f2.luuTam, { force: true }); await resetMockEdit(); await ctl('__edit_variant?value=thieu'); await ctl('__luu_mode?value=loi_may_chu'); await daLuu();
+      got.length = 0; traLoi = () => null;
+      const st = await runAny('m3-thu');
+      assert.equal(st.state, 'needs_attention', 'không rõ kết quả ghi → cần người');
+      assert.equal(await coBam('Lưu thông tin'), 1, 'không thử lưu lại mù quáng');
+      assert.equal(nhatKy()[0]?.ketQua, 'loi_he_thong');
+      assert.match(tin(), /chưa rõ đã lưu hay chưa/);
+      await ctl('__luu_mode?value=');
+      ok('luu_tam 4: máy chủ báo lỗi sau khi Lưu → không bấm lại, dừng lượt chờ anh kiểm tra');
+    }
+
+    // L9 (hệ thật 04/12, đơn kèm CV): e-QLTA báo "Vui lòng thêm ít nhất một công văn trước khi lưu" = CHƯA lưu (lỗi kiểm tra)
+    // → không dừng cả lượt; hỏi anh phương án (anh chọn "Bỏ qua đơn này"); không bấm Lưu thêm.
+    {
+      fs.rmSync(f2.luuTam, { force: true }); await resetMockEdit(); await ctl('__edit_variant?value=thieu'); await ctl('__luu_mode?value=can_cong_van'); await daLuu();
+      got.length = 0; traLoi = (t) => (/Anh chọn cách xử lý/.test(t) ? 1 : null);
+      const st = await runAny('m3-thu');
+      await ctl('__luu_mode?value=');
+      assert.equal(st.state, 'idle', 'lỗi kiểm tra (chưa lưu) không được dừng cả lượt');
+      assert.equal(nhatKy()[0]?.ketQua, 'loi_nhap');
+      assert.match(tin(), /Anh chọn cách xử lý/);
+      assert.match(tin(), /công văn/);
+      assert.equal((await daLuu()).length, 0);
+      ok('luu_tam 9: "Vui lòng thêm ít nhất một công văn trước khi lưu" → hiểu là chưa lưu, hỏi anh phương án, không dừng cả lượt');
+    }
+
+    // L10 (hệ thật 04/12, đơn 5722): OCR ghi "Kính gửi" (tên cơ quan) vào ô tên người đứng đơn → KHÔNG bấm Lưu, hỏi anh phương án.
+    {
+      fs.rmSync(f2.luuTam, { force: true }); await resetMockEdit(); await ctl('__edit_variant?value=ten-co-quan'); await daLuu();
+      got.length = 0; traLoi = (t) => (/Anh chọn cách xử lý/.test(t) ? 1 : null);
+      const st = await runAny('m3-thu');
+      assert.equal(await coBam('Lưu thông tin'), 0, 'nghi OCR sai tên người đứng đơn → không bấm Lưu');
+      assert.equal((await daLuu()).length, 0);
+      assert.equal(nhatKy()[0]?.ketQua, 'nghi_ocr_sai');
+      assert.match(tin(), /tên cơ quan/);
+      assert.equal(st.state, 'idle');
+      ok('luu_tam 10: ô tên người đứng đơn là tên cơ quan (OCR nhầm "Kính gửi") → không lưu, hỏi anh phương án');
+    }
+
+    // L11 (Phong 04/12): từ điện thoại bấm nút "Xử lý các đơn đang chờ" → Vision làm lần lượt; đơn 1 anh trả lời (Nữ) → lưu, báo ngay;
+    // đơn 2 anh KHÔNG trả lời → hết giờ chờ thì bỏ qua đơn (không bấm Lưu), sang đơn kế; hết lượt gửi danh sách chi tiết.
+    {
+      const waitFor = async (pred: () => boolean, msg: string, timeoutMs: number) => {
+        const end = Date.now() + timeoutMs;
+        while (Date.now() < end) { if (pred()) return; await new Promise((r) => setTimeout(r, 200)); }
+        assert.fail(`Hết thời gian chờ: ${msg}. Telegram: ${tin().slice(-1500)}`);
+      };
+      const tg = JSON.parse(readFlowText('tg-xu-ly-don-cho') ?? '{}');
+      tg.steps.find((x: any) => x.id === 'moi_don').params.max = 2;
+      assert.deepEqual(saveFlowText('tg-xu-ly-don-cho', JSON.stringify(tg)), []);
+      fs.rmSync(f2.luuTam, { force: true }); await resetMockEdit(); await ctl('__edit_variant?value=thieu-gt'); await ctl('__luu_mode?value='); await daLuu();
+      updateSettings({ hoiTelegramChoMs: 4000 });
+      got.length = 0; let soCauGioiTinh = 0;
+      traLoi = (t) => (/giới tính/.test(t) ? (++soCauGioiTinh === 1 ? 1 : null) : null);
+      const m = mark();
+      queue.push({ update_id: uid++, message: { message_id: 9, chat: { id: CHAT }, text: 'Xử lý các đơn đang chờ' } });
+      await waitFor(() => /Em bắt đầu "Xử lý các đơn đang chờ"/.test(tin()), 'nhận lệnh từ nút Telegram', 20000);
+      await waitFor(() => /📋 Xong lượt/.test(tin()) && runner.getStatus().state !== 'running', 'xong lượt xử lý đơn chờ', 240000);
+      updateSettings({ hoiTelegramChoMs: 15000 });
+      const l = logs.slice(m).map((e) => e.msg).join(' | ');
+      assert.equal((await daLuu()).length, 1, 'chỉ đơn anh trả lời được lưu: ' + l.slice(-1500));
+      const kq = nhatKy().map((x) => x.ketQua);
+      assert.deepEqual(kq, ['da_luu', 'khong_tra_loi'], 'đơn 1 lưu, đơn 2 bỏ qua vì không trả lời');
+      assert.match(tin(), /✅ Đơn .*đã lưu tạm/, 'xong đơn nào báo đơn đó');
+      assert.match(tin(), /⏭ Đơn .*bỏ qua — anh chưa trả lời/);
+      assert.match(tin(), /📋 Xong lượt[\s\S]*✅ Đã lưu \(1\)[\s\S]*⏭ Bỏ qua vì anh chưa trả lời \(1\)/, 'danh sách chi tiết cuối lượt');
+      assert.equal(soCauGioiTinh, 2, 'đơn 2 chỉ hỏi 1 câu rồi bỏ qua, không hỏi tiếp');
+      assert.ok(!/Anh chọn cách xử lý/.test(tin()), 'không trả lời thì không hỏi thêm câu phương án');
+      assert.equal(got.filter((x) => x.method === 'sendDocument' && /em gửi để anh đọc/.test(x.text ?? '')).length, 2, 'mỗi đơn được hỏi gửi file đơn 1 lần');
+      assert.equal(runner.getStatus().state, 'idle');
+      ok('luu_tam 11: nút Telegram "Xử lý các đơn đang chờ" → làm lần lượt, báo từng đơn; không trả lời → bỏ qua sang đơn kế; cuối lượt có danh sách');
+    }
+
+    // L6: trên đơn đang có "đơn trùng" (hệ thống tự chọn) → điền nhưng KHÔNG lưu, báo anh xem lại.
+    {
+      fs.rmSync(f2.luuTam, { force: true }); await resetMockEdit(); await ctl('__edit_variant?value=cho-xu-ly'); await daLuu();
+      got.length = 0; traLoi = () => null;
+      await runAny('m3-thu');
+      assert.equal(await coBam('Lưu thông tin'), 0);
+      assert.equal(nhatKy()[0]?.ketQua, 'co_don_trung');
+      assert.match(tin(), /đơn trùng/);
+      ok('luu_tam 6: đơn đang có "đơn trùng" do hệ thống tự chọn → không lưu, báo anh xem lại');
+    }
+
+    // L5: Cài đặt "Lưu tạm" tắt → điền nhưng KHÔNG bấm Lưu.
+    {
+      updateSettings({ choPhepLuuTam: false }); fs.rmSync(f2.luuTam, { force: true }); await resetMockEdit(); await ctl('__edit_variant?value=thieu'); await daLuu();
+      const m = mark(); await runAny('m3-thu');
+      assert.equal(await coBam('Lưu thông tin'), 0);
+      assert.ok(logs.slice(m).some((e) => /Lưu tạm.*bị chặn/.test(e.msg)));
+      ok('luu_tam 5: Cài đặt Lưu tạm tắt → không bấm Lưu');
+    }
+  } finally {
+    updateSettings({ choPhepOcrLai: false, choPhepDienForm: false, choPhepLuuTam: false, telegramEnabled: false, telegramBotToken: '', telegramApiBaseUrl: 'https://api.telegram.org' });
+    await telegramBot.syncConfig();
+    await ctl('__edit_variant?value='); await ctl('__luu_mode?value=');
+    await new Promise<void>((r) => { srv.closeAllConnections?.(); srv.close(() => r()); });
+  }
 }
 
 await mock.close();

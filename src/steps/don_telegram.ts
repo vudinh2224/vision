@@ -2,9 +2,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { Locator } from 'playwright';
 import { CancelledError, WorkError, type RunContext, type StepFn } from '../engine/types';
-import { dirs } from '../paths';
+import { ghiViDu } from '../llm/doc-don';
+import { tamDatKhungNhin } from '../browser';
+import { dirs, files } from '../paths';
+import { chuanHoaThuTuc } from '../rules/facts';
 import { sanitizeTelegramError, telegramBot } from '../telegram';
 import { splitTelegramMessage, type RuntimeSuggestionEntry } from './don_suggest';
+import { chupTrangThai, congThucRong, docTrangThaiDaLuu, moTaCongThuc, soSanhTrangThai, type CongThuc, type TrangThaiDon } from './don_hoc';
+import { dienSanForm, moTaKetQuaDien, type KetQuaDien } from './dien_form';
 
 /**
  * gui_don_telegram: báo cáo MỘT đơn đang xử lý cho Phong qua Telegram để Phong tự quyết. Phong cho phép gửi dữ liệu THẬT
@@ -158,11 +163,22 @@ export const gui_don_telegram: StepFn = async (ctx, params) => {
     const chunks = await dungBaoCaoDon(ctx, entry, { daOcr: Boolean(ctx.vars.daOcr), ocrLoi: Boolean(ctx.vars.ocrLoi), coPdf: canGuiPdf });
     for (const c of chunks) await telegramBot.sendMessage(c, chatId);
 
-    if (params.chupBang !== false) {
-      const shots = await chupBangLienQuan(ctx);
-      if (shots.length) {
-        for (let i = 0; i < shots.length; i++) await telegramBot.sendPhoto(shots[i], `Danh sách đơn liên quan — ${entry.soHieuDon ?? entry.urlDonId.slice(0, 8)}${shots.length > 1 ? ` (${i + 1}/${shots.length})` : ''}`, chatId);
-      } else ctx.log.warn('Không chụp được khối "Danh sách đơn liên quan"; đã gửi đủ dữ liệu dạng chữ.', undefined, 'work');
+    // Bảng không có đơn nào thì không chụp (ảnh bảng rỗng vừa vô ích vừa quá dẹt, Telegram từ chối — hệ thật 01/12).
+    const soDonLq = Array.isArray(ctx.vars.lienQuan?.don) ? ctx.vars.lienQuan.don.length : -1;
+    if (params.chupBang !== false && soDonLq !== 0) {
+      // Ảnh chỉ là phần phụ: lỗi gửi ảnh KHÔNG được chặn việc gửi PDF và câu hỏi quyết định.
+      try {
+        const shots = await chupBangLienQuan(ctx);
+        if (shots.length) {
+          for (let i = 0; i < shots.length; i++) {
+            const cach = await telegramBot.sendImage(shots[i], `Danh sách đơn liên quan — ${entry.soHieuDon ?? entry.urlDonId.slice(0, 8)}${shots.length > 1 ? ` (${i + 1}/${shots.length})` : ''}`, chatId);
+            if (cach === 'document') ctx.log.info('Ảnh bảng đơn liên quan có kích thước Telegram không nhận dạng ảnh; đã gửi dạng tệp PNG.');
+          }
+        } else ctx.log.warn('Không chụp được khối "Danh sách đơn liên quan"; đã gửi đủ dữ liệu dạng chữ.', undefined, 'work');
+      } catch (e) {
+        if (e instanceof CancelledError) throw e;
+        ctx.log.warn(`Không gửi được ảnh bảng đơn liên quan (${sanitizeTelegramError((e as Error).message)}); vẫn gửi tiếp PDF. Dữ liệu dạng chữ đã đủ.`, undefined, 'system');
+      }
     }
     let soPdf = 0;
     if (canGuiPdf) {
@@ -177,6 +193,8 @@ export const gui_don_telegram: StepFn = async (ctx, params) => {
         soPdf++;
       }
     }
+    // Đã gửi file đơn ở báo cáo này → các câu hỏi sau về cùng đơn không gửi lại (guiDonChoAnhMotLan).
+    if (soPdf > 0) ((ctx.vars.daGuiFileDon ??= {}) as Record<string, true>)[String(ctx.vars.item?.rowKey ?? entry.urlDonId).replace(/[^a-zA-Z0-9_-]/g, '')] = true;
     telegramBot.markReported(ctx.runId);
     ctx.log.info(`Đã gửi Telegram: ${chunks.length} tin, ${soPdf} PDF.`);
     return { outcome: 'ok', message: `Đã gửi Telegram (${chunks.length} tin, ${soPdf} PDF).` };
@@ -200,8 +218,9 @@ async function chupBangLienQuan(ctx: RunContext): Promise<Buffer[]> {
   if (!(await block.count())) return [];
   const vp = ctx.page.viewportSize();
   let restore: string | null = null;
+  let traKhung: (() => Promise<void>) | null = null;
   try {
-    await ctx.page.setViewportSize({ width: 2400, height: Math.max(vp?.height ?? 900, 1600) });
+    traKhung = await tamDatKhungNhin(ctx.page, 2400, Math.max(vp?.height ?? 900, 1600));
     await ctx.sleep(700); // cho giao diện bố trí lại
     restore = await block.evaluate((el) => {
       const saved: Array<[HTMLElement, string]> = [];
@@ -231,18 +250,18 @@ async function chupBangLienQuan(ctx: RunContext): Promise<Buffer[]> {
     return [];
   } finally {
     if (restore) await ctx.page.evaluate(() => { for (const [el, st] of ((window as any).__visionRestore ?? []) as Array<[HTMLElement, string]>) { if (st) el.setAttribute('style', st); else el.removeAttribute('style'); } (window as any).__visionRestore = undefined; }).catch(() => undefined);
-    if (vp) await ctx.page.setViewportSize(vp).catch(() => undefined);
+    if (traKhung) await traKhung();
   }
 }
 
 /* ───────────────────────── Quyết định của người dùng ───────────────────────── */
 
-function ghiQuyetDinh(ctx: RunContext, entry: RuntimeSuggestionEntry | undefined, quyetDinh: string, ghiChu?: string): void {
+function ghiQuyetDinh(ctx: RunContext, entry: RuntimeSuggestionEntry | undefined, quyetDinh: string, ghiChu?: string, them: Rec = {}): void {
   try {
     fs.mkdirSync(dirs.data, { recursive: true });
     fs.appendFileSync(path.join(dirs.data, 'quyet-dinh.jsonl'), JSON.stringify({
       t: new Date().toISOString(), runId: ctx.runId, urlDonId: entry?.urlDonId ?? ctx.vars.don?.urlDonId ?? null,
-      maDon: entry?.soHieuDon ?? entry?.maDon ?? null, deXuat: entry?.goi_y?.huong ?? null, luatKhop: entry?.goi_y?.luat_khop ?? [], quyetDinh, ghiChu: ghiChu ?? null,
+      maDon: entry?.soHieuDon ?? entry?.maDon ?? null, deXuat: entry?.goi_y?.huong ?? null, luatKhop: entry?.goi_y?.luat_khop ?? [], quyetDinh, ghiChu: ghiChu ?? null, ...them,
     }) + '\n');
   } catch (e) { ctx.log.warn(`Không ghi được quyet-dinh.jsonl: ${(e as Error).message}`, undefined, 'system'); }
 }
@@ -252,13 +271,42 @@ async function docTomTatDaLuu(ctx: RunContext): Promise<string> {
   return ctx.page.evaluate(() => Array.from(document.querySelectorAll('.htd-buoc__phu')).map((e) => (e.textContent || '').trim()).filter(Boolean).join(' | ')).catch(() => '');
 }
 
+/** Các hướng xử lý (vòng A), theo thứ tự hiện nút. */
+export const HUONG_NUT: Array<{ huong: string; nhan: string }> = [
+  { huong: 'trung', nhan: 'Trùng' }, { huong: 'thu_ly_moi', nhan: 'Thụ lý mới' }, { huong: 'tra_lai', nhan: 'Trả lại' },
+  { huong: 'chua_du_dieu_kien', nhan: 'Chưa đủ điều kiện' }, { huong: 'chuyen_ngoai', nhan: 'Chuyển ngoài' }, { huong: 'luu_theo_doi', nhan: 'Lưu theo dõi' },
+];
+/** Hướng đã có bước nhập tự động (giai đoạn 2+). Giai đoạn 1: chưa có hướng nào → Phong tự nhập, Vision học. */
+const HUONG_DA_BIET_NHAP = new Set<string>();
+
 /**
- * Hỏi Phong quyết định cho đơn hiện tại (nút Telegram) và chờ. Vision KHÔNG tự ghi gì lên hệ thống ở bước này:
- *  - "Duyệt đề xuất" → ghi nhận quyết định; (tự thao tác lưu sẽ làm ở bước sau) Vision nhờ Phong lưu giúp rồi chờ "Xong".
- *  - "Tôi tự xử lý" → chờ Phong thao tác trong cửa sổ trình duyệt của Vision rồi bấm "Xong".
- *  - "Bỏ qua" → sang đơn kế. "Dừng" → dừng cả lượt.
+ * Hỏi Phong quyết định cho đơn hiện tại (vòng A) rồi chờ. GIAI ĐOẠN 1: Vision KHÔNG tự ghi gì lên hệ thống.
+ *  - Nút hướng (Trùng / Thụ lý mới / Trả lại / Chưa đủ điều kiện / Chuyển ngoài / Lưu theo dõi; nút trùng đề xuất có ✅).
+ *    Chọn khác đề xuất (hoặc Vision "cần hỏi") → hỏi lý do (nút nhanh hoặc gõ chữ) để làm dữ liệu học.
+ *    Hướng Vision chưa biết cách nhập → Phong tự nhập + lưu trong cửa sổ của Vision, bấm "Xong".
+ *  - "Tôi tự xử lý" → như trên nhưng không nói trước hướng.
+ *  - Sau "Xong": Vision đọc lại đơn (thẻ mới, chỉ đọc), so với lúc trước để ghi "công thức" nhập vào data/quyet-dinh.jsonl.
+ *  - "Bỏ qua" → sang đơn kế. "Dừng" → dừng cả lượt. Không trả lời → DỪNG (không chạy một mạch).
  * Tham số: { "choXongMs": thời gian tối đa chờ Phong xử lý (mặc định Cài đặt choXuLyThuCongMs) }
  */
+/**
+ * Học cho LLM: thủ tục (và số bản án) Phong ĐÃ LƯU cho đơn này = nhãn đúng cho nội dung đơn → ghi data/llm-vi-du.jsonl (chỉ trên máy này).
+ * Lần sau LLM được xem vài ví dụ gần nhất ngay trong lời nhắc nên đọc đúng hơn theo cách Phong làm.
+ */
+function hocViDuLlm(ctx: RunContext, sau: TrangThaiDon, ma: string): void {
+  const noiDung = ctx.vars.don?.noiDung?.text;
+  if (typeof noiDung !== 'string' || !noiDung.trim()) return;
+  const thuTuc = chuanHoaThuTuc(sau.oForm['thongTinBanAn_thuTucGiaiQuyet']);
+  const nhan = thuTuc === 'giam_doc_tham' ? 'giam_doc_tham' : thuTuc === 'tai_tham' ? 'tai_tham' : thuTuc === 'ket_hop' ? 'ca_hai' : null;
+  if (!nhan) return; // chưa xác định / để trống (vd lưu theo dõi): không phải nhãn thủ tục
+  try {
+    const moi = ghiViDu(files.llmViDu, { noiDung, thu_tuc: nhan, so_ban_an: sau.oForm['thongTinBanAn_soBanAnQd'] || null, nguon: `đơn ${ma} (Phong lưu)` });
+    if (moi) ctx.log.info(`Đơn ${ma}: đã ghi ví dụ học cho LLM (thủ tục ${nhan}).`);
+    const llmDoan = ctx.vars.don?.llm?.thu_tuc;
+    if (llmDoan && llmDoan !== 'khong_ro' && llmDoan !== nhan) ctx.log.warn(`Đơn ${ma}: LLM đọc thủ tục "${llmDoan}" nhưng anh lưu "${nhan}" — đã ghi làm ví dụ để LLM học.`, undefined, 'work');
+  } catch (e) { ctx.log.warn(`Không ghi được ví dụ học cho LLM: ${(e as Error).message}`, undefined, 'system'); }
+}
+
 export const cho_quyet_dinh: StepFn = async (ctx, params) => {
   const urlDonId = String(ctx.vars.don?.urlDonId ?? ctx.vars.item?.rowKey ?? '');
   const entry = (Array.isArray(ctx.vars.suggestions) ? (ctx.vars.suggestions as RuntimeSuggestionEntry[]) : []).find((x) => x.urlDonId === urlDonId);
@@ -266,49 +314,98 @@ export const cho_quyet_dinh: StepFn = async (ctx, params) => {
     ctx.log.warn('Chưa cấu hình Telegram nên không hỏi được quyết định; bỏ qua bước chờ.', undefined, 'work');
     return { outcome: 'ok', message: 'Không có Telegram: không chờ quyết định.' };
   }
-  const huong = entry?.goi_y?.huong;
+  const deXuat = entry?.goi_y?.huong;
   const ma = entry?.soHieuDon ?? entry?.maDon ?? urlDonId.slice(0, 8);
-  const coDeXuat = Boolean(huong && huong !== 'can_hoi');
-  const options = [...(coDeXuat ? [`✅ Duyệt: ${HUONG_TEN[huong as string] ?? huong}`] : []), 'Tôi tự xử lý đơn này', 'Bỏ qua đơn này', 'Dừng cả lượt'];
+  const coDeXuat = Boolean(deXuat && deXuat !== 'can_hoi');
+  const options = [...HUONG_NUT.map((h) => (h.huong === deXuat ? `✅ ${h.nhan}` : h.nhan)), 'Tôi tự xử lý', 'Bỏ qua đơn này', 'Dừng cả lượt'];
+  const iTuXuLy = HUONG_NUT.length; const iBoQua = iTuXuLy + 1;
   const askMs = Number(ctx.settings.hoiTelegramChoMs);
   // Nguyên tắc: bước này LÀ chỗ chờ người. Không hỏi được / hết hạn thì DỪNG để người can thiệp, KHÔNG được chạy tiếp sang đơn kế.
   if (!Number.isFinite(askMs) || askMs < 1000) throw new WorkError('ask_timeout_invalid', `Thời gian chờ trả lời Telegram không hợp lệ (${String(ctx.settings.hoiTelegramChoMs)}). Kiểm tra hoiTelegramChoMs trong Cài đặt.`, undefined, 'needs_human');
   if (!telegramBot.getStatus().running) throw new WorkError('telegram_not_running', 'Telegram Bot không chạy nên không hỏi được quyết định (xem nhật ký lỗi kết nối Telegram). Đã dừng để anh xử lý, không tự chạy tiếp.', undefined, 'needs_human');
+
+  // Trạng thái TRƯỚC khi Phong thao tác (để học công thức). Lỗi đọc chỉ cảnh báo, không chặn quyết định.
+  let truoc: TrangThaiDon | null = null;
+  try { truoc = await chupTrangThai(ctx.page); } catch (e) { ctx.log.warn(`Không đọc được trạng thái đơn trước khi anh xử lý: ${(e as Error).message.split('\n')[0]}`, undefined, 'work'); }
+
   ctx.log.warn(`Đơn ${ma}: đã gửi báo cáo, đang chờ bạn quyết định qua Telegram (chờ tối đa ${Math.round(askMs / 60000)} phút).`, undefined, 'work');
+  const hoi = async (text: string, opts: string[], ms: number, cols = 1): Promise<number | null> => {
+    try { return await telegramBot.askChoice(null, text, opts, ms, () => ctx.checkCancel(), { cols }); }
+    catch (e) {
+      if (e instanceof CancelledError) throw e;
+      throw new WorkError('telegram_ask_failed', `Không gửi được câu hỏi qua Telegram: ${sanitizeTelegramError((e as Error).message)}. Đã dừng để anh xử lý, không tự chạy tiếp.`, undefined, 'needs_human');
+    }
+  };
   const t0 = Date.now();
-  let idx: number | null;
-  try {
-    idx = await telegramBot.askChoice(null, `Đơn ${ma}: Vision đề xuất ${coDeXuat ? HUONG_TEN[huong as string] : 'CẦN HỎI'}.\nAnh quyết định thế nào?`, options, askMs, () => ctx.checkCancel());
-  } catch (e) {
-    if (e instanceof CancelledError) throw e;
-    throw new WorkError('telegram_ask_failed', `Không gửi được câu hỏi qua Telegram: ${sanitizeTelegramError((e as Error).message)}. Đã dừng để anh xử lý, không tự chạy tiếp.`, undefined, 'needs_human');
-  }
+  const idx = await hoi(`Đơn ${ma}: Vision đề xuất ${coDeXuat ? HUONG_TEN[deXuat as string] ?? deXuat : 'CẦN HỎI (chưa tự đề xuất)'}.\nAnh chọn hướng xử lý${coDeXuat ? ' (nút ✅ = đồng ý đề xuất)' : ''}:`, options, askMs, 2);
   if (idx === null) {
     ghiQuyetDinh(ctx, entry, 'het_han', `đã chờ ${Math.round((Date.now() - t0) / 1000)} giây`);
     throw new WorkError('het_han_cho_quyet_dinh', `Đơn ${ma}: chưa nhận được quyết định của anh (đã chờ ${Math.round((Date.now() - t0) / 1000)} giây). Đã dừng, đơn này CHƯA xử lý; chạy lại M2d khi anh sẵn sàng.`, undefined, 'needs_human');
   }
-  const label = options[idx];
-  const loai = label.startsWith('✅') ? 'duyet' : label.startsWith('Tôi tự') ? 'tu_xu_ly' : label.startsWith('Bỏ qua') ? 'bo_qua' : 'dung';
-  ghiQuyetDinh(ctx, entry, loai);
-  if (loai === 'dung') throw new WorkError('nguoi_dung_dung', 'Bạn chọn dừng cả lượt.', undefined, 'needs_human');
-  if (loai === 'bo_qua') { ctx.log.info(`Đơn ${ma}: bạn chọn bỏ qua.`); return { outcome: 'ok', message: 'Người dùng chọn bỏ qua đơn.' }; }
+  if (idx === iBoQua + 1) { ghiQuyetDinh(ctx, entry, 'dung'); throw new WorkError('nguoi_dung_dung', 'Bạn chọn dừng cả lượt.', undefined, 'needs_human'); }
+  if (idx === iBoQua) { ghiQuyetDinh(ctx, entry, 'bo_qua'); ctx.log.info(`Đơn ${ma}: bạn chọn bỏ qua.`); return { outcome: 'ok', message: 'Người dùng chọn bỏ qua đơn.' }; }
 
-  const nhac = loai === 'duyet'
-    ? `Đã ghi nhận anh DUYỆT "${HUONG_TEN[huong as string]}" cho đơn ${ma}. Hiện Vision chưa tự thao tác lưu: anh xử lý giúp trong cửa sổ trình duyệt của Vision (đã mở sẵn đúng đơn), xong bấm nút bên dưới.`
-    : `Anh xử lý đơn ${ma} trong cửa sổ trình duyệt của Vision (đã mở sẵn đúng đơn), xong bấm nút bên dưới.`;
-  const xongMs = Number(params.choXongMs ?? ctx.settings.choXuLyThuCongMs);
-  let idx2: number | null;
-  try {
-    idx2 = await telegramBot.askChoice(null, nhac, ['Xong, sang đơn kế', 'Dừng cả lượt'], xongMs, () => ctx.checkCancel());
-  } catch (e) {
-    if (e instanceof CancelledError) throw e;
-    throw new WorkError('telegram_ask_failed', `Không gửi được câu hỏi qua Telegram: ${sanitizeTelegramError((e as Error).message)}. Đã dừng để anh xử lý.`, undefined, 'needs_human');
+  const huongChon = idx < iTuXuLy ? HUONG_NUT[idx].huong : null;
+  const lech = Boolean(huongChon && coDeXuat && huongChon !== deXuat);
+  const loai = huongChon ? (huongChon === deXuat ? 'duyet' : 'chon_huong') : 'tu_xu_ly';
+  // KHÔNG hỏi "Vì sao/Căn cứ nào?" sau khi Phong chọn (phản hồi 02/12: hỏi thừa, đáp án không khớp). Dữ liệu học lấy từ chính cách
+  // Phong nhập (công thức đọc lại sau khi lưu) + thủ tục/bản án Phong lưu (ví dụ cho LLM), không bắt Phong giải thích.
+  ghiQuyetDinh(ctx, entry, loai, undefined, { huongChon, lech });
+
+  const ten = huongChon ? HUONG_TEN[huongChon] : '';
+  // ĐIỀN SẴN (Phong cho phép 03/12): chọn sẵn các ô Vision có căn cứ, KHÔNG lưu; gửi ảnh khối Xử lý đơn để Phong kiểm tra rồi tự bấm Lưu.
+  let dien: KetQuaDien | null = null;
+  if (huongChon && ctx.settings.choPhepDienForm) {
+    try {
+      dien = await dienSanForm(ctx, huongChon, entry);
+      await telegramBot.sendMessage(moTaKetQuaDien(ma, ten, dien));
+      if (dien.anh) {
+        try { await telegramBot.sendImage(dien.anh, `Khối "Xử lý đơn" — đơn ${ma} (chưa lưu)`); }
+        catch (e) { if (e instanceof CancelledError) throw e; ctx.log.warn(`Không gửi được ảnh khối Xử lý đơn: ${sanitizeTelegramError((e as Error).message)}`, undefined, 'system'); }
+      }
+    } catch (e) {
+      if (e instanceof CancelledError) throw e;
+      const msg = e instanceof WorkError ? e.message : (e as Error).message.split('\n')[0];
+      ctx.log.warn(`Đơn ${ma}: không điền sẵn được (${msg}); anh tự nhập như trước.`, undefined, 'work');
+      await telegramBot.sendMessage(`Đơn ${ma}: em không điền sẵn được (${msg}). Anh tự nhập giúp.`).catch(() => undefined);
+    }
   }
-  if (idx2 === 1) throw new WorkError('nguoi_dung_dung', 'Bạn chọn dừng cả lượt.', undefined, 'needs_human');
-  if (idx2 === null) { ghiQuyetDinh(ctx, entry, 'het_han_cho_xong'); throw new WorkError('het_han_cho_xong', `Đơn ${ma}: hết thời gian chờ anh báo xử lý xong. Đã dừng (không sang đơn kế); kiểm tra lại đơn này.`, undefined, 'needs_human'); }
+  const coDien = Boolean(dien && dien.muc.some((m) => m.ketQua === 'da_dien' || m.ketQua === 'da_dung'));
+  const nhac = coDien
+    ? `Đơn ${ma}: anh kiểm tra phần em đã điền trong cửa sổ trình duyệt của Vision, nhập thêm nếu cần, bấm "Lưu thông tin" rồi bấm nút bên dưới.`
+    : huongChon && !HUONG_DA_BIET_NHAP.has(huongChon)
+    ? `Đã ghi nhận: đơn ${ma} → ${ten}. Em chưa biết cách tự nhập hướng này: anh nhập và LƯU giúp trong cửa sổ trình duyệt của Vision (đã mở sẵn đúng đơn), xong bấm nút bên dưới. Em sẽ đọc lại đơn để học cách anh nhập.`
+    : `Anh xử lý đơn ${ma} trong cửa sổ trình duyệt của Vision (đã mở sẵn đúng đơn), xong bấm nút bên dưới. Em sẽ đọc lại đơn để học cách anh nhập.`;
+  const xongMs = Number(params.choXongMs ?? ctx.settings.choXuLyThuCongMs);
+  const idx2 = await hoi(nhac, ['Xong (đã lưu), sang đơn kế', 'Không lưu gì, sang đơn kế', 'Dừng cả lượt'], xongMs);
+  if (idx2 === 2) throw new WorkError('nguoi_dung_dung', 'Bạn chọn dừng cả lượt.', undefined, 'needs_human');
+  if (idx2 === null) { ghiQuyetDinh(ctx, entry, 'het_han_cho_xong', undefined, { huongChon }); throw new WorkError('het_han_cho_xong', `Đơn ${ma}: hết thời gian chờ anh báo xử lý xong. Đã dừng (không sang đơn kế); kiểm tra lại đơn này.`, undefined, 'needs_human'); }
+  const dienSan = dien ? dien.muc.map((m) => ({ id: m.id, giaTri: m.giaTri, ketQua: m.ketQua, truoc: m.truoc })) : undefined;
+  if (idx2 === 1) { ghiQuyetDinh(ctx, entry, `${loai}_khong_luu`, undefined, { huongChon, dienSan }); ctx.log.info(`Đơn ${ma}: anh báo không lưu gì.`); return { outcome: 'ok', message: 'Người dùng không lưu.' }; }
+
+  // Vòng F (chỉ đọc): đọc lại đơn đã lưu ở thẻ mới, so với trước → công thức.
   const tomTat = await docTomTatDaLuu(ctx);
-  ghiQuyetDinh(ctx, entry, `${loai}_xong`, tomTat);
-  ctx.log.info(`Đơn ${ma}: bạn báo đã xử lý xong. Hệ thống ghi: ${tomTat || '(không đọc được thanh tóm tắt)'}`);
-  await telegramBot.sendMessage(`Đơn ${ma}: hệ thống đang ghi "${tomTat || 'không đọc được thanh tóm tắt'}". Vision chuyển sang đơn kế.`).catch((e) => ctx.log.warn(`Không gửi được xác nhận: ${sanitizeTelegramError((e as Error).message)}`, undefined, 'system'));
+  let congThuc: CongThuc | null = null; let loiDoc = '';
+  if (truoc && urlDonId) {
+    try {
+      const sau = await docTrangThaiDaLuu(ctx, urlDonId);
+      congThuc = soSanhTrangThai(truoc, sau);
+      hocViDuLlm(ctx, sau, ma);
+      // Học từ việc điền sẵn: ô nào anh giữ nguyên, ô nào anh sửa trước khi lưu.
+      if (dienSan) for (const d of dienSan as Array<Rec>) d.daLuu = sau.oForm[d.id] ?? null;
+      const biSua = (dienSan ?? []).filter((d: Rec) => (d.ketQua === 'da_dien' || d.ketQua === 'da_dung') && d.daLuu !== d.giaTri);
+      if (biSua.length) ctx.log.warn(`Đơn ${ma}: anh đã sửa ${biSua.length} ô em điền sẵn (${biSua.map((d: Rec) => `${d.id}: "${d.giaTri}" → "${d.daLuu ?? '—'}"`).join('; ')}) — đã ghi để học.`, undefined, 'work');
+    }
+    catch (e) { if (e instanceof CancelledError) throw e; loiDoc = (e as Error).message.split('\n')[0]; ctx.log.warn(`Không đọc lại được đơn đã lưu để học: ${loiDoc}`, undefined, 'work'); }
+  }
+  ghiQuyetDinh(ctx, entry, `${loai}_xong`, congThuc?.tomTatSau || tomTat, { huongChon, congThuc, dienSan, loiDoc: loiDoc || undefined });
+  const moTa = congThuc ? moTaCongThuc(congThuc) : [];
+  const tomTatSau = congThuc?.tomTatSau || tomTat;
+  ctx.log.info(`Đơn ${ma}: bạn báo đã xử lý xong. Hệ thống ghi: ${tomTatSau || '(không đọc được thanh tóm tắt)'}; đã ghi ${moTa.length} thay đổi làm dữ liệu học.`);
+  const baoLai = [`Đơn ${ma}: hệ thống đang ghi "${tomTatSau || 'không đọc được thanh tóm tắt'}".`];
+  if (congThuc && congThucRong(congThuc)) baoLai.push('⚠ Em không thấy thay đổi nào so với lúc trước — có thể đơn CHƯA được lưu. Anh kiểm tra lại giúp.');
+  else if (moTa.length) baoLai.push('Em ghi nhận cách anh nhập:', ...moTa.slice(0, 15));
+  baoLai.push('Vision chuyển sang đơn kế.');
+  await telegramBot.sendMessage(baoLai.join('\n')).catch((e) => ctx.log.warn(`Không gửi được xác nhận: ${sanitizeTelegramError((e as Error).message)}`, undefined, 'system'));
   return { outcome: 'ok', message: `Xử lý xong (${loai}).` };
 };

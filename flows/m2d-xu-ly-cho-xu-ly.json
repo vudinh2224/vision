@@ -1,8 +1,8 @@
 {
   "id": "m2d-xu-ly-cho-xu-ly",
-  "version": 2,
-  "name": "M2d · Báo cáo đơn Chờ xử lý qua Telegram (OCR lại + PDF, Phong tự quyết)",
-  "description": "Với mỗi đơn Chờ xử lý (tối đa 5 đơn/lượt): mở trang sửa → OCR lại → đọc đơn + bảng liên quan → lưu sổ ca → luật đề xuất → tải PDF tạm → gửi Telegram báo cáo ĐẦY ĐỦ (đề xuất + căn cứ, đơn, người đứng đơn, bản án, đơn liên quan, ảnh bảng, PDF) → CHỜ anh quyết định bằng nút (Duyệt / Tôi tự xử lý / Bỏ qua / Dừng) → xóa PDF → về danh sách → đơn kế. Vision KHÔNG tự bấm Lưu/Chuyển/Trả lại ở phiên bản này.",
+  "version": 5,
+  "name": "M2d · Báo cáo đơn Chờ xử lý qua Telegram, anh chọn hướng, Vision học cách nhập (tối đa 3 đơn)",
+  "description": "Với mỗi đơn Chờ xử lý (tối đa 3 đơn/lượt): mở trang sửa → OCR lại → đọc đơn + bảng liên quan → luật đề xuất → tải PDF tạm → gửi Telegram báo cáo đầy đủ → anh CHỌN HƯỚNG bằng nút (Trùng / Thụ lý mới / Trả lại / Chưa đủ điều kiện / Chuyển ngoài / Lưu theo dõi / Tôi tự xử lý / Bỏ qua / Dừng; ✅ = đề xuất) → khác đề xuất thì Vision hỏi lý do (bấm nút hoặc gõ chữ) → anh tự nhập + lưu trong cửa sổ của Vision, bấm Xong → Vision đọc lại đơn (thẻ mới, chỉ đọc) và ghi cách anh nhập vào data/quyet-dinh.jsonl → xóa PDF → đơn kế. Vision KHÔNG tự bấm Lưu/Chuyển/Trả lại ở giai đoạn 1.",
   "steps": [
     {
       "id": "dang_nhap",
@@ -45,10 +45,13 @@
     {
       "id": "doc_danh_sach",
       "action": "collect_rows",
-      "label": "Đọc danh sách chờ xử lý (mọi số hiệu)",
+      "label": "Đọc danh sách chờ xử lý (tạm bỏ qua \"Đơn đề nghị GĐT, TT kèm CV\" – chưa hỗ trợ)",
       "params": {
         "soHieuPrefix": "",
-        "boQuaDaLay": false
+        "boQuaDaLay": false,
+        "boQuaHinhThucDon": [
+          "kèm CV"
+        ]
       },
       "next": {
         "ok": "moi_don"
@@ -57,16 +60,17 @@
     {
       "id": "moi_don",
       "action": "foreach",
-      "label": "Với mỗi đơn (tối đa 5 đơn)",
+      "label": "Với mỗi đơn (tối đa 3 đơn)",
       "params": {
         "over": "rows",
         "as": "item",
         "keyOf": "rowKey",
-        "max": 5,
+        "max": 3,
         "steps": [
           "mo_don",
           "ocr",
           "doc_don",
+          "llm",
           "doc_lien_quan",
           "luu",
           "goi_y",
@@ -104,6 +108,11 @@
       "id": "doc_don",
       "action": "read_don",
       "label": "Đọc thông tin đơn"
+    },
+    {
+      "id": "llm",
+      "action": "llm_doc_don",
+      "label": "LLM cục bộ đọc nội dung đơn (tham khảo; tắt/lỗi thì bỏ qua)"
     },
     {
       "id": "doc_lien_quan",
@@ -153,7 +162,7 @@
     {
       "id": "quyet_dinh",
       "action": "cho_quyet_dinh",
-      "label": "Chờ anh quyết định qua Telegram"
+      "label": "Chờ anh chọn hướng qua Telegram; học cách anh nhập"
     }
   ]
 }

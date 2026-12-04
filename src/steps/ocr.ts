@@ -3,7 +3,7 @@ import path from 'node:path';
 import { dirs } from '../paths';
 import { WorkError, type StepFn } from '../engine/types';
 import { assertSession, pollUntil } from './util';
-import { telegramBot } from '../telegram';
+import { sanitizeTelegramError, telegramBot } from '../telegram';
 import { dismissKnownModals } from '../watch/modals';
 
 /**
@@ -169,6 +169,7 @@ export const ocr_lai: StepFn = async (ctx, params) => {
 };
 
 async function hoiNguoiDungKhiOcrLoi(ctx: Parameters<StepFn>[0], loi: string, lan: number): Promise<'thu_lai' | 'bo_qua_ocr' | 'bo_qua_don' | 'dung'> {
+  await guiDonChoAnhMotLan(ctx, String(ctx.vars.don?.tieuDe?.maDon ?? (ctx.vars.item as any)?.maDon ?? donId(ctx).slice(0, 8)));
   const shot = await ctx.page.screenshot({ timeout: 10000 }).catch(() => null);
   ctx.log.warn(`OCR vẫn lỗi sau ${lan} lần; đã gửi Telegram và chờ bạn chọn.`, undefined, 'work');
   const idx = await telegramBot.askChoice(
@@ -255,20 +256,70 @@ async function ocrMotLan(ctx: Parameters<StepFn>[0]): Promise<{ message: string;
   return { message: `OCR xong (ô có giá trị ${before} → ${after}).`, outcome: 'ok' };
 };
 
-/** Ghi lại mọi toast antd xuất hiện (loại + nội dung) vào window.__visionOcrToasts để bước chờ đọc được dù toast đã biến mất. */
+/**
+ * Ghi lại mọi toast antd xuất hiện SAU khi cài (loại + nội dung) vào window.__visionOcrToasts để bước chờ đọc được dù toast đã biến mất.
+ * Toast đang hiện sẵn lúc cài (vd "Đã OCR lại …" của ĐƠN TRƯỚC còn chưa tắt) bị BỎ QUA: hệ thật 01/12 đã kết luận "OCR xong"
+ * sau 1 giây vì đọc nhầm toast cũ, trong khi OCR của đơn này vẫn đang chạy (→ hộp thoại "Còn 1 tệp đang OCR" khi rời trang).
+ */
 async function installToastRecorder(ctx: Parameters<StepFn>[0]): Promise<void> {
   await ctx.page.evaluate(() => {
     const w = window as any;
     w.__visionOcrToasts = [];
     w.__visionOcrObs?.disconnect?.();
+    const cu = new WeakSet<Element>();
+    document.querySelectorAll('.ant-message-notice').forEach((n) => cu.add(n));
     const grab = (el: Element) => {
-      const n = el.matches?.('.ant-message-notice') ? el : el.querySelector?.('.ant-message-notice');
-      if (!n) return;
-      const kind = /ant-message-notice-(\w+)/.exec(n.className)?.[1] ?? '';
-      w.__visionOcrToasts.push({ kind, text: (n.textContent ?? '').trim().slice(0, 300) });
+      const ds = el.matches?.('.ant-message-notice') ? [el] : Array.from(el.querySelectorAll?.('.ant-message-notice') ?? []);
+      for (const n of ds) {
+        if (cu.has(n)) continue;
+        cu.add(n);
+        const kind = /ant-message-notice-(\w+)/.exec(n.className)?.[1] ?? '';
+        w.__visionOcrToasts.push({ kind, text: (n.textContent ?? '').trim().slice(0, 300) });
+      }
     };
-    document.querySelectorAll('.ant-message-notice').forEach(grab);
     w.__visionOcrObs = new MutationObserver((muts) => { for (const m of muts) m.addedNodes.forEach((x) => { if (x.nodeType === 1) grab(x as Element); }); });
     w.__visionOcrObs.observe(document.body, { childList: true, subtree: true });
   });
+}
+
+const MAX_TG_FILE = 49 * 1024 * 1024;
+
+/**
+ * Phong 04/12: hỏi gì về một đơn thì gửi kèm file đơn để anh đọc lại; mỗi đơn chỉ gửi MỘT lần dù hỏi nhiều câu.
+ * Chưa có PDF tạm thì tải (thao tác đọc: chỉ bấm nút tải trong khung xem tài liệu). Không tải được → báo bằng chữ, không chặn câu hỏi.
+ */
+export async function guiDonChoAnhMotLan(ctx: Parameters<StepFn>[0], maDon: string): Promise<void> {
+  const id = donId(ctx);
+  if (!id || !telegramBot.isConfigured()) return;
+  const daGui = (ctx.vars.daGuiFileDon ??= {}) as Record<string, true>;
+  if (daGui[id]) return;
+  daGui[id] = true; // đánh dấu trước: lỗi gửi cũng không thử lại ở mỗi câu hỏi
+  let tep: string[] = Array.isArray(ctx.vars.pdfDon?.files) ? (ctx.vars.pdfDon.files as string[]).filter((f) => fs.existsSync(f)) : [];
+  let lyDo = '';
+  if (!tep.length) {
+    try {
+      const r = await tai_pdf_don(ctx, { tatCa: true, maxTep: 5 }, { id: 'gui_don_cho_anh', action: 'tai_pdf_don' } as never);
+      tep = Array.isArray(ctx.vars.pdfDon?.files) ? (ctx.vars.pdfDon.files as string[]).filter((f) => fs.existsSync(f)) : [];
+      if (!tep.length) lyDo = String((r && r.message) ?? 'không rõ lý do');
+    } catch (e) {
+      if (!(e instanceof WorkError)) throw e;
+      lyDo = e.message;
+    }
+  }
+  try {
+    if (!tep.length) {
+      ctx.log.warn(`Không lấy được file đơn ${maDon} để gửi kèm câu hỏi: ${lyDo}`, undefined, 'work');
+      await telegramBot.sendMessage(`Đơn ${maDon}: em không lấy được file đơn để gửi anh (${lyDo}). Anh xem đơn trong cửa sổ Vision giúp em.`);
+      return;
+    }
+    for (let i = 0; i < tep.length; i++) {
+      const size = fs.statSync(tep[i]).size;
+      if (size > MAX_TG_FILE) { await telegramBot.sendMessage(`Đơn ${maDon}: tệp ${i + 1} quá lớn để gửi Telegram (${Math.round(size / 1048576)} MB).`); continue; }
+      const ten = `${String(maDon).replace(/[^\w.-]+/g, '_')}_${path.basename(tep[i])}`;
+      await telegramBot.sendDocument(fs.readFileSync(tep[i]), ten, `Đơn ${maDon}${tep.length > 1 ? ` (tệp ${i + 1}/${tep.length})` : ''} — em gửi để anh đọc, câu hỏi ở tin sau.`);
+    }
+    ctx.log.info(`Đã gửi ${tep.length} tệp đơn ${maDon} qua Telegram (một lần cho đơn này).`);
+  } catch (e) {
+    ctx.log.warn(`Không gửi được file đơn ${maDon} qua Telegram: ${sanitizeTelegramError((e as Error).message)}`, undefined, 'system');
+  }
 }

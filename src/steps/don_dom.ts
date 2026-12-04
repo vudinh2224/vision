@@ -8,7 +8,7 @@ export interface RawCell { text: string; links: string[]; buttons: string[]; tag
 export interface RawRow { key: string | null; cells: RawCell[] }
 export interface RawTable { header: string[]; rows: RawRow[]; heading: string | null; hasNextPage: boolean }
 export interface RawPage {
-  title: string; saved: string[]; fields: Record<string, RawField>; radiosByName: Record<string, RawField['radios']>;
+  title: string; saved: string[]; buocXong?: boolean | null; fields: Record<string, RawField>; radiosByName: Record<string, RawField['radios']>;
   hanKhangNghi: string | null; tables: RawTable[];
   banScan?: { coKhungXem: boolean; soPhanTu: number; coThongBaoKhongTaiDuoc: boolean };
 }
@@ -20,7 +20,7 @@ export const PAGE_DUMP_JS = `(() => {
   const txt = (e) => (e ? (e.innerText || e.textContent || '') : '').replace(/[\\u00a0]/g, ' ').trim();
   const flat = (e) => txt(e).replace(/\\s+/g, ' ');
   const fields = {};
-  root.querySelectorAll('[id^="thongTin"],[id^="nguoiLienQuan"]').forEach((e) => {
+  root.querySelectorAll('[id^="thongTin"],[id^="nguoiLienQuan"],#loaiDon,#loaiDonChuyen').forEach((e) => {
     if (fields[e.id]) return;
     const sel = e.closest('.ant-select');
     const item = sel ? sel.querySelector('.ant-select-selection-item') : null;
@@ -37,6 +37,8 @@ export const PAGE_DUMP_JS = `(() => {
   });
   const titleEl = root.querySelector('.ant-page-header-heading-title') || root.querySelector('.app-page-container-title-with-back') || document.querySelector('.ant-page-header-heading-title');
   const saved = Array.from(root.querySelectorAll('.htd-buoc__phu')).map((e) => flat(e));
+  // Bước "Thêm mới và xử lý đơn" đã HOÀN THÀNH (chấm --xong). Đơn chờ xử lý vẫn hiện tóm tắt mặc định (vd "Nội bộ · Đơn đủ điều kiện · Không", hệ thật 02/12) nhưng chấm là --dang-lam.
+  const coThanhTienTrinh = !!root.querySelector('.htd-buoc'); const buocXong = coThanhTienTrinh ? !!root.querySelector('.htd-buoc__cham--xong') : null;
   let han = null;
   Array.from(root.querySelectorAll('*')).forEach((e) => { if (han === null && e.children.length === 0 && /^Hạn kháng nghị\\s*:/.test((e.textContent || '').trim())) han = (e.textContent || '').trim(); });
   const headings = Array.from(root.querySelectorAll('*')).filter((e) => e.children.length <= 2 && /^(Nguyên đơn\\/Người khởi kiện|Bị đơn\\/Người bị kiện|Người có quyền lợi, nghĩa vụ liên quan)/.test(flat(e)) && flat(e).length < 90);
@@ -64,5 +66,5 @@ export const PAGE_DUMP_JS = `(() => {
     soPhanTu: pdfEls.length,
     coThongBaoKhongTaiDuoc: /Không thể tải file/i.test(txt(root)) || /Không thể tải file/i.test(msgTxt),
   };
-  return { title: flat(titleEl), saved, fields, radiosByName, hanKhangNghi: han, tables, banScan };
+  return { title: flat(titleEl), saved, buocXong, fields, radiosByName, hanKhangNghi: han, tables, banScan };
 })()`;

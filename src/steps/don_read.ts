@@ -37,8 +37,13 @@ export function parseDon(raw: RawPage): { outcome: 'ok' | 'unsupported_form'; fo
 
   let loaiForm: LoaiForm | null = null;
   if (!loaiHinhDon) { if (get('thongTinBanAn_loaiDonKNTC')) loaiForm = 'khieu_nai_to_cao'; else if (get('thongTinBanAn_capXetXu')) loaiForm = 'gdt_tt'; } // trang Chi tiết không có tiêu đề "Chỉnh sửa …": nhận dạng theo trường
-  if (loaiHinhDon) { const k = fold(loaiHinhDon); if (/gdt/.test(k)) loaiForm = 'gdt_tt'; else if (/khieu nai/.test(k) && /to cao/.test(k)) loaiForm = 'khieu_nai_to_cao'; }
-  if (!loaiForm) return { outcome: 'unsupported_form', formName: loaiHinhDon ?? '(không đọc được tiêu đề)', soTruong: 0 };
+  // "CV chuyển đơn" (đơn kèm công văn chuyển của cơ quan khác, hệ thật 02/12): cùng bộ ô với đơn GĐT/TT, thêm ô "Loại đơn chuyển" và bảng
+  // "Danh sách công văn". Loại đơn chuyển là GĐT/TT → đọc như đơn GĐT/TT kèm phần công văn; loại khác → chưa hỗ trợ.
+  const laCongVan = !!loaiHinhDon && /(^|\s)(cv|cong van) chuyen don/.test(fold(loaiHinhDon));
+  const loaiDonChuyen = text('loaiDonChuyen');
+  if (laCongVan) { if (loaiDonChuyen && /gdt/.test(fold(loaiDonChuyen))) loaiForm = 'gdt_tt'; }
+  else if (loaiHinhDon) { const k = fold(loaiHinhDon); if (/gdt/.test(k)) loaiForm = 'gdt_tt'; else if (/khieu nai/.test(k) && /to cao/.test(k)) loaiForm = 'khieu_nai_to_cao'; }
+  if (!loaiForm) return { outcome: 'unsupported_form', formName: laCongVan ? `${loaiHinhDon} (loại đơn chuyển: ${loaiDonChuyen ?? 'không đọc được'})` : (loaiHinhDon ?? '(không đọc được tiêu đề)'), soTruong: 0 };
 
   const need = (id: string) => { if (!get(id)) canhBao.push(`không thấy trường ${id}`); else truong++; };
   const common = ['hinhThucNhan', 'soHieuDon', 'ngayTiepNhan', 'ngayLamDon', 'nguoiGuiDon', 'noiDung'].map((x) => `thongTinChiTietDon_${x}`);
@@ -96,7 +101,7 @@ export function parseDon(raw: RawPage): { outcome: 'ok' | 'unsupported_form'; fo
   const don: any = {
     loaiForm,
     tieuDe: { loaiHinhDon, maDon, nguoiDungDonTieuDe: nguoiTieuDe },
-    thanhTienTrinh: { tomTatKetQuaDaLuu: daXuLyText, daXuLy: !!daXuLyText && !/^chưa/i.test(daXuLyText) },
+    thanhTienTrinh: { tomTatKetQuaDaLuu: daXuLyText, daXuLy: !!daXuLyText && !/^chưa/i.test(daXuLyText) && raw.buocXong !== false, ...(raw.buocXong !== undefined ? { buocXong: raw.buocXong } : {}) },
     thongTinChung: {
       hinhThucNhan: text('thongTinChiTietDon_hinhThucNhan'), soHieuDon: val('thongTinChiTietDon_soHieuDon'),
       ngayTiepNhan: parseNgay(val('thongTinChiTietDon_ngayTiepNhan')), ngayLamDon: parseNgay(val('thongTinChiTietDon_ngayLamDon')),
@@ -123,6 +128,7 @@ export function parseDon(raw: RawPage): { outcome: 'ok' | 'unsupported_form'; fo
     banScan: raw.banScan ?? { coKhungXem: false, soPhanTu: 0, coThongBaoKhongTaiDuoc: false },
     canhBao,
   };
+  if (laCongVan) don.congVanChuyen = docCongVan(raw, loaiDonChuyen, canhBao);
   const toa = text('thongTinBanAn_maToaXetXu') ?? val('thongTinBanAn_tenToaXetXu');
   if (loaiForm === 'gdt_tt') {
     don.banAn = {
@@ -141,6 +147,21 @@ export function parseDon(raw: RawPage): { outcome: 'ok' | 'unsupported_form'; fo
     };
   }
   return { outcome: 'ok', formName: loaiHinhDon ?? '', don, soTruong: truong };
+}
+
+/** Bảng "Danh sách công văn" (khối "Thông tin công văn chuyển đơn") và bảng "Đơn thụ lý kèm" của trang CV chuyển đơn. Đọc theo tên cột, không theo vị trí. */
+function docCongVan(raw: RawPage, loaiDonChuyen: string | null, canhBao: string[]) {
+  const bang = raw.tables.find((t) => t.header.includes('Số công văn') && t.header.includes('Trích yếu'));
+  const cot = (t: RawPage['tables'][number], ten: string) => t.header.indexOf(ten);
+  const danhSach = (bang?.rows ?? []).map((r) => {
+    const o = (ten: string) => { const i = bang ? cot(bang, ten) : -1; const v = i >= 0 ? (r.cells[i]?.text ?? '').trim() : ''; return v || null; };
+    return { soCongVan: o('Số công văn'), ngayCongVan: parseNgay(o('Ngày công văn')), loaiCongVan: o('Loại công văn'), ngayNhan: parseNgay(o('Ngày nhận')), trichYeu: o('Trích yếu'), congVanChinh: o('Công văn chính'), donViGui: o('Đơn vị gửi/Người gửi') };
+  }).filter((x) => x.soCongVan || x.trichYeu);
+  if (!bang) canhBao.push('đơn CV chuyển đơn nhưng không thấy bảng "Danh sách công văn"');
+  else if (!danhSach.length) canhBao.push('đơn CV chuyển đơn nhưng bảng "Danh sách công văn" trống');
+  const kem = raw.tables.find((t) => t.header.includes('Số đơn') && t.header.includes('Loại văn bản'));
+  const soDonThuLyKem = (kem?.rows ?? []).filter((r) => r.cells.some((c) => c.text.trim()) && !r.cells.some((c) => /chưa có đơn thụ lý kèm/i.test(c.text))).length;
+  return { loaiDonChuyen, danhSach, soDonThuLyKem };
 }
 
 const urlDonId = (page: Page) => /\/(?:them-moi|chi-tiet)\/([\w-]+)/.exec(new URL(page.url()).pathname)?.[1] ?? null;

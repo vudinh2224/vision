@@ -227,6 +227,14 @@ const NO_CIRCUIT_BREAKER_CODES = new Set(['don_khong_xem_duoc']);
         }
       }
 
+      // Người dùng chủ động chọn "Dừng cả lượt" (qua Telegram): không phải lỗi → không chụp chẩn đoán, không báo "chưa khai báo đường đi".
+      if (failure instanceof WorkError && failure.code === 'nguoi_dung_dung') {
+        states[def.id] = 'fail';
+        slog.warn(`■ Đã dừng lượt chạy theo lựa chọn của bạn (${failure.message}). Các đơn còn lại chưa xử lý.`, { code: failure.code }, 'work');
+        emit(null);
+        ctx.log = runLog;
+        return { status: 'needs_attention', error: `Đã dừng theo lựa chọn của bạn: ${failure.message}`, states, stepsRun };
+      }
       if (failure !== undefined) {
         if (def.action === 'collect_rows' && ctx.settings.snapshotsEnabled) {
           try { await actions.snapshot(ctx, { label: 'danh-sach-bat-thuong' }, def); } catch (snapshotError) { slog.warn(`Không lưu được snapshot bất thường: ${(snapshotError as Error).message}`, undefined, 'system'); }
@@ -301,7 +309,7 @@ const NO_CIRCUIT_BREAKER_CODES = new Set(['don_khong_xem_duoc']);
 async function askItemFailure(ctx: RunContext, index: number, total: number, key: string, err: WorkError): Promise<'retry' | 'skip' | 'stop'> {
   if (!ctx.settings.hoiTelegramKhiLoiDon || !telegramBot.isConfigured()) return 'skip';
   const shot = await ctx.page.screenshot({ timeout: 10000 }).catch(() => null);
-  ctx.log.warn(`Đơn ${index + 1}/${total} gặp lỗi lạ; đã gửi Telegram và chờ bạn chọn (thử lại / bỏ qua / dừng).`, undefined, 'work');
+  ctx.log.warn(`Đơn ${index + 1}/${total} gặp lỗi lạ (${err.code}: ${err.message.slice(0, 400)}); đã gửi Telegram và chờ bạn chọn (thử lại / bỏ qua / dừng).`, { code: err.code, detail: err.detail }, 'work');
   let idx: number | null;
   try {
   idx = await telegramBot.askChoice(

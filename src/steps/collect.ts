@@ -122,12 +122,20 @@ export const collect_rows: StepFn = async (ctx, params) => {
   };
   const boQuaTrangThai = Array.isArray(params.boQuaTrangThai) ? params.boQuaTrangThai.map(String) : [];
   const boQuaTrangThaiRong = Boolean(params.boQuaTrangThaiRong);
+  // Bỏ qua theo cột "Hình thức đơn" ngay ở danh sách (so chuỗi con, không phân biệt hoa thường), vd ["kèm CV"]:
+  // loại đơn Vision chưa hỗ trợ thì khỏi mở + OCR (mỗi đơn ~1–2 phút) rồi mới bỏ qua.
+  const boQuaHinhThuc = Array.isArray(params.boQuaHinhThucDon) ? params.boQuaHinhThucDon.map((x: unknown) => String(x).toLowerCase().normalize('NFC')).filter(Boolean) : [];
+  const khopHinhThuc = (r: ParsedRow) => boQuaHinhThuc.some((x) => String(r.hinhThucDon ?? '').toLowerCase().normalize('NFC').includes(x));
+  // Ngược lại: CHỈ lấy các hình thức đơn này (dùng cho flow khảo sát một loại đơn).
+  const chiLayHinhThuc = Array.isArray(params.chiLayHinhThucDon) ? params.chiLayHinhThucDon.map((x: unknown) => String(x).toLowerCase().normalize('NFC')).filter(Boolean) : [];
+  const ngoaiChiLay = (r: ParsedRow) => chiLayHinhThuc.length > 0 && !chiLayHinhThuc.some((x) => String(r.hinhThucDon ?? '').toLowerCase().normalize('NFC').includes(x));
   const khongXemDuocSet = params.boQuaDaLay ? readUuidSet(path.join(dirs.data, 'cases-khong-xem-duoc.json')) : new Set<string>();
   const heCuSet = params.boQuaDaLay ? readUuidSet(path.join(dirs.data, 'cases-he-cu.json')) : new Set<string>();
   const wanted = (r: ParsedRow) =>
     (!pre || r.soHieu.startsWith(pre)) &&
     !isShortMaDon(r) &&
     !khopTrangThai(r.trangThai, boQuaTrangThai, boQuaTrangThaiRong) &&
+    !khopHinhThuc(r) && !ngoaiChiLay(r) &&
     (!params.boQuaDaLay || (!fs.existsSync(path.join(dirs.cases, `${r.rowKey}.json`)) && !khongXemDuocSet.has(r.rowKey) && !heCuSet.has(r.rowKey)));
 
   ctx.vars.truncated = false; // bắt đầu lại từ đầu mỗi lần (kể cả khi bị thử lại sau hết phiên)
@@ -216,10 +224,11 @@ export const collect_rows: StepFn = async (ctx, params) => {
   // Chỉ giữ đơn theo tiền tố số hiệu (nếu có), mã đơn tối thiểu, lọc trạng thái và chưa có trong sổ ca (data/cases) khi được yêu cầu.
   let daCoTrongSo = 0;
   let conChuaLayTrongDanhSach = 0;
-  const hasFilter = Boolean(pre || minMaDonLen > 0 || params.boQuaDaLay || boQuaTrangThai.length > 0 || boQuaTrangThaiRong);
+  const hasFilter = Boolean(pre || minMaDonLen > 0 || params.boQuaDaLay || boQuaTrangThai.length > 0 || boQuaTrangThaiRong || boQuaHinhThuc.length > 0 || chiLayHinhThuc.length > 0);
   if (hasFilter) {
     const totalRead = all.length;
     const kept = all.filter(wanted);
+    if (boQuaHinhThuc.length > 0) ctx.log.info(`Bỏ qua ${all.filter(khopHinhThuc).length} đơn theo hình thức đơn (${(params.boQuaHinhThucDon as unknown[]).map(String).join(', ')}) ngay ở danh sách.`);
     if (minMaDonLen > 0) {
       const shortRows = all.filter((r) => isShortMaDon(r));
       if (shortRows.length > 0) {

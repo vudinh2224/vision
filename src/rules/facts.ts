@@ -192,7 +192,8 @@ export function computeFacts(
   const bs = don?.banScan;
   const co_ban_scan: boolean | null =
     bs && typeof bs === 'object' && typeof bs.coKhungXem === 'boolean' ? bs.coKhungXem : null;
-  const thu_tuc = chuanHoaThuTuc(don?.thongTinChung?.thuTucGiaiQuyet);
+  let thu_tuc = chuanHoaThuTuc(don?.thongTinChung?.thuTucGiaiQuyet);
+  let thu_tuc_vision_doan = false;
 
   const ba = don?.banAn ?? null;
   const cap_xet_xu = chuanHoaCapXetXu(ba?.capXetXu);
@@ -302,6 +303,22 @@ export function computeFacts(
     noi_dung_gui_vks = matchedTypes.includes('de_nghi_vks');
   }
 
+  // Ô Thủ tục TRỐNG ở đơn CHƯA XỬ LÝ (OCR không điền ô này – hệ thật 02/12), nội dung đơn không có dấu hiệu tái thẩm và không thuộc loại
+  // tố cáo/kháng cáo/gửi VKS/bổ sung hồ sơ → Vision TẠM coi là Giám đốc thẩm, gắn cờ thông tin để Phong xác nhận khi duyệt.
+  // Ô ghi rõ "Chưa xác định" thì KHÔNG đoán (vẫn hỏi, quy tắc đã chốt). Chỉ đoán khi bộ đọc THẤY bước "Thêm mới và xử lý đơn" chưa xong (buocXong=false); đơn đã lưu mà ô trống là Phong cố ý để trống (vd lưu theo dõi).
+  const doanThuTuc = params.thuTucDoanKhiTrong;
+  const ndDoan = noiDungText ? fold(noiDungText) : '';
+  const loaiKhongPhaiGdt = (noi_dung_loai ?? []).some((x) => ['to_cao', 'khang_cao', 'de_nghi_vks', 'bo_sung_ho_so'].includes(x));
+  // LLM cục bộ (nếu có) chỉ được làm THẬN TRỌNG hơn: LLM thấy tái thẩm / cả hai → không đoán. (Ý kiến "gửi VKS" của LLM KHÔNG dùng:
+  // hệ thật 02/12 LLM báo gửi VKS cho cả 3 đơn kèm công văn – sai; dấu hiệu gửi VKS dùng luật từ khóa bieuThucNoiDungGuiVks.)
+  const llm = don?.llm ?? null;
+  const llmPhanDoi = !!llm && (llm.thu_tuc === 'tai_tham' || llm.thu_tuc === 'ca_hai');
+  if (loai_form === 'gdt_tt' && thu_tuc === null && don?.thanhTienTrinh?.buocXong === false && doanThuTuc && doanThuTuc.bat !== false && ndDoan
+    && !loaiKhongPhaiGdt && !llmPhanDoi && !doanThuTuc.giaTri.some((k) => ndDoan.includes(fold(k)))) {
+    thu_tuc = 'giam_doc_tham';
+    thu_tuc_vision_doan = true;
+  }
+
   // T-20: thiếu ở khung nhập chỉ là thông tin; chưa được kết luận thiếu CCCD nếu chưa đọc scan/LLM.
   const thieu_cccd_ca_nhan = rawThieuCccd;
   // Chỉ true khi bước đọc scan/LLM xác nhận thiếu CCCD (T sau).
@@ -344,6 +361,24 @@ export function computeFacts(
     qua_1_nam_trong_3_nam = ngay_gui > moc1 && ngay_gui <= moc3;
     qua_3_nam = ngay_gui > moc3;
     qua_5_nam = ngay_gui > moc5;
+  }
+
+  // Đơn kèm công văn chuyển của cơ quan khác: ngày gửi có thể tính theo ngày công văn (sớm hơn ngày bì thư của tòa).
+  // Chỉ gắn cờ hỏi khi hai mốc cho KẾT LUẬN THỜI HẠN khác nhau.
+  const cv = don?.congVanChuyen ?? null;
+  const la_cong_van_chuyen = !!cv;
+  const cvChinh = cv?.danhSach?.[0] ?? null;
+  const co_quan_chuyen = nonEmpty(cvChinh?.donViGui) ?? null;
+  const ngay_cong_van = normalizeIso(cvChinh?.ngayCongVan?.iso) ?? null;
+  let cong_van_lech_moc = false;
+  if (la_cong_van_chuyen && ngay_hieu_luc && ngay_gui && ngay_cong_van && ngay_cong_van !== ngay_gui) {
+    const nhom = (g: string) => {
+      const m1 = addCalendarYears(ngay_hieu_luc, params.thoiHan.namDeNghi);
+      const m3 = addCalendarYears(ngay_hieu_luc, params.thoiHan.namKhangNghi);
+      const m5 = addCalendarYears(ngay_hieu_luc, params.thoiHan.namKhangNghiGiaHan);
+      return g <= m1 ? 1 : g <= m3 ? 3 : g <= m5 ? 5 : 9;
+    };
+    cong_van_lech_moc = nhom(ngay_cong_van) !== nhom(ngay_gui);
   }
 
   // Đơn liên quan thụ lý mới
@@ -551,6 +586,13 @@ export function computeFacts(
     pushFlag('co_don_lien_quan_cung_nguoi_cung_ban_an');
   }
   if (!co_ngay_gui_chac_chan) pushFlag('ngay_gui_khong_chac_chan');
+  if (cong_van_lech_moc) pushFlag('cong_van_chuyen_moc_ngay');
+  // LLM đọc nội dung đơn thấy số bản án đề nghị (đã kiểm chứng có trong đơn) KHÁC số bản án đang điền ở form (vd OCR điền nhầm bản sơ thẩm – đơn 5708).
+  const llmSo = llm?.ban_an_de_nghi?.so ?? null;
+  const gonSo = (x: string) => fold(x).replace(/[^a-z0-9]/g, ''); // "471/2026/DS/PT" = "471/2026/DSPT" (hệ thật 02/12)
+  const llm_ban_an_khac_form = !!(llmSo && co_ban_an && nonEmpty(ba?.soBanAnQd) && gonSo(llmSo) !== gonSo(String(ba?.soBanAnQd)));
+  if (llm_ban_an_khac_form) pushFlag('llm_ban_an_khac_form');
+  if (thu_tuc_vision_doan) pushFlag('thu_tuc_vision_doan');
   if (co_uy_quyen) pushFlag('co_uy_quyen');
   if (nguoi_dung_don_khong_doc_duoc) pushFlag('nguoi_dung_don_khong_doc_duoc');
   if (noi_dung_loai === null) pushFlag('noi_dung_chua_co_text');
@@ -567,6 +609,13 @@ export function computeFacts(
     loai_form,
     co_ban_scan,
     thu_tuc,
+    thu_tuc_vision_doan,
+    llm_thu_tuc: llm?.thu_tuc ?? null,
+    llm_ban_an_so: llmSo,
+    llm_ban_an_khac_form,
+    la_cong_van_chuyen,
+    co_quan_chuyen,
+    ngay_cong_van,
     cap_xet_xu,
     co_ban_an,
     toa_so_tham,

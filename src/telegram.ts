@@ -1,4 +1,8 @@
+import fs from 'node:fs';
 import { log } from './logger';
+import { files } from './paths';
+import { guiDuocDangPhoto } from './util/anh';
+import { banGhiCuaLuot, tomTatLuotLuuTam } from './util/nhap-lieu';
 import { runner, type RunStatus } from './runner';
 import { DEFAULT_TELEGRAM_COMMANDS, getTelegramBotToken, loadSettings, type TelegramCommandRule } from './settings';
 
@@ -77,6 +81,19 @@ export function parseTelegramIntent(text: string, rules?: TelegramCommandRule[])
   }
   return { kind: 'unknown' };
 }
+
+/**
+ * Phong 04/12: bàn phím nút cố định dưới ô chat để giao việc từ điện thoại bằng một chạm.
+ * Chữ trên nút chính là câu lệnh (khớp triggers trong telegramCommands / lệnh trạng thái, dừng).
+ */
+export const BAN_PHIM_LENH = {
+  keyboard: [[{ text: 'Xử lý các đơn đang chờ' }], [{ text: 'Số đơn chờ xử lý' }, { text: 'Trạng thái' }], [{ text: 'Dừng' }]],
+  resize_keyboard: true,
+  is_persistent: true,
+};
+
+/** Lượt "Xử lý các đơn đang chờ" dùng flow này; lượt dừng giữa chừng vẫn gửi danh sách kết quả tới lúc dừng. */
+const FLOW_XU_LY_DON_CHO = 'tg-xu-ly-don-cho';
 
 function buildHelpText(rules: TelegramCommandRule[]): string {
   const lines = rules.map((r) => `- ${r.triggers.slice(0, 3).join(' / ')} → ${r.label || r.flowId}`);
@@ -157,10 +174,10 @@ class TelegramBotService {
     return j.result;
   }
 
-  async sendMessage(text: string, chatId?: string): Promise<void> {
+  async sendMessage(text: string, chatId?: string, replyMarkup?: unknown): Promise<void> {
     const target = chatId ?? this.getDefaultChatId();
     if (!target) throw new Error('Chưa cấu hình Chat ID Telegram.');
-    await this.callApi('sendMessage', { chat_id: target, text });
+    await this.callApi('sendMessage', { chat_id: target, text, ...(replyMarkup ? { reply_markup: replyMarkup } : {}) });
   }
 
   async sendPhoto(photo: Buffer, caption: string, chatId?: string, replyMarkup?: unknown): Promise<void> {
@@ -180,8 +197,18 @@ class TelegramBotService {
     }
   }
 
+  /**
+   * Gửi ảnh chụp: dạng ảnh nếu Telegram nhận được kích thước này, ngược lại gửi dạng TỆP PNG
+   * (ảnh quá dẹt/quá lớn bị sendPhoto từ chối với PHOTO_INVALID_DIMENSIONS). Trả về cách đã gửi.
+   */
+  async sendImage(img: Buffer, caption: string, chatId?: string): Promise<'photo' | 'document'> {
+    if (guiDuocDangPhoto(img)) { await this.sendPhoto(img, caption, chatId); return 'photo'; }
+    await this.sendDocument(img, 'anh-chup.png', caption, chatId, 'image/png');
+    return 'document';
+  }
+
   /** Gửi một tệp (PDF…) làm tài liệu đính kèm. Telegram giới hạn bot 50MB/tệp. */
-  async sendDocument(file: Buffer, filename: string, caption: string, chatId?: string): Promise<void> {
+  async sendDocument(file: Buffer, filename: string, caption: string, chatId?: string, mime = 'application/pdf'): Promise<void> {
     const { token } = this.getConfig();
     const target = chatId ?? this.getDefaultChatId();
     if (!token || !target) throw new Error('Chưa cấu hình đầy đủ Bot Token hoặc Chat ID Telegram.');
@@ -189,7 +216,7 @@ class TelegramBotService {
     const form = new FormData();
     form.append('chat_id', target);
     if (caption) form.append('caption', caption.slice(0, 1000));
-    form.append('document', new Blob([new Uint8Array(file)], { type: 'application/pdf' }), filename);
+    form.append('document', new Blob([new Uint8Array(file)], { type: mime }), filename);
     const res = await fetch(url, { method: 'POST', body: form });
     const j = (await res.json().catch(() => ({}))) as { ok?: boolean; description?: string; error_code?: number };
     if (!res.ok || !j.ok) {
@@ -213,7 +240,15 @@ class TelegramBotService {
     this.running = true;
     log.info('Telegram Bot đã sẵn sàng nhận lệnh.');
     this.loopPromise = this.pollLoop();
+    // Báo anh Vision đã bật (một lần mỗi lần khởi động), kèm bàn phím nút giao việc. Kiểm thử không gửi để không lẫn tin.
+    if (!this.daChao && process.env.QLTA_TEST !== '1') {
+      this.daChao = true;
+      void this.sendMessage('Vision đã bật và sẵn sàng. Anh bấm nút bên dưới để giao việc.', undefined, BAN_PHIM_LENH)
+        .catch((e) => log.warn(`Không gửi được tin "Vision đã bật" qua Telegram: ${sanitizeTelegramError((e as Error).message)}`, undefined, 'system'));
+    }
   }
+
+  private daChao = false;
 
   async stop(): Promise<void> {
     this.running = false;
@@ -276,11 +311,31 @@ class TelegramBotService {
    * Hỏi người dùng chọn một phương án qua Telegram (ảnh chụp + nút bấm). Trả về chỉ số phương án đã chọn,
    * hoặc null nếu hết hạn / chưa cấu hình. `tick` được gọi mỗi ~0,5 giây để kiểm tra hủy (có thể ném lỗi).
    */
-  async askChoice(photo: Buffer | null, text: string, options: string[], timeoutMs: number, tick?: () => void): Promise<number | null> {
+  async askChoice(photo: Buffer | null, text: string, options: string[], timeoutMs: number, tick?: () => void, opts: { cols?: number } = {}): Promise<number | null> {
+    const r = await this.askInternal(photo, text, options, timeoutMs, tick, { cols: opts.cols, allowText: false });
+    return r && 'chon' in r ? r.chon : null;
+  }
+
+  /**
+   * Như askChoice nhưng người dùng có thể GÕ CHỮ trả lời thay cho bấm nút (vd lý do khác đề xuất).
+   * Trong lúc chờ, tin nhắn thường (không bắt đầu bằng "/") từ Chat ID hợp lệ được coi là câu trả lời, không hiểu thành lệnh.
+   */
+  async askChoiceOrText(text: string, options: string[], timeoutMs: number, tick?: () => void, opts: { cols?: number } = {}): Promise<{ chon: number } | { chu: string } | null> {
+    return this.askInternal(null, text, options, timeoutMs, tick, { cols: opts.cols, allowText: true });
+  }
+
+  private pendingText: { id: string; answer?: string } | null = null;
+
+  private async askInternal(photo: Buffer | null, text: string, options: string[], timeoutMs: number, tick: (() => void) | undefined, opts: { cols?: number; allowText: boolean }): Promise<{ chon: number } | { chu: string } | null> {
     if (!this.isConfigured() || !this.running) return null;
     const id = Math.random().toString(36).slice(2, 10);
     this.pendingChoices.set(id, { options });
-    const markup = { inline_keyboard: options.map((o, i) => [{ text: o.slice(0, 60), callback_data: `c:${id}:${i}` }]) };
+    if (opts.allowText) this.pendingText = { id };
+    const cols = Math.max(1, Math.min(4, opts.cols ?? 1));
+    const buttons = options.map((o, i) => ({ text: o.slice(0, 60), callback_data: `c:${id}:${i}` }));
+    const rows: Array<typeof buttons> = [];
+    for (let i = 0; i < buttons.length; i += cols) rows.push(buttons.slice(i, i + cols));
+    const markup = { inline_keyboard: rows };
     try {
       if (photo) await this.sendPhoto(photo, text.slice(0, 1000), undefined, markup);
       else await this.callApi('sendMessage', { chat_id: this.getDefaultChatId(), text, reply_markup: markup });
@@ -288,12 +343,14 @@ class TelegramBotService {
       while (Date.now() < end) {
         tick?.();
         const p = this.pendingChoices.get(id);
-        if (p && p.answer !== undefined) return p.answer;
+        if (p && p.answer !== undefined) return { chon: p.answer };
+        if (opts.allowText && this.pendingText?.id === id && this.pendingText.answer !== undefined) return { chu: this.pendingText.answer };
         await new Promise((r) => setTimeout(r, 500));
       }
       return null;
     } finally {
       this.pendingChoices.delete(id);
+      if (this.pendingText?.id === id) this.pendingText = null;
     }
   }
 
@@ -317,10 +374,16 @@ class TelegramBotService {
       log.warn('Bỏ qua tin nhắn Telegram từ Chat ID chưa được cấp phép.', undefined, 'work');
       return;
     }
+    // Đang chờ câu trả lời dạng chữ (vd lý do khác đề xuất): tin thường là câu trả lời, không phải lệnh.
+    if (this.pendingText && this.pendingText.answer === undefined && !msg.text.trim().startsWith('/') && msg.text.trim()) {
+      this.pendingText.answer = msg.text.trim().slice(0, 2000);
+      await this.sendMessage('Đã nhận câu trả lời.', chatId).catch(() => undefined);
+      return;
+    }
     const rules = loadSettings().telegramCommands ?? DEFAULT_TELEGRAM_COMMANDS;
     const intent = parseTelegramIntent(msg.text, rules);
     if (intent.kind === 'help') {
-      await this.sendMessage(buildHelpText(rules), chatId).catch(() => undefined);
+      await this.sendMessage(buildHelpText(rules), chatId, BAN_PHIM_LENH).catch(() => undefined);
       return;
     }
     if (intent.kind === 'status') {
@@ -338,7 +401,7 @@ class TelegramBotService {
       return;
     }
     if (intent.kind === 'unknown') {
-      await this.sendMessage(`Chưa rõ yêu cầu.\n${buildHelpText(rules)}`, chatId).catch(() => undefined);
+      await this.sendMessage(`Chưa rõ yêu cầu.\n${buildHelpText(rules)}`, chatId, BAN_PHIM_LENH).catch(() => undefined);
       return;
     }
 
@@ -352,7 +415,9 @@ class TelegramBotService {
       const res = runner.start(req.flowId);
       if (res.ok && res.runId) {
         this.activeRuns.set(res.runId, { chatId: req.chatId, label: req.label, reported: false });
-        void this.sendChatAction(req.chatId, 'typing');
+        if (req.flowId === FLOW_XU_LY_DON_CHO) {
+          await this.sendMessage(`Em bắt đầu "${req.label}": làm lần lượt từng đơn, xong đơn nào báo đơn đó; gặp khó em hỏi, anh không trả lời sau ${Math.round(loadSettings().hoiTelegramChoMs / 60000)} phút thì em bỏ qua sang đơn khác.`, req.chatId).catch(() => undefined);
+        } else void this.sendChatAction(req.chatId, 'typing');
         return;
       }
       await this.sendMessage(`Không thể chạy "${req.label}": ${res.error ?? 'lỗi không xác định'}.`, req.chatId).catch(() => undefined);
@@ -372,7 +437,12 @@ class TelegramBotService {
         this.activeRuns.delete(last.runId);
         if (last.status !== 'ok') {
           const reason = sanitizeTelegramError(last.error || last.status);
-          await this.sendMessage(`${info.label} chưa hoàn thành (${last.status === 'cancelled' ? 'đã dừng' : reason}).`, info.chatId).catch((e) => {
+          const lyDo = last.status === 'cancelled' ? 'đã dừng' : reason;
+          // Lượt xử lý đơn chờ dừng giữa chừng: vẫn gửi danh sách các đơn đã làm tới lúc dừng.
+          const tin = last.flowId === FLOW_XU_LY_DON_CHO
+            ? tomTatLuotLuuTam(banGhiCuaLuot(fs.existsSync(files.luuTam) ? fs.readFileSync(files.luuTam, 'utf8') : '', last.runId), [], 0, lyDo)
+            : `${info.label} chưa hoàn thành (${lyDo}).`;
+          await this.sendMessage(tin, info.chatId).catch((e) => {
             log.warn(`Không gửi được thông báo lỗi về Telegram: ${sanitizeTelegramError((e as Error).message)}`, undefined, 'work');
           });
         } else if (!info.reported) {

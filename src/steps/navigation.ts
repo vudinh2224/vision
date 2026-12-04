@@ -4,6 +4,7 @@ import type { Locator } from 'playwright';
 import fs from 'node:fs';
 import { files } from '../paths';
 import { assertSession, pollUntil, readTabCounters, safeUrl, scope, TAB_LABELS, waitTableReady } from './util';
+import { safeClick } from './guard';
 
 /** Mở trang danh sách đơn. Nếu bị chuyển sang SSO → SessionExpired → engine tự đăng nhập lại rồi thử lại. */
 export const goto_list: StepFn = async (ctx, params) => {
@@ -76,8 +77,59 @@ export const select_tab: StepFn = async (ctx, params) => {
   }
 
   await waitTableReady(ctx, { tabKey: tab || undefined, tabLabel: tabLabel || undefined });
+  if (params.giuBoLoc !== true) {
+    const xoa = await xoaBoLocNeuCo(ctx);
+    if (xoa) { msgs.push(xoa); await waitTableReady(ctx, { tabKey: tab || undefined, tabLabel: tabLabel || undefined }); }
+  }
   return { message: msgs.join(' ') };
 };
+
+/**
+ * Hệ thật 03/12: ô tìm kiếm của trang danh sách có thể đang được điền sẵn (e-QLTA khôi phục "Lần tìm gần nhất" của tài khoản,
+ * hoặc ai đó tìm trong cửa sổ của Vision) → tab "Chờ xử lý (0)", Vision không thấy đơn. Vision không bao giờ tự lọc, nên khi thấy
+ * ô tìm kiếm có giá trị thì bấm "Xóa bộ lọc" (Phong cho phép 03/12). KHÔNG bấm "Bỏ ghi nhớ lần tìm gần nhất".
+ * Trả về câu báo (đã xóa gì) hoặc null nếu không có bộ lọc.
+ */
+export async function xoaBoLocNeuCo(ctx: Parameters<StepFn>[0]): Promise<string | null> {
+  const sc = await scope(ctx);
+  const btn = sc.locator('button:visible').filter({ hasText: /^\s*Xóa bộ lọc\s*$/ }).first();
+  if (!(await btn.count())) return null;
+  const docLoc = () => btn.evaluate((b) => {
+    // Khung bộ lọc = tổ tiên gần nhất của nút chứa nhiều ô form.
+    let box: Element | null = b.parentElement;
+    while (box && box.querySelectorAll('.ant-form-item').length < 3) box = box.parentElement;
+    if (!box) return [] as string[];
+    const out: string[] = [];
+    for (const it of Array.from(box.querySelectorAll('.ant-form-item'))) {
+      const nhan = ((it.querySelector('.ant-form-item-label') as HTMLElement | null)?.innerText || '').trim().replace(/\s+/g, ' ');
+      const vals: string[] = [];
+      for (const inp of Array.from(it.querySelectorAll('input')) as HTMLInputElement[]) {
+        if (inp.type === 'hidden' || inp.type === 'radio') continue;
+        if (inp.type === 'checkbox') { if (inp.checked) vals.push('✓'); continue; }
+        if (inp.closest('.ant-select')) continue; // ô gõ tìm của Select: giá trị nằm ở selection-item
+        if (inp.value.trim()) vals.push(inp.value.trim());
+      }
+      for (const s of Array.from(it.querySelectorAll('.ant-select-selection-item'))) {
+        const t = ((s as HTMLElement).getAttribute('title') || (s as HTMLElement).innerText || '').trim();
+        if (t && !/^[-\s]*(Tất cả|Chọn)(?=$|[\s-])/i.test(t)) vals.push(t);
+      }
+      if (vals.length) out.push(`${nhan || '?'}: ${vals.join(', ')}`);
+    }
+    return out;
+  }).catch(() => [] as string[]);
+  const truoc = await docLoc();
+  if (!truoc.length) return null;
+  ctx.log.warn(`Danh sách đang bị lọc sẵn (${truoc.join('; ')}) — Vision không tự lọc; bấm "Xóa bộ lọc" để thấy đủ đơn.`, undefined, 'work');
+  await safeClick(ctx, btn, { allow: ['Xóa bộ lọc'] });
+  let sau: string[] = truoc;
+  await pollUntil(ctx, 'bộ lọc danh sách được xóa', ctx.settings.stepTimeoutMs, async () => {
+    await assertSession(ctx);
+    sau = await docLoc();
+    return sau.length < truoc.length && (await (await scope(ctx)).locator('.ant-spin-spinning:visible').count()) === 0;
+  }, { intervalMs: 200 }).catch((e) => { if (!(e instanceof WorkError && e.code === 'timeout')) throw e; });
+  if (sau.length) ctx.log.warn(`Sau khi bấm "Xóa bộ lọc" vẫn còn: ${sau.join('; ')} (có thể là giá trị mặc định của e-QLTA).`, undefined, 'work');
+  return `Đã xóa bộ lọc có sẵn (${truoc.join('; ')}).`;
+}
 
 const esc = (t: string) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const titleRe = (t: string) => new RegExp('^\\s*' + esc(t.trim()), 'i');

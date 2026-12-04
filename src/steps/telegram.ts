@@ -88,7 +88,7 @@ export const telegram_report: StepFn = async (ctx, params) => {
 
   const chatId = params.chatId ? String(params.chatId) : undefined;
   try {
-    if (shotBuf) await telegramBot.sendPhoto(shotBuf, caption, chatId);
+    if (shotBuf) await telegramBot.sendImage(shotBuf, caption, chatId);
     else await telegramBot.sendMessage(caption, chatId);
     telegramBot.markReported(ctx.runId);
     return { message: `Đã gửi Telegram: ${caption}${shotBuf ? ' (kèm ảnh)' : ''}.` };

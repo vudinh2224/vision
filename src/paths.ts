@@ -32,6 +32,10 @@ export const files = {
   noticesSeen: path.join(DATA, 'notices-seen.jsonl'),
   modalsUser: path.join(DATA, 'modals.user.json'),
   modalsSeen: path.join(DATA, 'modals-seen.jsonl'),
+  /** Ví dụ đã được Phong xác nhận (nội dung đơn → thủ tục/bản án) cho LLM local học dần. Chỉ trên máy này. */
+  llmViDu: path.join(DATA, 'llm-vi-du.jsonl'),
+  /** Nhật ký các đơn Vision đã nhập bù + lưu tạm (đơn đã lưu thành công thì lần sau bỏ qua). */
+  luuTam: path.join(DATA, 'luu-tam.jsonl'),
   navMemory: path.join(DATA, 'nav-memory.json'),
   paramsUser: path.join(DATA, 'rules', 'params.user.json'),
   rulesUser: path.join(DATA, 'rules', 'rules.user.json'),

@@ -44,6 +44,9 @@ const FLAG_SHORT_LABELS: Record<CanhBaoHoiCode, string> = {
   co_don_lien_quan_cung_nguoi_cung_ban_an: 'có đơn liên quan cùng người cùng bản án',
   can_xem_scan: 'cần xem bản scan trước khi kết luận',
   thieu_cccd_ca_nhan: 'khung nhập không có CCCD (cần xem bản scan)',
+  thu_tuc_vision_doan: 'thủ tục trống – Vision tạm coi là GĐT',
+  llm_ban_an_khac_form: 'LLM thấy bản án đề nghị khác form',
+  cong_van_chuyen_moc_ngay: 'công văn chuyển: mốc ngày cho kết luận khác nhau',
 };
 
 export interface RuntimeSuggestionEntry {
